@@ -693,6 +693,7 @@ const (
 	settingsNetwork
 	settingsKeys
 	settingsAbout
+	settingsSupport
 )
 
 var settingsPageNames = [...]string{
@@ -703,6 +704,7 @@ var settingsPageNames = [...]string{
 	settingsNetwork:  "网络与互联",
 	settingsKeys:     "快捷键",
 	settingsAbout:    "备份与关于",
+	settingsSupport:  "支持",
 }
 
 var settingsNavSections = []struct {
@@ -710,7 +712,7 @@ var settingsNavSections = []struct {
 	pages []settingsPage
 }{
 	{"模式与频道", []settingsPage{settingsModes, settingsChannels}},
-	{"全局体验", []settingsPage{settingsWatch, settingsLook, settingsNetwork, settingsKeys, settingsAbout}},
+	{"全局体验", []settingsPage{settingsWatch, settingsLook, settingsNetwork, settingsKeys, settingsAbout, settingsSupport}},
 }
 
 var settingsModeGroupLabels = [modeGroupCount]string{
@@ -771,6 +773,7 @@ var settingsPageIcons = [...]*ui.SVG{
 	settingsNetwork:  iconSettingsNetwork,
 	settingsKeys:     iconSettingsKeys,
 	settingsAbout:    iconSettings,
+	settingsSupport:  iconSettingsCoffee,
 }
 
 // openSettings opens the settings on page p and clears any active search query.
@@ -1277,6 +1280,8 @@ func (a *app) settingsBody(c *ui.Context) {
 		a.settingsKeysBody(s)
 	case settingsAbout:
 		a.settingsAboutBody(s)
+	case settingsSupport:
+		a.settingsSupportBody(s)
 	}
 }
 
