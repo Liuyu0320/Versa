@@ -3193,7 +3193,7 @@ var enText = map[string]string{
 	"各模式专属":                                 "Per-Mode",
 	"播放与弹幕":                                 "Playback & Danmaku",
 	"网络与互联":                                 "Network & Sync",
-	"备份与关于":                                 "Backup & About",
+	"备份与更新":                                 "Backup & Updates",
 	"模式与频道":                                 "Modes & Channels",
 	"全局体验":                                  "Global Experience",
 	"全局与切模式":                                "Global & Modes",

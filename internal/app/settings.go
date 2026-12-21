@@ -703,7 +703,7 @@ var settingsPageNames = [...]string{
 	settingsLook:     "外观与窗口",
 	settingsNetwork:  "网络与互联",
 	settingsKeys:     "快捷键",
-	settingsAbout:    "备份与关于",
+	settingsAbout:    "备份与更新",
 	settingsSupport:  "支持",
 }
 
@@ -1299,7 +1299,7 @@ func (a *app) settingsSearchResults(s *settingsUI) {
 	a.settingsLookBody(s)
 	s.breadcrumb = "网络与互联"
 	a.settingsNetworkBody(s)
-	s.breadcrumb = "备份与关于"
+	s.breadcrumb = "备份与更新"
 	a.settingsAboutBody(s)
 	if s.searchHits == 0 {
 		ui.Text(s.c, tl("没有匹配的设置项")).FontSize(13).TextColor(pal.muted).Padding(24, 0, 24, 0)
@@ -2447,7 +2447,7 @@ func (a *app) allAccountsRows(c *ui.Context, row func(string, string, func())) {
 	a.xmAccountRow(c, row)
 }
 
-// updateRows renders the version, auto-update toggle and diagnostics in 备份与关于.
+// updateRows renders the version, auto-update toggle and diagnostics in 备份与更新.
 func (a *app) updateRows(c *ui.Context, row func(string, string, func())) {
 	version := "开发版"
 	if v := appVersion(); v != "" && v != "开发版" {

@@ -70,12 +70,12 @@ func TestSettings(t *testing.T) {
 		t.Fatalf("dialog: %q", tt.Texts())
 	}
 	// Each page shows alone, chosen at the side.
-	if err := tt.Click("备份与关于"); err != nil {
+	if err := tt.Click("备份与更新"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
 	if !tt.HasText("版本 "+appVersion()) || !tt.HasText("这个版本不是正式打包的，不能自动更新") || tt.HasText("播完自动连播") {
-		t.Fatalf("备份与关于 page: %q", tt.Texts())
+		t.Fatalf("备份与更新 page: %q", tt.Texts())
 	}
 	if err := tt.Click("播放与弹幕"); err != nil {
 		t.Fatal(err)
