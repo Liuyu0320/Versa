@@ -26,6 +26,7 @@ type globalSearchHit struct {
 	TXClip     *txiqClip
 	IQClip     *txiqClip
 	TVTitle    string
+	DirectQ    string
 	EpIdx      int
 }
 
@@ -209,15 +210,41 @@ func (a *app) runGlobalSearch(raw string) {
 			hits []globalSearchHit
 		)
 
-		// Always provide a direct TVbox all-source search jump at top.
-		hits = append(hits, globalSearchHit{
-			Platform:  "TVbox",
-			AccentHex: "#6D5DF6",
-			Title:     q,
-			Subtitle:  "在 TVbox 全源聚合中搜索并直接播放",
-			Mode:      modeTVBox,
-			TVTitle:   q,
-		})
+		// Instant cross-platform search jumps for TVbox, Bilibili, YouTube, and Music.
+		hits = append(hits,
+			globalSearchHit{
+				Platform:  "TVbox",
+				AccentHex: "#6D5DF6",
+				Title:     q,
+				Subtitle:  "在 TVbox 全源聚合中搜索并直接播放",
+				Mode:      modeTVBox,
+				TVTitle:   q,
+			},
+			globalSearchHit{
+				Platform:  "Bilibili",
+				AccentHex: "#FB7299",
+				Title:     q,
+				Subtitle:  "在 Bilibili 中搜索相关视频、番剧与 UP 主",
+				Mode:      modeBili,
+				DirectQ:   q,
+			},
+			globalSearchHit{
+				Platform:  "YouTube",
+				AccentHex: "#FF0000",
+				Title:     q,
+				Subtitle:  "在 YouTube 中搜索高清视频（遵循代理分流）",
+				Mode:      modeYouTube,
+				DirectQ:   q,
+			},
+			globalSearchHit{
+				Platform:  "Music",
+				AccentHex: "#EC4899",
+				Title:     q,
+				Subtitle:  "在聚合音乐舞台中全平台搜歌与播单",
+				Mode:      modeMusic,
+				DirectQ:   q,
+			},
+		)
 
 		wg.Add(3)
 		go func() {
@@ -356,6 +383,21 @@ func (a *app) openGlobalSearchHit(hit globalSearchHit) {
 		if hit.TXClip != nil {
 			a.txiqOpenClip(a.ensureTxiq(txiqTencent), *hit.TXClip, hit.EpIdx)
 		}
+	case modeBili:
+		a.switchMode(modeBili)
+		if hit.DirectQ != "" {
+			a.biliSearch(hit.DirectQ)
+		}
+	case modeYouTube:
+		a.switchMode(modeYouTube)
+		if hit.DirectQ != "" {
+			a.ytSearch(hit.DirectQ)
+		}
+	case modeMusic:
+		a.switchMode(modeMusic)
+		if hit.DirectQ != "" {
+			a.musicSearch(hit.DirectQ)
+		}
 	case modeIQiyi:
 		a.switchMode(modeIQiyi)
 		if hit.IQClip != nil {
@@ -389,7 +431,7 @@ func (a *app) globalSearchDialog(c *ui.Context) {
 						Border(1, onOff(c.Focused(a.globalSearch.inputBox), pal.focusBorder, pal.searchBorder)).Children(func() {
 						in := ui.TextInputBase(c.Key("gs-input"), &a.globalSearch.draft).Bind(&a.globalSearch.inputBox).
 							Grow(1).MinWidth(0).FontSize(13.5).
-							Placeholder(tl("全局搜片（腾讯 / 爱奇艺 / 芒果TV / TVbox），回车搜索…")).Label(tl("全局搜索"))
+							Placeholder(tl("全局搜片 / 搜视频 / 搜歌（全平台），回车搜索…")).Label(tl("全局搜索"))
 						submitted = in.Submitted()
 					})
 					btnLbl := onOff(a.globalSearch.busy, "搜索中…", "搜全网")

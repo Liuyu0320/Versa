@@ -164,7 +164,7 @@ func (p *players) logShown(mode, id, msg string) {
 
 // BuildVersion is the semantic version baked into Versa builds (override via
 // -ldflags "-X douyin/internal/app.BuildVersion=1.0.1").
-var BuildVersion = "1.0.1"
+var BuildVersion = "1.0.2"
 
 func appVersion() string {
 	if v := mygo.App.Version(); v != "" {

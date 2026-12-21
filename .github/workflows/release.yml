@@ -16,6 +16,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Set up Go
         uses: actions/setup-go@v5
@@ -26,7 +28,7 @@ jobs:
         shell: pwsh
         run: |
           $tag = $env:GITHUB_REF_NAME
-          if (-not $tag -or -not $tag.StartsWith("v")) { $tag = "v1.0.1" }
+          if (-not $tag -or -not $tag.StartsWith("v")) { $tag = "v1.0.2" }
           $ver = $tag.TrimStart("v")
           go build -ldflags "-H=windowsgui -X douyin/internal/app.BuildVersion=$ver" -o Versa.exe .
           Get-Item Versa.exe | Select-Object Name, Length
@@ -37,14 +39,10 @@ jobs:
         shell: pwsh
         run: |
           $tag = $env:GITHUB_REF_NAME
-          if (-not $tag -or -not $tag.StartsWith("v")) { $tag = "v1.0.1" }
-          $notes = @"
-          Versa $tag 正式发布：
-
-          - 集成 14 个原生内置平台（抖音、红果、TikTok、Bilibili、YouTube、Renren、TVbox、芒果TV、腾讯视频、爱奇艺、Live、番茄、喜马拉雅、Music）及无限自定义平台扩展
-          - 新增跨平台全局搜索（Ctrl+K 与顶部搜索栏前置入口）与聚合最近观看续播
-          - TVbox 全源聚合、多平台精选融合与播放页一键无缝换源（保持当前集数与进度）
-          - 内置 Clash (Mihomo) 托管代理内核，支持订阅自动优选、手动切换地区节点、一键测速与分平台代理分流
-          - 全面 Versa 品牌化与 4 套图标实时切换，支持闲置 WebView 自动休眠与 GitHub Releases 静默自动更新
-          "@
-          gh release create $tag Versa.exe --title "Versa $tag" --notes $notes --latest
+          if (-not $tag -or -not $tag.StartsWith("v")) { $tag = "v1.0.2" }
+          $tagMsg = (git tag -l --format='%(contents)' $tag | Out-String).Trim()
+          if ($tagMsg -and $tagMsg.Length -gt 20) {
+            gh release create $tag Versa.exe --title "Versa $tag" --notes $tagMsg --latest
+          } else {
+            gh release create $tag Versa.exe --title "Versa $tag" --generate-notes --latest
+          }

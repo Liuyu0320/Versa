@@ -81,14 +81,14 @@ func EnsureMihomoCore(ctx context.Context, dir string, onStatus func(string)) (s
 	urls := mihomoDownloadURLs()
 	var lastErr error
 	for idx, dlURL := range urls {
-		if onStatus != nil {
-			if idx == 0 {
-				onStatus("正在下载 Mihomo 代理内核（约 22 MB）…")
-			} else {
-				onStatus(fmt.Sprintf("正在通过镜像 %d 下载 Mihomo 代理内核…", idx))
-			}
+		prefix := "正在下载 Mihomo 代理内核"
+		if idx > 0 {
+			prefix = fmt.Sprintf("正在通过镜像 %d 下载 Mihomo 代理内核", idx)
 		}
-		if err := downloadAndExtractMihomoZip(ctx, dlURL, binPath); err == nil {
+		if onStatus != nil {
+			onStatus(prefix + "（约 22 MB）…")
+		}
+		if err := downloadAndExtractMihomoZip(ctx, dlURL, binPath, prefix, onStatus); err == nil {
 			return binPath, nil
 		} else {
 			lastErr = err
@@ -97,13 +97,13 @@ func EnsureMihomoCore(ctx context.Context, dir string, onStatus func(string)) (s
 	return "", fmt.Errorf("下载 Mihomo 代理内核失败：%w", lastErr)
 }
 
-func downloadAndExtractMihomoZip(ctx context.Context, dlURL, destPath string) error {
+func downloadAndExtractMihomoZip(ctx context.Context, dlURL, destPath, prefix string, onStatus func(string)) error {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, dlURL, nil)
 	if err != nil {
 		return err
 	}
 	req.Header.Set("User-Agent", "Versa-Mihomo-Bootstrap/1.0")
-	cli := &http.Client{Timeout: 90 * time.Second}
+	cli := &http.Client{Timeout: 120 * time.Second}
 	resp, err := cli.Do(req)
 	if err != nil {
 		return err
@@ -112,10 +112,34 @@ func downloadAndExtractMihomoZip(ctx context.Context, dlURL, destPath string) er
 	if resp.StatusCode != http.StatusOK {
 		return fmt.Errorf("HTTP %d", resp.StatusCode)
 	}
-	zipData, err := io.ReadAll(io.LimitReader(resp.Body, 80<<20))
-	if err != nil {
-		return err
+	total := resp.ContentLength
+	var buf bytes.Buffer
+	tmp := make([]byte, 64*1024)
+	var done int64
+	lastPct := -1
+	for {
+		n, rErr := resp.Body.Read(tmp)
+		if n > 0 {
+			if done+int64(n) > 80<<20 {
+				return fmt.Errorf("内核文件超出大小限制")
+			}
+			buf.Write(tmp[:n])
+			done += int64(n)
+			if onStatus != nil && total > 0 {
+				if pct := int(done * 100 / total); pct != lastPct && (pct-lastPct >= 2 || pct == 100) {
+					lastPct = pct
+					onStatus(fmt.Sprintf("%s（%d%%）…", prefix, pct))
+				}
+			}
+		}
+		if rErr == io.EOF {
+			break
+		}
+		if rErr != nil {
+			return rErr
+		}
 	}
+	zipData := buf.Bytes()
 	zr, err := zip.NewReader(bytes.NewReader(zipData), int64(len(zipData)))
 	if err != nil {
 		return fmt.Errorf("内核压缩包损坏：%w", err)
