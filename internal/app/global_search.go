@@ -1,0 +1,498 @@
+package app
+
+import (
+	"context"
+	"fmt"
+	"sort"
+	"strings"
+	"sync"
+	"time"
+
+	"douyin/internal/iqiyi"
+	"douyin/internal/mgtv"
+	"douyin/internal/tencent"
+	"douyin/internal/tvbox"
+	"github.com/egoist/mygo/ui"
+)
+
+type globalSearchHit struct {
+	Platform   string // "TVbox", "腾讯视频", "爱奇艺", "芒果TV"
+	AccentHex  string
+	Title      string
+	Subtitle   string
+	Timestamp  int64
+	Mode       appMode
+	MGClip     *mgtv.Clip
+	TXClip     *txiqClip
+	IQClip     *txiqClip
+	TVTitle    string
+	EpIdx      int
+}
+
+type globalSearchState struct {
+	open     bool
+	query    string
+	draft    string
+	busy     bool
+	gen      int
+	hits     []globalSearchHit
+	inputBox ui.Handle
+}
+
+var iconGlobalSearch = strokeIcon(`<circle cx="11" cy="11" r="7.5"/><path d="M11 3.5a11 11 0 0 0 0 15"/><path d="M11 3.5a11 11 0 0 1 0 15"/><path d="M4 11h14"/><path d="M16.5 16.5L21 21"/>`)
+
+// globalSearchIconButton renders a compact icon-only button positioned directly
+// in front of a platform's centered top search bar.
+func (a *app) globalSearchIconButton(c *ui.Context, searchLeft float32) {
+	btnLeft := searchLeft - 42
+	if btnLeft < a.topLeftEnd+6 {
+		return
+	}
+	b := ui.ButtonBase(c.Key("global-search-trigger")).Absolute().Top(10).Left(btnLeft).
+		Size(36, 36).Radius(10).Center().FocusRing(false).Cursor(ui.CursorPointer).
+		Label(tl("全局搜索")).Tooltip(tl("全局搜索 (Ctrl+K)")).
+		Background(onOff(a.globalSearch.open, pal.accent.Alpha(0.16), pal.searchTint)).
+		Border(1, onOff(a.globalSearch.open, pal.accent.Alpha(0.55), pal.searchBorder))
+	if b.Hovered() && !a.globalSearch.open {
+		b.Background(pal.hover)
+	}
+	b.Children(func() {
+		ui.Icon(c, iconGlobalSearch).Size(16, 16).TextColor(onOff(a.globalSearch.open || b.Hovered(), pal.accent, pal.muted))
+	})
+	if b.Clicked() {
+		a.toggleGlobalSearch()
+	}
+}
+
+// globalSearchInlineButton renders the same icon-only global search trigger for
+// flow-laid-out top bars (such as Live).
+func (a *app) globalSearchInlineButton(c *ui.Context) {
+	b := ui.ButtonBase(c.Key("global-search-trigger-inline")).Size(32, 32).Radius(9).Center().
+		FocusRing(false).Cursor(ui.CursorPointer).
+		Label(tl("全局搜索")).Tooltip(tl("全局搜索 (Ctrl+K)")).
+		Background(onOff(a.globalSearch.open, pal.accent.Alpha(0.16), pal.pillBg)).
+		Border(1, onOff(a.globalSearch.open, pal.accent.Alpha(0.55), pal.pillBorder))
+	if b.Hovered() && !a.globalSearch.open {
+		b.Background(pal.hover)
+	}
+	b.Children(func() {
+		ui.Icon(c, iconGlobalSearch).Size(15, 15).TextColor(onOff(a.globalSearch.open || b.Hovered(), pal.accent, pal.muted))
+	})
+	if b.Clicked() {
+		a.toggleGlobalSearch()
+	}
+}
+
+func (a *app) toggleGlobalSearch() {
+	if a.globalSearch.open {
+		a.globalSearch.open = false
+		a.redraw()
+		return
+	}
+	a.brandMenuOpen = false
+	a.globalSearch.open = true
+	a.redraw()
+}
+
+func (a *app) collectUnifiedHistory() []globalSearchHit {
+	var out []globalSearchHit
+	if a.tv != nil && a.tv.store != nil {
+		for _, h := range a.tv.store.History() {
+			sub := strings.TrimSpace(h.EpisodeName)
+			if sub == "" {
+				sub = "TVbox 续播"
+			}
+			out = append(out, globalSearchHit{
+				Platform:  "TVbox",
+				AccentHex: "#6D5DF6",
+				Title:     h.Title,
+				Subtitle:  sub,
+				Timestamp: h.UpdatedAt.Unix(),
+				Mode:      modeTVBox,
+				TVTitle:   h.Title,
+			})
+		}
+	}
+	if a.mg != nil {
+		for _, h := range a.mg.history {
+			clip := h.Clip
+			sub := strings.TrimSpace(h.EpLabel)
+			if sub == "" {
+				sub = clip.UpdateInfo
+			}
+			out = append(out, globalSearchHit{
+				Platform:  "芒果TV",
+				AccentHex: "#FF6A00",
+				Title:     clip.Title,
+				Subtitle:  sub,
+				Timestamp: h.WatchedAt,
+				Mode:      modeMGTV,
+				MGClip:    &clip,
+				EpIdx:     h.EpIndex,
+			})
+		}
+	}
+	if a.tx != nil {
+		for _, h := range a.tx.lib.History {
+			clip := h.Clip
+			sub := strings.TrimSpace(h.EpLabel)
+			if sub == "" {
+				sub = clip.UpdateInfo
+			}
+			out = append(out, globalSearchHit{
+				Platform:  "腾讯视频",
+				AccentHex: "#1A9BFF",
+				Title:     clip.Title,
+				Subtitle:  sub,
+				Timestamp: h.WatchedAt.Unix(),
+				Mode:      modeTencent,
+				TXClip:    &clip,
+				EpIdx:     h.EpIdx,
+			})
+		}
+	}
+	if a.iq != nil {
+		for _, h := range a.iq.lib.History {
+			clip := h.Clip
+			sub := strings.TrimSpace(h.EpLabel)
+			if sub == "" {
+				sub = clip.UpdateInfo
+			}
+			out = append(out, globalSearchHit{
+				Platform:  "爱奇艺",
+				AccentHex: "#00BE06",
+				Title:     clip.Title,
+				Subtitle:  sub,
+				Timestamp: h.WatchedAt.Unix(),
+				Mode:      modeIQiyi,
+				IQClip:    &clip,
+				EpIdx:     h.EpIdx,
+			})
+		}
+	}
+	sort.SliceStable(out, func(i, j int) bool {
+		return out[i].Timestamp > out[j].Timestamp
+	})
+	if len(out) > 16 {
+		out = out[:16]
+	}
+	return out
+}
+
+func (a *app) runGlobalSearch(raw string) {
+	q := strings.TrimSpace(raw)
+	a.globalSearch.query = q
+	a.globalSearch.draft = q
+	if q == "" {
+		a.globalSearch.busy = false
+		a.globalSearch.hits = nil
+		a.redraw()
+		return
+	}
+	a.globalSearch.busy = true
+	a.globalSearch.gen++
+	gen := a.globalSearch.gen
+	a.redraw()
+
+	// Reuse active platform proxy settings for each client.
+	txProxy := a.effectiveProxyFor("tencent")
+	iqProxy := a.effectiveProxyFor("iqiyi")
+	mgProxy := a.effectiveProxyFor("mgtv")
+
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+
+		var (
+			mu   sync.Mutex
+			wg   sync.WaitGroup
+			hits []globalSearchHit
+		)
+
+		// Always provide a direct TVbox all-source search jump at top.
+		hits = append(hits, globalSearchHit{
+			Platform:  "TVbox",
+			AccentHex: "#6D5DF6",
+			Title:     q,
+			Subtitle:  "在 TVbox 全源聚合中搜索并直接播放",
+			Mode:      modeTVBox,
+			TVTitle:   q,
+		})
+
+		wg.Add(3)
+		go func() {
+			defer wg.Done()
+			cli := tencent.New()
+			_ = cli.SetProxy(txProxy)
+			clips, _, err := cli.Search(ctx, q, 1)
+			if err != nil {
+				return
+			}
+			if len(clips) > 6 {
+				clips = clips[:6]
+			}
+			mu.Lock()
+			for _, cl := range clips {
+				tc := txiqClip{
+					ClipID:     cl.ClipID,
+					Title:      cl.Title,
+					Subtitle:   cl.Subtitle,
+					CoverURL:   cl.CoverURL,
+					UpdateInfo: cl.UpdateInfo,
+					Tag:        cl.Tag,
+					PlayURL:    cl.PlayURL,
+				}
+				sub := tc.UpdateInfo
+				if sub == "" {
+					sub = tc.Subtitle
+				}
+				hits = append(hits, globalSearchHit{
+					Platform:  "腾讯视频",
+					AccentHex: "#1A9BFF",
+					Title:     tc.Title,
+					Subtitle:  sub,
+					Mode:      modeTencent,
+					TXClip:    &tc,
+				})
+			}
+			mu.Unlock()
+		}()
+
+		go func() {
+			defer wg.Done()
+			cli := iqiyi.New()
+			_ = cli.SetProxy(iqProxy)
+			clips, _, err := cli.Search(ctx, q, 1)
+			if err != nil {
+				return
+			}
+			if len(clips) > 6 {
+				clips = clips[:6]
+			}
+			mu.Lock()
+			for _, cl := range clips {
+				ic := txiqClip{
+					ClipID:     cl.ClipID,
+					Title:      cl.Title,
+					Subtitle:   cl.Subtitle,
+					CoverURL:   cl.CoverURL,
+					UpdateInfo: cl.UpdateInfo,
+					Tag:        cl.Tag,
+					PlayURL:    cl.PlayURL,
+				}
+				sub := ic.UpdateInfo
+				if sub == "" {
+					sub = ic.Subtitle
+				}
+				hits = append(hits, globalSearchHit{
+					Platform:  "爱奇艺",
+					AccentHex: "#00BE06",
+					Title:     ic.Title,
+					Subtitle:  sub,
+					Mode:      modeIQiyi,
+					IQClip:    &ic,
+				})
+			}
+			mu.Unlock()
+		}()
+
+		go func() {
+			defer wg.Done()
+			cli := mgtv.NewClient()
+			_ = cli.SetProxy(mgProxy)
+			clips, err := cli.Search(ctx, q)
+			if err != nil {
+				return
+			}
+			if len(clips) > 6 {
+				clips = clips[:6]
+			}
+			mu.Lock()
+			for _, cl := range clips {
+				mc := cl
+				sub := mc.UpdateInfo
+				if sub == "" {
+					sub = mc.Subtitle
+				}
+				hits = append(hits, globalSearchHit{
+					Platform:  "芒果TV",
+					AccentHex: "#FF6A00",
+					Title:     mc.Title,
+					Subtitle:  sub,
+					Mode:      modeMGTV,
+					MGClip:    &mc,
+				})
+			}
+			mu.Unlock()
+		}()
+
+		wg.Wait()
+		a.post(func() {
+			if a.globalSearch.gen != gen {
+				return
+			}
+			a.globalSearch.busy = false
+			a.globalSearch.hits = hits
+			a.redraw()
+		})
+	}()
+}
+
+func (a *app) openGlobalSearchHit(hit globalSearchHit) {
+	a.globalSearch.open = false
+	switch hit.Mode {
+	case modeTVBox:
+		a.switchMode(modeTVBox)
+		if hit.TVTitle != "" {
+			a.tvOpenDiscoverItem(tvbox.DiscoverItem{Title: hit.TVTitle})
+		}
+	case modeMGTV:
+		a.switchMode(modeMGTV)
+		if hit.MGClip != nil {
+			a.mgtvOpenClip(*hit.MGClip)
+		}
+	case modeTencent:
+		a.switchMode(modeTencent)
+		if hit.TXClip != nil {
+			a.txiqOpenClip(a.ensureTxiq(txiqTencent), *hit.TXClip, hit.EpIdx)
+		}
+	case modeIQiyi:
+		a.switchMode(modeIQiyi)
+		if hit.IQClip != nil {
+			a.txiqOpenClip(a.ensureTxiq(txiqIQiyi), *hit.IQClip, hit.EpIdx)
+		}
+	default:
+		a.switchMode(hit.Mode)
+	}
+	a.redraw()
+}
+
+func (a *app) globalSearchDialog(c *ui.Context) {
+	panelW, panelH, topPad := dialogSafeSize(c, 640, 520, 32, 48)
+	ui.DialogBase(c.Key("global-search"), &a.globalSearch.open, func(back, panel ui.Element) {
+		back.Background(ui.RGBA(0, 0, 0, 0.45))
+		if topPad > 0 {
+			back.Padding(topPad, 0, 16, 0)
+		}
+		panel.Width(panelW).Height(panelH).Radius(16).Clip().Background(pal.popover).
+			Border(1, pal.popoverBd).Shadow(0, 10, 30, -6, pal.cardShadow).Label(tl("全局搜索"))
+		dlgTheme := *c.Theme()
+		dlgTheme.Background = pal.popover
+		ui.Themed(c, &dlgTheme).Grow(1).Background(ui.Transparent).Children(func() {
+			ui.Column(c.Key("global-search-card")).Grow(1).Children(func() {
+				// Search header row
+				ui.Row(c.Key("gs-header")).Padding(14, 16, 12, 16).Gap(10).AlignItems(ui.Center).Children(func() {
+					ui.Icon(c, iconSearch).Size(16, 16).TextColor(pal.accent)
+					submitted := false
+					ui.Row(c.Key("gs-input-wrap")).Grow(1).MinWidth(0).Height(34).PaddingX(10).Radius(9).
+						AlignItems(ui.Center).Background(pal.searchTint).
+						Border(1, onOff(c.Focused(a.globalSearch.inputBox), pal.focusBorder, pal.searchBorder)).Children(func() {
+						in := ui.TextInputBase(c.Key("gs-input"), &a.globalSearch.draft).Bind(&a.globalSearch.inputBox).
+							Grow(1).MinWidth(0).FontSize(13.5).
+							Placeholder(tl("全局搜片（腾讯 / 爱奇艺 / 芒果TV / TVbox），回车搜索…")).Label(tl("全局搜索"))
+						submitted = in.Submitted()
+					})
+					btnLbl := onOff(a.globalSearch.busy, "搜索中…", "搜全网")
+					if (ui.Button(c.Key("gs-go"), tl(btnLbl)).Clicked() || submitted) && !a.globalSearch.busy {
+						a.runGlobalSearch(a.globalSearch.draft)
+					}
+					if iconButton(c.Key("gs-close"), iconClose, 13, pal.muted, "关闭 (Esc)").Clicked() {
+						a.globalSearch.open = false
+						a.redraw()
+					}
+				})
+
+				// Body scroll list
+				ui.Box(c).Height(1).Background(pal.hairline)
+				ui.Scroll(c.Key("gs-scroll")).Grow(1).MinHeight(120).Children(func() {
+					ui.Column(c.Key("gs-body")).Padding(12, 16, 16, 16).Gap(8).Children(func() {
+						if strings.TrimSpace(a.globalSearch.query) != "" {
+							header := fmt.Sprintf("全网搜索「%s」", a.globalSearch.query)
+							if a.globalSearch.busy {
+								header += " · 正在并发检索各平台…"
+							} else {
+								header += fmt.Sprintf(" · 共 %d 条结果", len(a.globalSearch.hits))
+							}
+							ui.Text(c, header).FontSize(11.5).FontWeight(600).TextColor(pal.muted).Padding(0, 0, 4, 0)
+							for i, h := range a.globalSearch.hits {
+								hit := h
+								a.renderGlobalSearchRow(c, fmt.Sprintf("gs-hit-%d", i), hit)
+							}
+						} else {
+							recent := a.collectUnifiedHistory()
+							if len(recent) > 0 {
+								ui.Text(c, tl("最近观看 · 跨平台一键续播")).FontSize(11.5).FontWeight(600).TextColor(pal.muted).Padding(0, 0, 4, 0)
+								for i, h := range recent {
+									hit := h
+									a.renderGlobalSearchRow(c, fmt.Sprintf("gs-hist-%d", i), hit)
+								}
+							} else {
+								ui.Text(c, tl("暂无跨平台观看记录，输入剧名/电影名按回车可全网并发搜片")).
+									FontSize(12.5).TextColor(pal.muted).Padding(8, 0, 8, 0)
+							}
+
+							ui.Text(c, tl("快速切换平台")).FontSize(11.5).FontWeight(600).TextColor(pal.muted).Padding(8, 0, 4, 0)
+							ui.Row(c.Key("gs-quick-modes")).Wrap().Gap(6).Children(func() {
+								for _, m := range a.modes.shown() {
+									target := m
+									on := a.mode == target
+									chip := ui.ButtonBase(c.Key("gs-mode-"+target.String())).Height(28).PaddingX(11).Radius(14).
+										Center().FocusRing(false).Cursor(ui.CursorPointer).Label(modeTitle(target))
+									if on {
+										chip.Background(pal.accent.Alpha(0.16)).Border(1, pal.accent.Alpha(0.55))
+									} else if chip.Hovered() {
+										chip.Background(pal.hover).Border(1, pal.hairline)
+									} else {
+										chip.Background(pal.raised).Border(1, pal.hairline)
+									}
+									chip.Children(func() {
+										ui.Text(c, modeTitle(target)).FontSize(12).FontWeight(onOff(on, 600, 400)).
+											TextColor(onOff(on, pal.accent, pal.strong)).SingleLine()
+									})
+									if chip.Clicked() {
+										a.globalSearch.open = false
+										a.switchMode(target)
+									}
+								}
+							})
+						}
+					})
+				})
+
+				// Footer hint
+				ui.Box(c).Height(1).Background(pal.hairline)
+				ui.Row(c.Key("gs-footer")).Padding(8, 16, 10, 16).
+					Justify(ui.SpaceBetween).AlignItems(ui.Center).Children(func() {
+					ui.Text(c, tl("快捷键 Ctrl+K 随时唤起 · Esc 关闭")).FontSize(11).TextColor(pal.muted)
+					ui.Text(c, tl("点击任意条目直接跳转播放")).FontSize(11).TextColor(pal.muted)
+				})
+			})
+		})
+	})
+}
+
+func (a *app) renderGlobalSearchRow(c *ui.Context, key string, hit globalSearchHit) {
+	row := ui.ButtonBase(c.Key(key)).Row().AlignItems(ui.Center).Gap(10).
+		Padding(9, 12, 9, 12).Radius(10).FocusRing(false).Cursor(ui.CursorPointer).Label(hit.Title)
+	if row.Hovered() {
+		row.Background(pal.hover)
+	} else {
+		row.Background(pal.raised.Alpha(0.55))
+	}
+	row.Children(func() {
+		acc := ui.Hex(hit.AccentHex)
+		ui.Box(c).Height(22).PaddingX(8).Radius(6).Center().Background(acc.Alpha(0.14)).Children(func() {
+			ui.Text(c, hit.Platform).FontSize(11).FontWeight(600).TextColor(acc).SingleLine()
+		})
+		ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
+			ui.Text(c, hit.Title).FontSize(13).FontWeight(600).TextColor(pal.strong).SingleLine()
+			if strings.TrimSpace(hit.Subtitle) != "" {
+				ui.Text(c, hit.Subtitle).FontSize(11.5).TextColor(pal.muted).SingleLine()
+			}
+		})
+		ui.Text(c, tl("前往播放")).FontSize(11.5).TextColor(pal.accent).SingleLine()
+	})
+	if row.Clicked() {
+		a.openGlobalSearchHit(hit)
+	}
+}

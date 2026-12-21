@@ -1,0 +1,83 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="64 64 896 896" width="1024" height="1024">
+  <defs>
+    <clipPath id="sqClip">
+      <rect x="64" y="64" width="896" height="896" rx="206" />
+    </clipPath>
+
+    <!-- Cool porcelain silver-white backdrop matching MyBili -->
+    <linearGradient id="bgGrad" x1="0.5" y1="0" x2="0.5" y2="1">
+      <stop offset="0%" stop-color="#D7E0EC" />
+      <stop offset="42%" stop-color="#EEF2F8" />
+      <stop offset="100%" stop-color="#DCE4F0" />
+    </linearGradient>
+
+    <linearGradient id="sqRim" x1="0.2" y1="0" x2="0.8" y2="1">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.95" />
+      <stop offset="100%" stop-color="#94A3B8" stop-opacity="0.55" />
+    </linearGradient>
+
+    <!-- Sculpted obsidian twin leaves echoing MyBili -->
+    <linearGradient id="leafLeft" x1="0.15" y1="0.05" x2="0.85" y2="0.95">
+      <stop offset="0%" stop-color="#354361" />
+      <stop offset="52%" stop-color="#171E30" />
+      <stop offset="100%" stop-color="#070A12" />
+    </linearGradient>
+    <linearGradient id="leafRight" x1="0.85" y1="0.05" x2="0.15" y2="0.95">
+      <stop offset="0%" stop-color="#2E3B56" />
+      <stop offset="55%" stop-color="#141A29" />
+      <stop offset="100%" stop-color="#06080E" />
+    </linearGradient>
+
+    <!-- Signature Fanqie vibrant tomato-orange fruit body -->
+    <linearGradient id="tomatoOrange" x1="0.2" y1="0.05" x2="0.8" y2="0.95">
+      <stop offset="0%" stop-color="#FF8C48" />
+      <stop offset="50%" stop-color="#FA541C" />
+      <stop offset="100%" stop-color="#D9360E" />
+    </linearGradient>
+
+    <linearGradient id="bookWhite" x1="0.5" y1="0" x2="0.5" y2="1">
+      <stop offset="0%" stop-color="#FFFFFF" />
+      <stop offset="100%" stop-color="#FFF7ED" />
+    </linearGradient>
+
+    <filter id="leafShadow" filterUnits="userSpaceOnUse" x="64" y="64" width="896" height="896">
+      <feDropShadow dx="0" dy="10" stdDeviation="12" flood-color="#0F172A" flood-opacity="0.18" />
+    </filter>
+    <filter id="bodyShadow" filterUnits="userSpaceOnUse" x="64" y="64" width="896" height="896">
+      <feDropShadow dx="0" dy="22" stdDeviation="26" flood-color="#EA580C" flood-opacity="0.28" />
+      <feDropShadow dx="0" dy="4" stdDeviation="8" flood-color="#0F172A" flood-opacity="0.10" />
+    </filter>
+    <filter id="bookShadow" filterUnits="userSpaceOnUse" x="64" y="64" width="896" height="896">
+      <feDropShadow dx="0" dy="8" stdDeviation="10" flood-color="#9A3412" flood-opacity="0.28" />
+    </filter>
+  </defs>
+
+  <g clip-path="url(#sqClip)">
+    <rect x="64" y="64" width="896" height="896" fill="url(#bgGrad)" />
+
+    <!-- Sculpted obsidian twin calyx leaves -->
+    <g filter="url(#leafShadow)">
+      <path d="M 510 342 C 484 268 426 228 358 228 C 376 282 432 324 504 346 Z" fill="url(#leafLeft)" />
+      <path d="M 506 346 C 518 258 588 200 680 198 C 664 276 598 334 514 350 Z" fill="url(#leafRight)" />
+    </g>
+
+    <!-- Plump luminous Fanqie tomato-orange body -->
+    <g filter="url(#bodyShadow)">
+      <path
+        d="M 512 328 C 684 328 796 430 796 578 C 796 728 680 830 512 830 C 344 830 228 728 228 578 C 228 430 340 328 512 328 Z"
+        fill="url(#tomatoOrange)"
+        stroke="#FDBA74"
+        stroke-opacity="0.45"
+        stroke-width="3"
+      />
+    </g>
+
+    <!-- Crisp pure-white open book mark -->
+    <g filter="url(#bookShadow)">
+      <path d="M 358 486 C 408 466 464 474 496 498 L 496 686 C 462 664 408 656 358 674 C 348 678 340 671 340 660 L 340 502 C 340 493 347 489 358 486 Z" fill="url(#bookWhite)" />
+      <path d="M 666 486 C 616 466 560 474 528 498 L 528 686 C 562 664 616 656 666 674 C 676 678 684 671 684 660 L 684 502 C 684 493 677 489 666 486 Z" fill="url(#bookWhite)" />
+    </g>
+  </g>
+
+  <rect x="66.5" y="66.5" width="891" height="891" rx="203.5" fill="none" stroke="url(#sqRim)" stroke-width="5" />
+</svg>

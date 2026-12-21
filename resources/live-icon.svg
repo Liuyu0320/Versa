@@ -1,0 +1,76 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="64 64 896 896" width="1024" height="1024">
+  <defs>
+    <clipPath id="sqClip">
+      <rect x="64" y="64" width="896" height="896" rx="206" />
+    </clipPath>
+
+    <!-- Cool porcelain silver-white backdrop matching MyBili -->
+    <linearGradient id="bgGrad" x1="0.5" y1="0" x2="0.5" y2="1">
+      <stop offset="0%" stop-color="#D7E0EC" />
+      <stop offset="42%" stop-color="#EEF2F8" />
+      <stop offset="100%" stop-color="#DCE4F0" />
+    </linearGradient>
+
+    <linearGradient id="sqRim" x1="0.2" y1="0" x2="0.8" y2="1">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.95" />
+      <stop offset="100%" stop-color="#94A3B8" stop-opacity="0.55" />
+    </linearGradient>
+
+    <!-- Elevated sculptural porcelain-white cushion matching MyBili -->
+    <linearGradient id="porcelainTile" x1="0.5" y1="0" x2="0.5" y2="1">
+      <stop offset="0%" stop-color="#FFFFFF" />
+      <stop offset="74%" stop-color="#FCFDFE" />
+      <stop offset="100%" stop-color="#F1F5FB" />
+    </linearGradient>
+
+    <!-- Vibrant emerald broadcast wave -->
+    <linearGradient id="waveEmerald" x1="0.2" y1="0" x2="0.8" y2="1">
+      <stop offset="0%" stop-color="#34D399" />
+      <stop offset="52%" stop-color="#10B981" />
+      <stop offset="100%" stop-color="#059669" />
+    </linearGradient>
+
+    <!-- Coral-red LIVE broadcast beacon -->
+    <linearGradient id="liveCoral" x1="0.2" y1="0.05" x2="0.8" y2="0.95">
+      <stop offset="0%" stop-color="#FF6B81" />
+      <stop offset="50%" stop-color="#FF2D55" />
+      <stop offset="100%" stop-color="#D81B60" />
+    </linearGradient>
+
+    <filter id="tileShadow" filterUnits="userSpaceOnUse" x="64" y="64" width="896" height="896">
+      <feDropShadow dx="0" dy="22" stdDeviation="26" flood-color="#0F172A" flood-opacity="0.16" />
+      <feDropShadow dx="0" dy="4" stdDeviation="8" flood-color="#0F172A" flood-opacity="0.08" />
+    </filter>
+    <filter id="beaconShadow" filterUnits="userSpaceOnUse" x="64" y="64" width="896" height="896">
+      <feDropShadow dx="0" dy="10" stdDeviation="12" flood-color="#E11D48" flood-opacity="0.28" />
+    </filter>
+    <filter id="waveShadow" filterUnits="userSpaceOnUse" x="64" y="64" width="896" height="896">
+      <feDropShadow dx="0" dy="8" stdDeviation="10" flood-color="#059669" flood-opacity="0.22" />
+    </filter>
+  </defs>
+
+  <g clip-path="url(#sqClip)">
+    <rect x="64" y="64" width="896" height="896" fill="url(#bgGrad)" />
+
+    <!-- Elevated sculptural porcelain-white broadcast tile -->
+    <g filter="url(#tileShadow)">
+      <rect x="196" y="196" width="632" height="632" rx="158" fill="url(#porcelainTile)" stroke="#FFFFFF" stroke-width="3" />
+    </g>
+
+    <!-- Symmetric emerald broadcast signal arcs -->
+    <g filter="url(#waveShadow)" fill="none" stroke="url(#waveEmerald)" stroke-linecap="round">
+      <path d="M 358 378 A 188 188 0 0 0 358 646" stroke-width="40" />
+      <path d="M 666 378 A 188 188 0 0 1 666 646" stroke-width="40" />
+      <path d="M 278 312 A 280 280 0 0 0 278 712" stroke-width="34" opacity="0.62" />
+      <path d="M 746 312 A 280 280 0 0 1 746 712" stroke-width="34" opacity="0.62" />
+    </g>
+
+    <!-- Glowing coral-red live play beacon -->
+    <g filter="url(#beaconShadow)">
+      <circle cx="512" cy="512" r="118" fill="url(#liveCoral)" />
+      <path d="M 476 468 C 476 454 491 446 503 453 L 570 494 C 581 501 581 523 570 530 L 503 571 C 491 578 476 570 476 556 Z" fill="#FFFFFF" />
+    </g>
+  </g>
+
+  <rect x="66.5" y="66.5" width="891" height="891" rx="203.5" fill="none" stroke="url(#sqRim)" stroke-width="5" />
+</svg>

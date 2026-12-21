@@ -1,0 +1,57 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="64 64 896 896" width="1024" height="1024">
+  <defs>
+    <clipPath id="sqClip">
+      <rect x="64" y="64" width="896" height="896" rx="206" />
+    </clipPath>
+
+    <!-- Cool porcelain silver-white backdrop matching MyBili -->
+    <linearGradient id="bgGrad" x1="0.5" y1="0" x2="0.5" y2="1">
+      <stop offset="0%" stop-color="#D7E0EC" />
+      <stop offset="42%" stop-color="#EEF2F8" />
+      <stop offset="100%" stop-color="#DCE4F0" />
+    </linearGradient>
+
+    <linearGradient id="sqRim" x1="0.2" y1="0" x2="0.8" y2="1">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.95" />
+      <stop offset="100%" stop-color="#94A3B8" stop-opacity="0.55" />
+    </linearGradient>
+
+    <!-- Elevated sculptural porcelain-white cushion matching MyBili -->
+    <linearGradient id="porcelainTile" x1="0.5" y1="0" x2="0.5" y2="1">
+      <stop offset="0%" stop-color="#FFFFFF" />
+      <stop offset="74%" stop-color="#FCFDFE" />
+      <stop offset="100%" stop-color="#F1F5FB" />
+    </linearGradient>
+
+    <!-- Apple Music luminous rose-crimson gradient -->
+    <linearGradient id="musicRose" x1="0.18" y1="0.04" x2="0.82" y2="0.96">
+      <stop offset="0%" stop-color="#FF6B8A" />
+      <stop offset="48%" stop-color="#FA233B" />
+      <stop offset="100%" stop-color="#D81B60" />
+    </linearGradient>
+
+    <filter id="tileShadow" filterUnits="userSpaceOnUse" x="64" y="64" width="896" height="896">
+      <feDropShadow dx="0" dy="22" stdDeviation="26" flood-color="#0F172A" flood-opacity="0.16" />
+      <feDropShadow dx="0" dy="4" stdDeviation="8" flood-color="#0F172A" flood-opacity="0.08" />
+    </filter>
+    <filter id="noteShadow" filterUnits="userSpaceOnUse" x="64" y="64" width="896" height="896">
+      <feDropShadow dx="0" dy="10" stdDeviation="13" flood-color="#E11D48" flood-opacity="0.30" />
+    </filter>
+  </defs>
+
+  <g clip-path="url(#sqClip)">
+    <rect x="64" y="64" width="896" height="896" fill="url(#bgGrad)" />
+
+    <!-- Elevated sculptural porcelain-white cushion -->
+    <g filter="url(#tileShadow)">
+      <rect x="196" y="196" width="632" height="632" rx="158" fill="url(#porcelainTile)" stroke="#FFFFFF" stroke-width="3" />
+    </g>
+
+    <!-- Crisp luminous beamed eighth-note glyph -->
+    <g filter="url(#noteShadow)" fill="url(#musicRose)">
+      <path d="M 418 370 C 418 354 429 341 445 338 L 656 296 C 674 292 690 306 690 324 L 690 612 C 690 658 648 692 598 692 C 554 692 520 662 520 622 C 520 582 554 552 598 552 C 614 552 628 556 640 562 L 640 400 L 468 434 L 468 656 C 468 702 426 736 376 736 C 332 736 298 706 298 666 C 298 626 332 596 376 596 C 392 596 406 600 418 606 Z" />
+    </g>
+  </g>
+
+  <rect x="66.5" y="66.5" width="891" height="891" rx="203.5" fill="none" stroke="url(#sqRim)" stroke-width="5" />
+</svg>

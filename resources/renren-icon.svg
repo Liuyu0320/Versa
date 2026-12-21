@@ -1,0 +1,74 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="64 64 896 896" width="1024" height="1024">
+  <defs>
+    <clipPath id="sqClip">
+      <rect x="64" y="64" width="896" height="896" rx="206" />
+    </clipPath>
+
+    <!-- Cool porcelain silver-white backdrop matching MyBili -->
+    <linearGradient id="bgGrad" x1="0.5" y1="0" x2="0.5" y2="1">
+      <stop offset="0%" stop-color="#D7E0EC" />
+      <stop offset="42%" stop-color="#EEF2F8" />
+      <stop offset="100%" stop-color="#DCE4F0" />
+    </linearGradient>
+
+    <linearGradient id="sqRim" x1="0.2" y1="0" x2="0.8" y2="1">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.95" />
+      <stop offset="100%" stop-color="#94A3B8" stop-opacity="0.55" />
+    </linearGradient>
+
+    <!-- Sculpted porcelain-white cushion matching MyBili -->
+    <linearGradient id="porcelainTile" x1="0.5" y1="0" x2="0.5" y2="1">
+      <stop offset="0%" stop-color="#FFFFFF" />
+      <stop offset="74%" stop-color="#FCFDFE" />
+      <stop offset="100%" stop-color="#F1F5FB" />
+    </linearGradient>
+
+    <!-- Signature Renren electric cobalt-blue gradient -->
+    <linearGradient id="rrBlue" x1="0.15" y1="0.05" x2="0.85" y2="0.95">
+      <stop offset="0%" stop-color="#38BDF8" />
+      <stop offset="48%" stop-color="#0A84FF" />
+      <stop offset="100%" stop-color="#1D4ED8" />
+    </linearGradient>
+
+    <linearGradient id="obsidianAccent" x1="0.2" y1="0" x2="0.8" y2="1">
+      <stop offset="0%" stop-color="#354361" />
+      <stop offset="55%" stop-color="#171E30" />
+      <stop offset="100%" stop-color="#070A12" />
+    </linearGradient>
+
+    <filter id="tileShadow" filterUnits="userSpaceOnUse" x="64" y="64" width="896" height="896">
+      <feDropShadow dx="0" dy="22" stdDeviation="26" flood-color="#0F172A" flood-opacity="0.16" />
+      <feDropShadow dx="0" dy="4" stdDeviation="8" flood-color="#0F172A" flood-opacity="0.08" />
+    </filter>
+    <filter id="blueShadow" filterUnits="userSpaceOnUse" x="64" y="64" width="896" height="896">
+      <feDropShadow dx="0" dy="10" stdDeviation="12" flood-color="#0A84FF" flood-opacity="0.28" />
+    </filter>
+  </defs>
+
+  <g clip-path="url(#sqClip)">
+    <rect x="64" y="64" width="896" height="896" fill="url(#bgGrad)" />
+
+    <!-- Elevated sculptural porcelain-white theater cushion -->
+    <g filter="url(#tileShadow)">
+      <path
+        d="M 512.0 238.0 C 628.0 238.0 698.0 240.0 726.0 248.0 C 796.0 256.0 834.0 296.0 840.0 370.0 C 846.0 422.0 846.0 436.0 846.0 512.0 C 846.0 588.0 846.0 602.0 840.0 654.0 C 834.0 728.0 796.0 768.0 726.0 776.0 C 698.0 784.0 628.0 786.0 512.0 786.0 C 396.0 786.0 326.0 784.0 298.0 776.0 C 228.0 768.0 190.0 728.0 184.0 654.0 C 178.0 602.0 178.0 588.0 178.0 512.0 C 178.0 436.0 178.0 422.0 184.0 370.0 C 190.0 296.0 228.0 256.0 298.0 248.0 C 326.0 240.0 396.0 238.0 512.0 238.0 Z"
+        fill="url(#porcelainTile)"
+        stroke="#FFFFFF"
+        stroke-width="3"
+      />
+    </g>
+
+    <!-- Bold Renren R · R monogram + electric cobalt play lens -->
+    <g filter="url(#blueShadow)">
+      <path d="M 258.3 364.0 L 349.4 364.0 C 391.1 364.0 424.9 397.8 424.9 439.5 C 424.9 467.7 409.6 492.2 387.2 504.8 C 381.7 507.8 380.7 511.9 383.8 518.0 L 431.4 612.5 C 436.1 622.1 429.3 629.2 418.5 629.2 L 382.1 629.2 C 374.6 629.2 368.8 624.8 365.4 617.6 L 320.9 521.8 C 318.5 517.0 315.1 515.0 309.7 515.0 L 300.5 515.0 L 300.5 612.9 C 300.5 621.9 293.2 629.2 284.2 629.2 L 258.3 629.2 C 249.3 629.2 242.0 621.9 242.0 612.9 L 242.0 380.3 C 242.0 371.3 249.3 364.0 258.3 364.0 Z M 307.3 407.5 L 337.2 407.5 C 354.9 407.5 369.2 421.8 369.2 439.5 C 369.2 457.2 354.9 471.4 337.2 471.4 L 307.3 471.4 C 302.9 471.4 300.5 469.1 300.5 464.6 L 300.5 414.3 C 300.5 409.9 302.9 407.5 307.3 407.5 Z" fill="url(#obsidianAccent)" fill-rule="evenodd" />
+      <path d="M 598.3 404.0 L 689.4 404.0 C 731.1 404.0 764.9 437.8 764.9 479.5 C 764.9 507.7 749.6 532.2 727.2 544.8 C 721.7 547.8 720.7 551.9 723.8 558.0 L 771.4 652.5 C 776.1 662.1 769.3 669.2 758.5 669.2 L 722.1 669.2 C 714.6 669.2 708.8 664.8 705.4 657.6 L 660.9 561.8 C 658.5 557.0 655.1 555.0 649.7 555.0 L 640.5 555.0 L 640.5 652.9 C 640.5 661.9 633.2 669.2 624.2 669.2 L 598.3 669.2 C 589.3 669.2 582.0 661.9 582.0 652.9 L 582.0 420.3 C 582.0 411.3 589.3 404.0 598.3 404.0 Z M 647.3 447.5 L 677.2 447.5 C 694.9 447.5 709.2 461.8 709.2 479.5 C 709.2 497.2 694.9 511.4 677.2 511.4 L 647.3 511.4 C 642.9 511.4 640.5 509.1 640.5 504.6 L 640.5 454.3 C 640.5 449.9 642.9 447.5 647.3 447.5 Z" fill="url(#rrBlue)" fill-rule="evenodd" />
+
+      <!-- Crisp cobalt diagonal divider + compact play dot -->
+      <line x1="546" y1="358" x2="478" y2="670" stroke="url(#rrBlue)" stroke-width="24" stroke-linecap="round" opacity="0.55" />
+      <circle cx="512" cy="516" r="64" fill="url(#rrBlue)" stroke="#FFFFFF" stroke-width="10" />
+      <path d="M 490 494 C 490 484 501 478 510 483 L 543 503 C 552 509 552 523 543 529 L 510 549 C 501 554 490 548 490 538 Z" fill="#FFFFFF" />
+    </g>
+  </g>
+
+  <rect x="66.5" y="66.5" width="891" height="891" rx="203.5" fill="none" stroke="url(#sqRim)" stroke-width="5" />
+</svg>

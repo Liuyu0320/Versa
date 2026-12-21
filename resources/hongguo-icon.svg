@@ -1,0 +1,85 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="64 64 896 896" width="1024" height="1024">
+  <defs>
+    <clipPath id="sqClip">
+      <rect x="64" y="64" width="896" height="896" rx="206" />
+    </clipPath>
+
+    <!-- Cool porcelain silver-white backdrop matching MyBili -->
+    <linearGradient id="bgGrad" x1="0.5" y1="0" x2="0.5" y2="1">
+      <stop offset="0%" stop-color="#D7E0EC" />
+      <stop offset="42%" stop-color="#EEF2F8" />
+      <stop offset="100%" stop-color="#DCE4F0" />
+    </linearGradient>
+
+    <linearGradient id="sqRim" x1="0.2" y1="0" x2="0.8" y2="1">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.95" />
+      <stop offset="100%" stop-color="#94A3B8" stop-opacity="0.55" />
+    </linearGradient>
+
+    <!-- Sculpted obsidian twin leaves matching MyBili antennas -->
+    <linearGradient id="leafLeft" x1="0.15" y1="0.05" x2="0.85" y2="0.95">
+      <stop offset="0%" stop-color="#354361" />
+      <stop offset="52%" stop-color="#171E30" />
+      <stop offset="100%" stop-color="#070A12" />
+    </linearGradient>
+    <linearGradient id="leafRight" x1="0.85" y1="0.05" x2="0.15" y2="0.95">
+      <stop offset="0%" stop-color="#2E3B56" />
+      <stop offset="55%" stop-color="#141A29" />
+      <stop offset="100%" stop-color="#06080E" />
+    </linearGradient>
+
+    <!-- Luminous Hongguo crimson-berry gradient -->
+    <linearGradient id="fruitGrad" x1="0.25" y1="0.05" x2="0.75" y2="0.95">
+      <stop offset="0%" stop-color="#FF6B57" />
+      <stop offset="48%" stop-color="#FA383C" />
+      <stop offset="100%" stop-color="#D91636" />
+    </linearGradient>
+
+    <linearGradient id="playWhite" x1="0.5" y1="0" x2="0.5" y2="1">
+      <stop offset="0%" stop-color="#FFFFFF" />
+      <stop offset="100%" stop-color="#FFF1F2" />
+    </linearGradient>
+
+    <filter id="leafShadow" filterUnits="userSpaceOnUse" x="64" y="64" width="896" height="896">
+      <feDropShadow dx="0" dy="10" stdDeviation="12" flood-color="#0F172A" flood-opacity="0.18" />
+    </filter>
+    <filter id="fruitShadow" filterUnits="userSpaceOnUse" x="64" y="64" width="896" height="896">
+      <feDropShadow dx="0" dy="22" stdDeviation="26" flood-color="#DC2626" flood-opacity="0.28" />
+      <feDropShadow dx="0" dy="4" stdDeviation="8" flood-color="#0F172A" flood-opacity="0.10" />
+    </filter>
+    <filter id="playShadow" filterUnits="userSpaceOnUse" x="64" y="64" width="896" height="896">
+      <feDropShadow dx="0" dy="8" stdDeviation="10" flood-color="#991B1B" flood-opacity="0.28" />
+    </filter>
+  </defs>
+
+  <g clip-path="url(#sqClip)">
+    <rect x="64" y="64" width="896" height="896" fill="url(#bgGrad)" />
+
+    <!-- Sculpted twin leaves -->
+    <g filter="url(#leafShadow)">
+      <path d="M 510 342 C 484 268 426 226 356 226 C 374 282 432 324 504 346 Z" fill="url(#leafLeft)" />
+      <path d="M 506 346 C 518 256 590 198 682 196 C 666 276 598 334 514 350 Z" fill="url(#leafRight)" />
+    </g>
+
+    <!-- Plump sculpted Hongguo crimson fruit body -->
+    <g filter="url(#fruitShadow)">
+      <path
+        d="M 512 332 C 676 332 786 434 786 582 C 786 732 674 832 512 832 C 350 832 238 732 238 582 C 238 434 348 332 512 332 Z"
+        fill="url(#fruitGrad)"
+        stroke="#FF9B8E"
+        stroke-opacity="0.45"
+        stroke-width="3"
+      />
+    </g>
+
+    <!-- Crisp white rounded play mark -->
+    <g filter="url(#playShadow)">
+      <path
+        d="M 442 478 C 442 458 463 446 480 456 L 634 548 C 650 558 650 582 634 592 L 480 684 C 463 694 442 682 442 662 Z"
+        fill="url(#playWhite)"
+      />
+    </g>
+  </g>
+
+  <rect x="66.5" y="66.5" width="891" height="891" rx="203.5" fill="none" stroke="url(#sqRim)" stroke-width="5" />
+</svg>

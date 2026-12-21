@@ -1,0 +1,12 @@
+ref/
+*.mp4
+!testdata/silent.mp4
+build.noindex/
+.artideck/
+.wrangler/
+.DS_Store
+/douyin
+*.exe
+*.exe.old
+*.exe.new
+*.log
