@@ -74,7 +74,7 @@ func TestSettings(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if !tt.HasText("开发版") || !tt.HasText("这个版本不是正式打包的，不能自动更新") || tt.HasText("播完自动连播") {
+	if !tt.HasText("版本 "+appVersion()) || !tt.HasText("这个版本不是正式打包的，不能自动更新") || tt.HasText("播完自动连播") {
 		t.Fatalf("备份与关于 page: %q", tt.Texts())
 	}
 	if err := tt.Click("播放与弹幕"); err != nil {

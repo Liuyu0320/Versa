@@ -48,12 +48,27 @@ func cleanupStaleExecutable() {
 
 // checkGitHubRelease queries GitHub Releases for Liuyu0320/Versa and returns a
 // *release if a newer version with a matching binary asset is published.
+// If api.github.com is rate-limited (HTTP 403/429 on shared proxy IPs), it
+// automatically falls back to github.com/.../releases/latest web redirect
+// (which has zero API rate limit).
 func checkGitHubRelease(ctx context.Context, currentVersion string) (*release, error) {
-	apiURL := "https://api.github.com/repos/" + versaGitHubRepo + "/releases/latest"
 	cli := &http.Client{
-		Timeout:   20 * time.Second,
+		Timeout:   15 * time.Second,
 		Transport: netproxy.WithReleaseMirror(mygonetproxy.Transport().Clone()),
 	}
+	r, err := checkGitHubReleaseAPI(ctx, cli, currentVersion)
+	if err == nil {
+		return r, nil
+	}
+	// Fallback to web redirect check (immune to GitHub REST API rate limits).
+	if webRel, webErr := checkGitHubReleaseWeb(ctx, cli, currentVersion); webErr == nil {
+		return webRel, nil
+	}
+	return nil, err
+}
+
+func checkGitHubReleaseAPI(ctx context.Context, cli *http.Client, currentVersion string) (*release, error) {
+	apiURL := "https://api.github.com/repos/" + versaGitHubRepo + "/releases/latest"
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, apiURL, nil)
 	if err != nil {
 		return nil, err
@@ -95,6 +110,52 @@ func checkGitHubRelease(ctx context.Context, currentVersion string) (*release, e
 	return &release{
 		Version: remoteVer,
 		Notes:   notes,
+		install: func(dlCtx context.Context, progress func(done, total int64)) error {
+			return silentInstallGitHubAsset(dlCtx, asset, progress)
+		},
+	}, nil
+}
+
+// checkGitHubReleaseWeb follows the public /releases/latest redirect (which has
+// no GitHub API rate limit) to discover the latest tag and download Versa.exe.
+func checkGitHubReleaseWeb(ctx context.Context, baseCli *http.Client, currentVersion string) (*release, error) {
+	noRedir := &http.Client{
+		Timeout:   12 * time.Second,
+		Transport: baseCli.Transport,
+		CheckRedirect: func(*http.Request, []*http.Request) error {
+			return http.ErrUseLastResponse
+		},
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodHead, "https://github.com/"+versaGitHubRepo+"/releases/latest", nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("User-Agent", "Versa-Updater/"+currentVersion)
+	resp, err := noRedir.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	_ = resp.Body.Close()
+	loc := strings.TrimSpace(resp.Header.Get("Location"))
+	idx := strings.LastIndex(loc, "/releases/tag/")
+	if idx < 0 {
+		return nil, fmt.Errorf("未找到最新 Release 标签")
+	}
+	tag := strings.TrimSpace(loc[idx+len("/releases/tag/"):])
+	remoteVer := strings.TrimPrefix(strings.TrimPrefix(tag, "v"), "V")
+	if remoteVer == "" || compareSemver(remoteVer, currentVersion) <= 0 {
+		return nil, nil
+	}
+	if runtime.GOOS != "windows" {
+		return nil, nil
+	}
+	asset := ghReleaseAsset{
+		Name:               "Versa.exe",
+		BrowserDownloadURL: fmt.Sprintf("https://github.com/%s/releases/download/%s/Versa.exe", versaGitHubRepo, tag),
+	}
+	return &release{
+		Version: remoteVer,
+		Notes:   fmt.Sprintf("- 发现新版本 %s，点击更新后将在后台静默下载并完成替换", tag),
 		install: func(dlCtx context.Context, progress func(done, total int64)) error {
 			return silentInstallGitHubAsset(dlCtx, asset, progress)
 		},

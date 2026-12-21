@@ -901,9 +901,9 @@ func (a *app) settingsDialog(c *ui.Context) {
 					}
 					ui.Spacer(c)
 					ui.Box(c).Height(1).Margin(6, 4, 6, 4).Background(pal.hairline)
-					verTag := "开发版"
-					if v := mygo.App.Version(); v != "" {
-						verTag = "v" + v
+					verTag := "v" + appVersion()
+					if appVersion() == "" || appVersion() == "开发版" {
+						verTag = "开发版"
 					}
 					vb := ui.ButtonBase(c.Key("settings-nav-version")).Row().Height(30).PaddingX(10).Gap(6).Radius(7).
 						AlignItems(ui.Center).FocusRing(false).Label(tl("关于与更新"))
@@ -2450,7 +2450,7 @@ func (a *app) allAccountsRows(c *ui.Context, row func(string, string, func())) {
 // updateRows renders the version, auto-update toggle and diagnostics in 备份与关于.
 func (a *app) updateRows(c *ui.Context, row func(string, string, func())) {
 	version := "开发版"
-	if v := mygo.App.Version(); v != "" {
+	if v := appVersion(); v != "" && v != "开发版" {
 		version = "版本 " + v
 	}
 	diag := func() {
