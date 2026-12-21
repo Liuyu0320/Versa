@@ -66,9 +66,12 @@ type Core struct {
 	comp      *companionState
 	hidden    *hiddenStore
 	update    tvUpdater
+	cast      *castManager
 
-	mu       sync.Mutex
-	sessions []*PlayScope // newest last; the oldest beyond keepSessions are released
+	mu           sync.Mutex
+	sessions     []*PlayScope // newest last; the oldest beyond keepSessions are released
+	sessionSpecs map[string]castSessionRecord
+	sessionOrder []string
 }
 
 // keepSessions is how many play sessions keep their streams: the one
@@ -107,10 +110,11 @@ func Start(dataDir, cacheDir string, cfg Config) (*Core, error) {
 		return nil, err
 	}
 	c := &Core{
-		cfg:       cfg,
-		modes:     map[Mode]*lazyMode{},
-		remoteKey: randHex(6),
-		hidden:    openHidden(filepath.Join(dataDir, "hub-hidden.json")),
+		cfg:          cfg,
+		modes:        map[Mode]*lazyMode{},
+		remoteKey:    randHex(6),
+		hidden:       openHidden(filepath.Join(dataDir, "hub-hidden.json")),
+		sessionSpecs: map[string]castSessionRecord{},
 	}
 	c.env = &env{
 		dataDir:    dataDir,
@@ -130,6 +134,7 @@ func Start(dataDir, cacheDir string, cfg Config) (*Core, error) {
 		c.Stop()
 		return nil, err
 	}
+	c.cast = newCastManager(c)
 	c.comp = newCompanionState(c)
 	return c, nil
 }
@@ -275,6 +280,9 @@ func (c *Core) Info() Info { return c.info }
 func (c *Core) Stop() {
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
+	if c.cast != nil {
+		c.cast.Close()
+	}
 	if c.comp != nil {
 		c.comp.close()
 	}

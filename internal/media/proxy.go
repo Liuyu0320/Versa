@@ -117,6 +117,9 @@ type proxyRoute struct {
 	mp4           *mp4Split
 	// passthrough: see StreamOptions.passthrough.
 	passthrough bool
+	isLive      bool
+	staticBody  []byte
+	staticType  string
 	plan        *cencPlan
 	dash        *dashPlan
 	sabr        *sabrPlan
@@ -847,6 +850,7 @@ func (p *streamProxy) registerAt(ctx context.Context, host, source string, opts 
 		client:        client,
 		filterAds:     opts.FilterAds && vod,
 		passthrough:   opts.passthrough,
+		isLive:        !vod,
 		ctx:           routeCtx,
 		cancel:        routeCancel,
 
@@ -1295,6 +1299,13 @@ func (p *streamProxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	route.requests.Add(1)
+	if p == lanProxy || r.Header.Get("getcontentFeatures.dlna.org") != "" || r.Header.Get("transferMode.dlna.org") != "" {
+		applyDLNAHeaders(w.Header(), route)
+	}
+	if route.staticBody != nil {
+		serveStaticRoute(w, r, leaf, route)
+		return
+	}
 	if route.dash != nil {
 		reqCtx, cancel := context.WithCancel(r.Context())
 		defer cancel()

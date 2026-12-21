@@ -73,6 +73,21 @@ type tvUpdater struct {
 // updates only from the api22 APKs, or the update would install a second app.
 func legacyBuild(appVersion string) bool { return strings.HasSuffix(appVersion, "-api22") }
 
+// mobileBuild is the dedicated Versa Android phone package, identified by a
+// "-mobile" suffix on its version name (e.g. "1.0.2-mobile").
+func mobileBuild(appVersion string) bool { return strings.HasSuffix(appVersion, "-mobile") }
+
+func apkPrefix(appVersion string) string {
+	switch {
+	case mobileBuild(appVersion):
+		return "versa-android-"
+	case legacyBuild(appVersion):
+		return "mydouyin-tv-api22-"
+	default:
+		return "mydouyin-tv-"
+	}
+}
+
 func tvPrefix(legacy bool) string {
 	if legacy {
 		return "mydouyin-tv-api22-"
@@ -113,10 +128,9 @@ func compareVersions(a, b string) int {
 	return 0
 }
 
-// latestTVVersion is the newest version among the variant's APK names, as
-// mydouyin-tv-0.2.91-arm64-v8a.apk gives 0.2.91.
-func latestTVVersion(sums map[string]string, legacy bool) string {
-	prefix, latest := tvPrefix(legacy), ""
+// latestAPKVersion is the newest version among APK names sharing prefix.
+func latestAPKVersion(sums map[string]string, prefix string) string {
+	latest := ""
 	for name := range sums {
 		rest, ok := strings.CutPrefix(name, prefix)
 		if !ok || !strings.HasSuffix(name, ".apk") {
@@ -130,11 +144,15 @@ func latestTVVersion(sums map[string]string, legacy bool) string {
 	return latest
 }
 
-// pickTVAsset picks the APK for the device's ABIs (Build.SUPPORTED_ABIS,
-// preferred first; a 64-bit chip on a 32-bit system lists armeabi-v7a only),
-// else the universal one.
-func pickTVAsset(sums map[string]string, version string, legacy bool, abis []string) string {
-	base := tvPrefix(legacy) + version + "-"
+// latestTVVersion is the newest version among the variant's APK names, as
+// mydouyin-tv-0.2.91-arm64-v8a.apk gives 0.2.91.
+func latestTVVersion(sums map[string]string, legacy bool) string {
+	return latestAPKVersion(sums, tvPrefix(legacy))
+}
+
+// pickAPKAsset picks the APK for the device's ABIs under prefix, else universal.
+func pickAPKAsset(sums map[string]string, version, prefix string, abis []string) string {
+	base := prefix + version + "-"
 	for _, abi := range abis {
 		if abi != "arm64-v8a" && abi != "armeabi-v7a" {
 			continue
@@ -147,6 +165,13 @@ func pickTVAsset(sums map[string]string, version string, legacy bool, abis []str
 		return base + "universal.apk"
 	}
 	return ""
+}
+
+// pickTVAsset picks the APK for the device's ABIs (Build.SUPPORTED_ABIS,
+// preferred first; a 64-bit chip on a 32-bit system lists armeabi-v7a only),
+// else the universal one.
+func pickTVAsset(sums map[string]string, version string, legacy bool, abis []string) string {
+	return pickAPKAsset(sums, version, tvPrefix(legacy), abis)
 }
 
 // parseSums reads sha256sum's "<hex>  <name>" lines.
@@ -190,10 +215,13 @@ func (c *Core) checkUpdate(r *http.Request) (any, error) {
 	sums := parseSums(resp.Body)
 	resp.Body.Close()
 
-	legacy := legacyBuild(c.cfg.AppVersion)
+	prefix := apkPrefix(c.cfg.AppVersion)
 	current, _, _ := strings.Cut(c.cfg.AppVersion, "-")
-	latest := latestTVVersion(sums, legacy)
+	latest := latestAPKVersion(sums, prefix)
 	if latest == "" {
+		if mobileBuild(c.cfg.AppVersion) {
+			return nil, ErrUpstream(errors.New("最新的发布里没有手机版安装包"))
+		}
 		return nil, ErrUpstream(errors.New("最新的发布里没有电视版安装包"))
 	}
 	out := TVUpdate{Current: current, Latest: latest, Newer: compareVersions(latest, current) > 0}
@@ -204,7 +232,7 @@ func (c *Core) checkUpdate(r *http.Request) (any, error) {
 				abis = append(abis, a)
 			}
 		}
-		out.Asset = pickTVAsset(sums, latest, legacy, abis)
+		out.Asset = pickAPKAsset(sums, latest, prefix, abis)
 		out.Notes = releaseNotes(ctx, latest)
 	}
 	c.update.mu.Lock()
@@ -254,7 +282,8 @@ func (c *Core) startDownload(r *http.Request) (any, error) {
 		return u.dl, nil
 	}
 	sum := u.sums[body.Asset]
-	if sum == "" || !strings.HasPrefix(body.Asset, "mydouyin-tv-") {
+	wantPrefix := apkPrefix(c.cfg.AppVersion)
+	if sum == "" || !strings.HasPrefix(body.Asset, wantPrefix) {
 		return nil, errBadRequest("先检查更新")
 	}
 	ctx, cancel := context.WithCancel(context.Background())

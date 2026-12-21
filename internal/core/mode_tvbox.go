@@ -157,6 +157,15 @@ func (t *tvboxMode) config(ctx context.Context) (*tvbox.LoadedConfig, error) {
 		return nil, nil
 	}
 	key := sub.URL + "\x00" + st.ActiveDepotURL
+	if tvbox.IsBuiltinAllSourcesURL(sub.URL) {
+		var b strings.Builder
+		b.WriteString(sub.URL)
+		for _, s := range st.Subscriptions {
+			b.WriteByte('\x00')
+			b.WriteString(s.URL)
+		}
+		key = b.String()
+	}
 	if cfg := t.cachedConfig(key); cfg != nil {
 		return cfg, nil
 	}
@@ -167,20 +176,62 @@ func (t *tvboxMode) config(ctx context.Context) (*tvbox.LoadedConfig, error) {
 	}
 	ctx, cancel := context.WithTimeout(ctx, tvboxConfigTimeout)
 	defer cancel()
-	cfg, err := t.svc.LoadConfig(ctx, sub.URL, st.ActiveDepotURL)
+	var (
+		cfg *tvbox.LoadedConfig
+		err error
+	)
+	if tvbox.IsBuiltinAllSourcesURL(sub.URL) {
+		cfg = t.loadAllSourcesConfig(ctx, st)
+	} else {
+		cfg, err = t.svc.LoadConfig(ctx, sub.URL, st.ActiveDepotURL)
+	}
 	if err == nil && cfg == nil {
 		err = tvbox.ErrEmptySubscription
 	}
 	if err != nil {
 		return nil, tvboxErr(fmt.Errorf("订阅「%s」载入失败：%w", sub.Name, err))
 	}
-	if cfg.ActiveDepot != "" && cfg.ActiveDepot != st.ActiveDepotURL {
+	if cfg.ActiveDepot != "" && cfg.ActiveDepot != st.ActiveDepotURL && !tvbox.IsBuiltinAllSourcesURL(sub.URL) {
 		st.ActiveDepotURL = cfg.ActiveDepot
 		_ = t.store.SaveState(st)
 		key = sub.URL + "\x00" + cfg.ActiveDepot
 	}
 	t.setConfig(key, cfg)
 	return cfg, nil
+}
+
+// loadAllSourcesConfig aggregates the built-in CineFlow source pack with every
+// other configured subscription concurrently, matching the desktop's 全源聚合.
+func (t *tvboxMode) loadAllSourcesConfig(ctx context.Context, st tvbox.State) *tvbox.LoadedConfig {
+	var urls []string
+	seen := map[string]bool{strings.ToLower(tvbox.BuiltinCineFlowURL): true}
+	for _, s := range st.Subscriptions {
+		u := strings.TrimSpace(s.URL)
+		low := strings.ToLower(u)
+		if u == "" || tvbox.IsBuiltinAllSourcesURL(u) || seen[low] {
+			continue
+		}
+		seen[low] = true
+		urls = append(urls, u)
+	}
+	loaded := make([]*tvbox.LoadedConfig, len(urls)+1)
+	loaded[0] = tvbox.BuiltinCineFlowConfig()
+	if len(urls) > 0 {
+		lctx, cancel := context.WithTimeout(ctx, 12*time.Second)
+		defer cancel()
+		var wg sync.WaitGroup
+		for i, u := range urls {
+			wg.Add(1)
+			go func(idx int, subURL string) {
+				defer wg.Done()
+				if c, err := t.svc.LoadConfig(lctx, subURL, ""); err == nil && c != nil {
+					loaded[idx+1] = c
+				}
+			}(i, u)
+		}
+		wg.Wait()
+	}
+	return tvbox.MergeConfigs(loaded)
 }
 
 func (t *tvboxMode) cachedConfig(key string) *tvbox.LoadedConfig {

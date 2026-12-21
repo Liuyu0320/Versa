@@ -375,7 +375,11 @@ func (t *tvboxMode) addSubscription(ctx context.Context, in TVSourceInput) (TVSo
 	if err := t.store.SaveState(st); err != nil {
 		return TVSourceAdded{}, err
 	}
-	t.setConfig(sub.URL+"\x00"+cfg.ActiveDepot, cfg)
+	if tvbox.IsBuiltinAllSourcesURL(sub.URL) {
+		t.setConfig("", nil)
+	} else {
+		t.setConfig(sub.URL+"\x00"+cfg.ActiveDepot, cfg)
+	}
 	return TVSourceAdded{ID: sub.ID, Kind: "sub", Name: sub.Name}, nil
 }
 

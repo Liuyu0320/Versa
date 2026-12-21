@@ -111,6 +111,17 @@ type subtitleEntry struct {
 	fetch  func(ctx context.Context) (string, error)
 }
 
+// castStreamSpec records the original upstream stream parameters passed to
+// PlayScope.Stream so castManager can re-expose the exact same stream on the
+// LAN proxy (with its headers, proxy client, CENC key, DASH/SABR plan, and
+// live/VOD mode) completely decoupled from local playback session eviction.
+type castStreamSpec struct {
+	source   string
+	opts     media.StreamOptions
+	vod      bool
+	proxyURL string
+}
+
 // PlayScope is one play session's streams and subtitles: the server
 // releases them all when the session falls out of use.
 type PlayScope struct {
@@ -118,6 +129,7 @@ type PlayScope struct {
 	id       string
 	mu       sync.Mutex
 	releases []func()
+	streams  []castStreamSpec
 	released bool
 }
 
@@ -132,8 +144,32 @@ func (s *PlayScope) Stream(ctx context.Context, source string, opts media.Stream
 	if err != nil {
 		return "", err
 	}
+	s.mu.Lock()
+	s.streams = append(s.streams, castStreamSpec{
+		source:   source,
+		opts:     opts,
+		vod:      vod,
+		proxyURL: u,
+	})
+	s.mu.Unlock()
 	s.onRelease(release)
 	return u, nil
+}
+
+// streamSpecFor finds the recorded stream spec matching proxyURL, falling back
+// to the most recently registered stream on this scope.
+func (s *PlayScope) streamSpecFor(proxyURL string) (castStreamSpec, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for i := len(s.streams) - 1; i >= 0; i-- {
+		if s.streams[i].proxyURL == proxyURL {
+			return s.streams[i], true
+		}
+	}
+	if len(s.streams) > 0 {
+		return s.streams[len(s.streams)-1], true
+	}
+	return castStreamSpec{}, false
 }
 
 // Subtitle registers a subtitle track whose text fetch gives (WebVTT or

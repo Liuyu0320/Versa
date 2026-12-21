@@ -93,7 +93,7 @@ func TestDiscoverCastDevices(t *testing.T) {
 	host := strings.TrimPrefix(srv.URL, "http://")
 	want := []CastDevice{
 		{ID: "uuid:box-2", Name: "Bedroom Box", Location: srv.URL + "/box.xml", ControlURL: srv.URL + "/upnp/av", ServiceType: avTransportService, Host: "127.0.0.1"},
-		{ID: "uuid:tv-1", Name: "客厅电视", Location: srv.URL + "/dev/desc.xml", ControlURL: srv.URL + "/dev/AVTransport/control", ServiceType: avTransportService, Host: "127.0.0.1"},
+		{ID: "uuid:tv-1", Name: "客厅电视", Location: srv.URL + "/dev/desc.xml", ControlURL: srv.URL + "/dev/AVTransport/control", ServiceType: avTransportService, Host: "127.0.0.1", RenderingControlURL: srv.URL + "/rc", RenderingServiceType: renderingControlService},
 	}
 	if fmt.Sprint(devs) != fmt.Sprint(want) {
 		t.Fatalf("devices (server %s):\n got %+v\nwant %+v", host, devs, want)

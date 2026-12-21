@@ -4,6 +4,8 @@ import (
 	"context"
 	"net/http"
 	"strings"
+
+	"douyin/internal/tvbox"
 )
 
 // TVSourceInput is POST /api/v1/tvbox/sources, and what the phone remote
@@ -127,4 +129,18 @@ func (c *Core) tvLiveGroups(r *http.Request) (any, error) {
 		return nil, err
 	}
 	return t.LiveGroups(r.Context())
+}
+
+// TVPreset is one entry of GET /api/v1/tvbox/presets (Versa built-in subscriptions).
+type TVPreset struct {
+	Name string `json:"name"`
+	URL  string `json:"url"`
+}
+
+func (c *Core) tvPresets(*http.Request) (any, error) {
+	presets := make([]TVPreset, 0, len(tvbox.BuiltinSubscriptions))
+	for _, s := range tvbox.BuiltinSubscriptions {
+		presets = append(presets, TVPreset{Name: s.Name, URL: s.URL})
+	}
+	return map[string]any{"presets": presets}, nil
 }

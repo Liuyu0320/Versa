@@ -310,12 +310,41 @@ type SkipRule struct {
 
 // CastDevice describes one discovered LAN DLNA MediaRenderer.
 type CastDevice struct {
-	ID          string `json:"id"`
-	Name        string `json:"name"`
-	Location    string `json:"location"`
-	ControlURL  string `json:"controlUrl"`
-	ServiceType string `json:"serviceType"`
-	Host        string `json:"host"`
+	ID                   string `json:"id"`
+	Name                 string `json:"name"`
+	Location             string `json:"location"`
+	ControlURL           string `json:"controlUrl"`
+	ServiceType          string `json:"serviceType"`
+	Host                 string `json:"host"`
+	RenderingControlURL  string `json:"renderingControlUrl,omitempty"`
+	RenderingServiceType string `json:"renderingServiceType,omitempty"`
+	Manufacturer         string `json:"manufacturer,omitempty"`
+	ModelName            string `json:"modelName,omitempty"`
+}
+
+// CastMedia describes a stream or asset pushed to a DLNA MediaRenderer.
+type CastMedia struct {
+	URL         string
+	Title       string
+	Subtitle    string
+	Cover       string
+	MediaKind   string // "video" (default), "audio", "image"
+	ContentType string // optional MIME override
+	DurationSec int
+	IsLive      bool
+}
+
+// CastPosition is returned by UPnP AVTransport GetPositionInfo.
+type CastPosition struct {
+	PositionSec int
+	DurationSec int
+	TrackURI    string
+}
+
+// CastTransportInfo is returned by UPnP AVTransport GetTransportInfo.
+type CastTransportInfo struct {
+	State  string // PLAYING, PAUSED_PLAYBACK, STOPPED, TRANSITIONING, NO_MEDIA_PRESENT
+	Status string // OK, ERROR_OCCURRED, ...
 }
 
 // State is the persisted TVBox user configuration in ProfileDir.

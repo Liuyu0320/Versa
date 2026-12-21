@@ -74,6 +74,7 @@ func (c *Core) routes() http.Handler {
 	mode("POST /api/v1/tvbox/sources", c.tvAddSource)
 	mode("DELETE /api/v1/tvbox/sources/{id}", c.tvRemoveSource)
 	mode("POST /api/v1/tvbox/sources/{id}/activate", c.tvActivate)
+	h("GET /api/v1/tvbox/presets", c.tvPresets)
 	mode("GET /api/v1/tvbox/disk/list", c.tvDiskList)
 	mode("GET /api/v1/tvbox/live/groups", c.tvLiveGroups)
 	mode("GET /api/v1/fanqie/chapter", c.fqChapter)
@@ -91,6 +92,13 @@ func (c *Core) routes() http.Handler {
 	h("DELETE /api/v1/companion/pair", c.compUnpair)
 	h("GET /api/v1/companion/status", c.compStatus)
 	h("POST /api/v1/companion/sync", c.compSync)
+	h("GET /api/v1/cast/devices", c.castDevices)
+	h("POST /api/v1/cast/probe", c.castProbe)
+	h("GET /api/v1/cast/status", c.castStatus)
+	h("POST /api/v1/cast/asset", c.castUploadAsset)
+	h("POST /api/v1/cast/start", c.castStart)
+	h("POST /api/v1/cast/control", c.castControl)
+	h("POST /api/v1/cast/stop", c.castStop)
 	mux.HandleFunc("GET /api/v1/events", c.ws(c.env.events.serve))
 	mux.HandleFunc("GET /api/v1/native/bridge", c.ws(c.env.bridge.serve))
 	return c.auth(mux)
@@ -391,6 +399,9 @@ func (c *Core) play(r *http.Request) (any, error) {
 	}
 	if s.Headers == nil {
 		s.Headers = map[string]string{}
+	}
+	if spec, ok := scope.streamSpecFor(s.StreamURL); ok {
+		c.recordSessionSpec(s, spec)
 	}
 	c.addSession(scope)
 	return s, nil
