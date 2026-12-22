@@ -14,12 +14,12 @@ struct HybridWebShellView: View {
         if !dev.isEmpty, let url = URL(string: dev) {
             return url
         }
-        return Bundle.main.url(forResource: "index", withExtension: "html", subdirectory: "WebUI")
+        return RemoteUpdateManager.activeWebUIIndexURL()
     }
 
     var body: some View {
         ZStack(alignment: .topTrailing) {
-            Color(red: 0.043, green: 0.067, blue: 0.125).ignoresSafeArea()
+            Color.black.ignoresSafeArea()
 
             if let url = targetURL {
                 HybridWebViewRepresentable(
@@ -198,7 +198,7 @@ private struct HybridWebViewRepresentable: UIViewRepresentable {
 
         let webView = WKWebView(frame: .zero, configuration: config)
         webView.isOpaque = false
-        webView.backgroundColor = UIColor(red: 0.043, green: 0.067, blue: 0.125, alpha: 1)
+        webView.backgroundColor = .black
         webView.scrollView.backgroundColor = webView.backgroundColor
         webView.navigationDelegate = context.coordinator
         context.coordinator.webView = webView
@@ -218,6 +218,7 @@ private struct HybridWebViewRepresentable: UIViewRepresentable {
             "mediaBaseUrl": ep.mediaBaseUrl,
             "token": ep.token,
             "version": version,
+            "webUIBuild": RemoteUpdateManager.currentWebUIBuildId(),
             "platform": "ios",
         ]
         let infoJSON = (try? JSONSerialization.data(withJSONObject: infoDict))
@@ -260,6 +261,10 @@ private struct HybridWebViewRepresentable: UIViewRepresentable {
             openCast: () => callNative('openCast', {}),
             openDevSettings: () => callNative('openDevSettings', {}),
             setShellMode: (mode) => callNative('setShellMode', { mode }),
+            checkUpdate: () => callNative('checkUpdate', {}),
+            applyWebUIUpdate: () => callNative('applyWebUIUpdate', {}),
+            rollbackWebUI: () => callNative('rollbackWebUI', {}),
+            openURL: (url) => callNative('openURL', { url }),
             imageUrl: (rawUrl, source) => {
               if (!rawUrl) return '';
               const c = window.__VERSA_CORE__;
@@ -397,6 +402,27 @@ private struct HybridWebViewRepresentable: UIViewRepresentable {
                 case "setShellMode":
                     let mode = payload["mode"] as? String ?? "web"
                     store.useHybridWebUI = (mode != "native")
+                    resolveJS(id: id, ok: true, rawJSON: "true")
+
+                case "checkUpdate":
+                    let status = try await RemoteUpdateManager.shared.checkForUpdates()
+                    let data = try JSONEncoder().encode(status)
+                    resolveJS(id: id, ok: true, rawJSON: String(decoding: data, as: UTF8.self))
+
+                case "applyWebUIUpdate":
+                    try await RemoteUpdateManager.shared.applyWebUIUpdate()
+                    store.webShellReloadToken = UUID()
+                    resolveJS(id: id, ok: true, rawJSON: "true")
+
+                case "rollbackWebUI":
+                    try await RemoteUpdateManager.shared.rollbackWebUI()
+                    store.webShellReloadToken = UUID()
+                    resolveJS(id: id, ok: true, rawJSON: "true")
+
+                case "openURL":
+                    if let urlStr = payload["url"] as? String, let target = URL(string: urlStr) {
+                        await UIApplication.shared.open(target)
+                    }
                     resolveJS(id: id, ok: true, rawJSON: "true")
 
                 default:

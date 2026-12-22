@@ -1,0 +1,23 @@
+{
+    "buildId":  "1.0.2+bea6f44",
+    "files":  [
+                  {
+                      "path":  "index.html",
+                      "url":  "https://github.com/Liuyu0320/Versa/releases/download/ios-latest/webui-index.html",
+                      "sha256":  "b39cff449a7af6afc87d8219fae418ed81c3b7ab6eb59ebd3bc3c1a41dc1c771"
+                  },
+                  {
+                      "path":  "styles.css",
+                      "url":  "https://github.com/Liuyu0320/Versa/releases/download/ios-latest/webui-styles.css",
+                      "sha256":  "2625d81179d50dfb78a016deb9839a094400548a1b712c033704b49af061746c"
+                  },
+                  {
+                      "path":  "app.js",
+                      "url":  "https://github.com/Liuyu0320/Versa/releases/download/ios-latest/webui-app.js",
+                      "sha256":  "d419a7795694c7f17ee2bdd8ffba8f8cfa283696aa4c738231d0f8e7bce656cc"
+                  }
+              ],
+    "publishedAt":  "2026-12-22T02:42:10Z",
+    "version":  "1.0.2",
+    "notes":  "Apple HIG iOS 18+ UI redesign + GitHub Releases OTA remote update"
+}

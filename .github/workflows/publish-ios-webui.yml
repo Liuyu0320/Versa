@@ -1,0 +1,98 @@
+name: Publish Versa iOS Web UI OTA
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - 'mobile/web-ui/**'
+      - '.github/workflows/publish-ios-webui.yml'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Web UI version (e.g. 1.0.2)'
+        required: false
+        default: '1.0.2'
+
+permissions:
+  contents: write
+
+jobs:
+  publish-webui:
+    name: Pack & Publish iOS Web UI OTA Bundle
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Pack Web UI & Generate SHA-256 Manifest
+        shell: bash
+        env:
+          VER: ${{ inputs.version || '1.0.2' }}
+          REPO: ${{ github.repository }}
+        run: |
+          mkdir -p dist-webui
+          SHORT_SHA="$(git rev-parse --short HEAD)"
+          BUILD_ID="${VER}+${SHORT_SHA}"
+          PUBLISHED_AT="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          COMMIT_MSG="$(git log -1 --pretty=%s)"
+
+          python3 - <<PY
+          import hashlib, json, os, shutil, zipfile
+
+          src = "mobile/web-ui"
+          out = "dist-webui"
+          repo = os.environ["REPO"]
+          ver = os.environ["VER"]
+          build_id = "${BUILD_ID}"
+          published_at = "${PUBLISHED_AT}"
+          notes = "${COMMIT_MSG}".strip() or "Web UI OTA update"
+
+          files = []
+          for name in ("index.html", "styles.css", "app.js"):
+              p = os.path.join(src, name)
+              if os.path.exists(p):
+                  data = open(p, "rb").read()
+                  sha = hashlib.sha256(data).hexdigest()
+                  shutil.copy2(p, os.path.join(out, f"webui-{name}"))
+                  files.append({
+                      "path": name,
+                      "url": f"https://github.com/{repo}/releases/download/ios-latest/webui-{name}",
+                      "sha256": sha,
+                  })
+
+          manifest = {
+              "version": ver,
+              "buildId": build_id,
+              "publishedAt": published_at,
+              "notes": notes,
+              "files": files,
+          }
+          manifest_path = os.path.join(out, "webui-manifest.json")
+          with open(manifest_path, "w", encoding="utf-8") as f:
+              json.dump(manifest, f, ensure_ascii=False, indent=2)
+
+          zip_path = os.path.join(out, f"versa-ios-webui-{ver}.zip")
+          with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED) as zf:
+              for name in ("index.html", "styles.css", "app.js"):
+                  p = os.path.join(src, name)
+                  if os.path.exists(p):
+                      zf.write(p, name)
+              zf.write(manifest_path, "webui-manifest.json")
+          print("Built manifest:", build_id)
+          PY
+          ls -lh dist-webui/
+
+      - name: Publish OTA Assets to GitHub Release (ios-latest)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VER: ${{ inputs.version || '1.0.2' }}
+        run: |
+          if gh release view ios-latest >/dev/null 2>&1; then
+            gh release upload ios-latest dist-webui/* --clobber
+          else
+            gh release create ios-latest dist-webui/* \
+              --prerelease \
+              --title "Versa iOS Dev (v${VER})" \
+              --notes "Rolling Versa iOS build & OTA Web UI assets."
+          fi

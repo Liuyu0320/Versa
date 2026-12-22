@@ -73,7 +73,7 @@ jobs:
           chmod +x scripts/build-ios-core.sh scripts/build-ios-ipa.sh
           ./scripts/build-ios-core.sh --slice simulator --copy-to mobile/ios/Frameworks
           (cd mobile/ios && xcodegen generate --spec project.yml)
-          SIM_ID="$(xcrun simctl list devices available | grep -m1 -oE '[0-9A-F]{8}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{12}' || true)"
+          SIM_ID="$(xcrun simctl list devices available iPhone | grep -m1 -oE '[0-9A-F]{8}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{12}' || true)"
           LOG="${RUNNER_TEMP:-/tmp}/xcodebuild-test.log"
           set +e
           if [[ -n "$SIM_ID" ]]; then
@@ -97,7 +97,10 @@ jobs:
           fi
           set -e
           if [[ $RC -ne 0 ]]; then
-            grep -E '(: error:|TEST FAILED|Testing failed|xcodebuild: error|Undefined symbols|ld: )' "$LOG" | head -n 30 | while IFS= read -r line; do
+            {
+              grep -E '(: error:|XCTAssert|failed \(|TEST FAILED|xcodebuild: error|Undefined symbols|ld: )' "$LOG" || true
+              grep -A 15 'Testing failed:' "$LOG" || true
+            } | head -n 40 | while IFS= read -r line; do
               echo "::error::${line}"
             done
             exit $RC
@@ -128,7 +131,7 @@ jobs:
           path: dist-ios/*
           retention-days: 30
 
-      - name: Publish Rolling ios-latest Prerelease (main / dispatch)
+      - name: Publish Release Assets to GitHub (ios-latest / tag)
         if: github.event_name != 'pull_request' && (github.event_name != 'workflow_dispatch' || inputs.publish_prerelease)
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -141,4 +144,13 @@ jobs:
               --prerelease \
               --title "Versa iOS Dev (v${VERSA_VERSION})" \
               --notes "Rolling unsigned iOS IPA build from main for sideloading (TrollStore / SideStore / AltStore / Sideloadly)."
+          fi
+          if [[ "${GITHUB_REF_TYPE:-}" == "tag" && "${GITHUB_REF_NAME:-}" == v* ]]; then
+            if gh release view "${GITHUB_REF_NAME}" >/dev/null 2>&1; then
+              gh release upload "${GITHUB_REF_NAME}" dist-ios/*.ipa dist-ios/SHA256SUMS --clobber
+            else
+              gh release create "${GITHUB_REF_NAME}" dist-ios/*.ipa dist-ios/SHA256SUMS \
+                --title "Versa iOS ${GITHUB_REF_NAME}" \
+                --notes "Versa iOS release ${GITHUB_REF_NAME}"
+            fi
           fi
