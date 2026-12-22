@@ -20,7 +20,7 @@ enum class ModeGroup(
 
     companion object {
         private val byMode: Map<Mode, ModeGroup> = buildMap {
-            for (group in entries) {
+            for (group in ModeGroup.entries) {
                 for (mode in group.modes) put(mode, group)
             }
         }
