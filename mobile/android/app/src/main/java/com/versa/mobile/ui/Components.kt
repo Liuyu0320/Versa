@@ -421,6 +421,16 @@ private fun generateQrBitmap(text: String, size: Int): ImageBitmap? = runCatchin
     bmp.asImageBitmap()
 }.getOrNull()
 
+@Composable
+fun StatusDot(color: Color, modifier: Modifier = Modifier) {
+    Box(
+        modifier
+            .size(9.dp)
+            .clip(CircleShape)
+            .background(color),
+    )
+}
+
 fun formatTime(seconds: Long): String {
     val s = seconds.coerceAtLeast(0)
     val h = s / 3600
