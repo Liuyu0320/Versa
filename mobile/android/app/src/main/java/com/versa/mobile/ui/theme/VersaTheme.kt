@@ -13,22 +13,36 @@ import androidx.compose.ui.unit.sp
 import com.versa.mobile.core.Mode
 import com.versa.mobile.core.ModeInfo
 
+/**
+ * Apple Human Interface Guidelines (iOS Dark Mode) color tokens:
+ * pure #000000 canvas, #1C1C1E elevated grouped cards, #2C2C2E tertiary fills,
+ * 0.5dp hairline separators, and authentic iOS semantic system tints.
+ */
 object VersaColors {
-    val ground = Color(0xFF090B10)
-    val groundOled = Color(0xFF000000)
-    val surface = Color(0xFF12151E)
-    val surfaceCard = Color(0xFF181C27)
-    val surfaceHigh = Color(0xFF232837)
-    val outline = Color(0x28FFFFFF)
-    val text = Color(0xFFF4F6FA)
-    val textDim = Color(0xFF9BA3B4)
-    val textFaint = Color(0xFF646D80)
-    val danger = Color(0xFFFF4D4F)
-    val warn = Color(0xFFFFB020)
-    val ok = Color(0xFF30D158)
+    val ground = Color(0xFF000000)         // iOS systemBackground (dark)
+    val groundOled = Color(0xFF000000)     // Pure OLED black
+    val surface = Color(0xFF141416)        // Elevated modal / sheet surface
+    val surfaceCard = Color(0xFF1C1C1E)    // iOS secondarySystemGroupedBackground
+    val surfaceHigh = Color(0xFF2C2C2E)    // iOS tertiarySystemFill
+    val pillFill = Color(0xFF3A3A3C)       // iOS segmented thumb / active pill
+    val glass = Color(0xE6161618)          // Frosted dark glass chrome
+    val glassBorder = Color(0x1EFFFFFF)    // Crisp 0.5dp inner rim
+    val separator = Color(0x52545458)      // iOS opaqueSeparator / hairline
+    val outline = Color(0x38545458)
+    val text = Color(0xFFFFFFFF)           // iOS label
+    val textDim = Color(0xFF98989F)        // iOS secondaryLabel
+    val textFaint = Color(0xFF636366)      // iOS tertiaryLabel
+    val systemBlue = Color(0xFF0A84FF)     // iOS systemBlue
+    val systemIndigo = Color(0xFF5E5CE6)   // iOS systemIndigo
+    val systemPurple = Color(0xFFBF5AF2)   // iOS systemPurple
+    val systemTeal = Color(0xFF64D2FF)     // iOS systemTeal
+    val systemPink = Color(0xFFFF375F)     // iOS systemPink
+    val danger = Color(0xFFFF453A)         // iOS systemRed
+    val warn = Color(0xFFFF9F0A)           // iOS systemOrange
+    val ok = Color(0xFF30D158)             // iOS systemGreen
 }
 
-val LocalAccent = staticCompositionLocalOf { Color(Mode.TVBOX.fallbackAccent) }
+val LocalAccent = staticCompositionLocalOf { VersaColors.systemBlue }
 
 fun accentOf(mode: Mode, info: ModeInfo?): Color =
     info?.accentColor?.let(::parseHex) ?: Color(mode.fallbackAccent)
@@ -43,18 +57,20 @@ fun parseHex(hex: String): Color? {
     }
 }
 
+/** Apple HIG SF Pro–inspired dark-mode typography scale. */
 private val VersaTypography = Typography(
-    headlineMedium = TextStyle(fontSize = 24.sp, lineHeight = 30.sp, fontWeight = FontWeight.Bold),
-    headlineSmall = TextStyle(fontSize = 20.sp, lineHeight = 26.sp, fontWeight = FontWeight.SemiBold),
-    titleLarge = TextStyle(fontSize = 18.sp, lineHeight = 24.sp, fontWeight = FontWeight.SemiBold),
-    titleMedium = TextStyle(fontSize = 16.sp, lineHeight = 22.sp, fontWeight = FontWeight.SemiBold),
-    titleSmall = TextStyle(fontSize = 14.sp, lineHeight = 20.sp, fontWeight = FontWeight.Medium),
-    bodyLarge = TextStyle(fontSize = 15.sp, lineHeight = 22.sp),
-    bodyMedium = TextStyle(fontSize = 14.sp, lineHeight = 20.sp),
-    bodySmall = TextStyle(fontSize = 12.sp, lineHeight = 17.sp),
-    labelLarge = TextStyle(fontSize = 14.sp, lineHeight = 18.sp, fontWeight = FontWeight.Medium),
+    displaySmall = TextStyle(fontSize = 32.sp, lineHeight = 38.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.6).sp),
+    headlineMedium = TextStyle(fontSize = 28.sp, lineHeight = 34.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.4).sp),
+    headlineSmall = TextStyle(fontSize = 22.sp, lineHeight = 28.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.3).sp),
+    titleLarge = TextStyle(fontSize = 20.sp, lineHeight = 25.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-0.25).sp),
+    titleMedium = TextStyle(fontSize = 17.sp, lineHeight = 22.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-0.2).sp),
+    titleSmall = TextStyle(fontSize = 15.sp, lineHeight = 20.sp, fontWeight = FontWeight.Medium, letterSpacing = (-0.1).sp),
+    bodyLarge = TextStyle(fontSize = 16.sp, lineHeight = 22.sp, fontWeight = FontWeight.Normal),
+    bodyMedium = TextStyle(fontSize = 15.sp, lineHeight = 20.sp, fontWeight = FontWeight.Normal),
+    bodySmall = TextStyle(fontSize = 13.sp, lineHeight = 18.sp, fontWeight = FontWeight.Normal),
+    labelLarge = TextStyle(fontSize = 14.sp, lineHeight = 18.sp, fontWeight = FontWeight.SemiBold),
     labelMedium = TextStyle(fontSize = 12.sp, lineHeight = 16.sp, fontWeight = FontWeight.Medium),
-    labelSmall = TextStyle(fontSize = 11.sp, lineHeight = 14.sp),
+    labelSmall = TextStyle(fontSize = 11.sp, lineHeight = 14.sp, fontWeight = FontWeight.Medium),
 )
 
 @Composable
@@ -69,7 +85,7 @@ fun VersaMobileTheme(
         onPrimary = Color.White,
         primaryContainer = accent.copy(alpha = 0.22f),
         onPrimaryContainer = Color.White,
-        secondary = accent,
+        secondary = VersaColors.systemBlue,
         onSecondary = Color.White,
         secondaryContainer = VersaColors.surfaceHigh,
         onSecondaryContainer = VersaColors.text,
@@ -83,8 +99,8 @@ fun VersaMobileTheme(
         surfaceContainerLow = VersaColors.surface,
         surfaceContainer = VersaColors.surfaceCard,
         surfaceContainerHigh = VersaColors.surfaceHigh,
-        outline = VersaColors.outline,
-        outlineVariant = Color(0x18FFFFFF),
+        outline = VersaColors.separator,
+        outlineVariant = VersaColors.glassBorder,
         error = VersaColors.danger,
         onError = Color.White,
     )

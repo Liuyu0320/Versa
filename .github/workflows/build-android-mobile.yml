@@ -31,9 +31,9 @@ on:
           - release
           - debug
       version:
-        description: 'Version number (e.g. 1.0.3)'
+        description: 'Version number (e.g. 1.0.4)'
         required: false
-        default: '1.0.3'
+        default: '1.0.4'
 
 permissions:
   contents: write
@@ -100,7 +100,7 @@ jobs:
             VAR="release"
           else
             VER="${{ inputs.version }}"
-            VER="${VER:-1.0.3}"
+            VER="${VER:-1.0.4}"
             VER="${VER#v}"
             VAR="${{ inputs.variant }}"
             VAR="${VAR:-debug}"

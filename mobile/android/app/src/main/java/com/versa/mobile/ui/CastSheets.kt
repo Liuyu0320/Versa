@@ -1,6 +1,7 @@
 package com.versa.mobile.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -82,9 +83,12 @@ fun MiniCastBar(vm: MobileViewModel) {
     val isImage = st.mediaKind == "image"
 
     Surface(
-        color = VersaColors.surfaceHigh,
-        shape = RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp),
-        modifier = Modifier.fillMaxWidth().clickable { vm.openCastRemote() },
+        color = VersaColors.surfaceCard,
+        shape = RoundedCornerShape(16.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .border(0.5.dp, VersaColors.glassBorder, RoundedCornerShape(16.dp))
+            .clickable { vm.openCastRemote() },
     ) {
         Row(
             Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 8.dp),
@@ -172,6 +176,7 @@ fun CastDevicePickerSheet(vm: MobileViewModel) {
     ModalBottomSheet(
         onDismissRequest = vm::closeCastSheets,
         containerColor = VersaColors.surface,
+        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
     ) {
         Column(
             Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 28.dp),
@@ -382,6 +387,7 @@ fun CastRemoteSheet(vm: MobileViewModel) {
     ModalBottomSheet(
         onDismissRequest = vm::closeCastSheets,
         containerColor = VersaColors.surface,
+        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
     ) {
         Column(
             Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 28.dp),

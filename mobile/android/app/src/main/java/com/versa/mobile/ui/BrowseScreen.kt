@@ -31,14 +31,13 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.KeyboardArrowDown
+import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
@@ -52,6 +51,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -63,49 +63,97 @@ import com.versa.mobile.core.MediaCard
 import com.versa.mobile.core.Mode
 import com.versa.mobile.core.ModeInfo
 import com.versa.mobile.core.Shelf
-import com.versa.mobile.ui.theme.LocalAccent
 import com.versa.mobile.ui.theme.VersaColors
 import com.versa.mobile.ui.theme.accentOf
 
 @Composable
 fun BrowseScreen(vm: MobileViewModel) {
-    val accent = LocalAccent.current
     val info = vm.modeInfo()
     Column(Modifier.fillMaxSize()) {
-        // Top header bar: platform selector pill + quick search + refresh
+        // Apple TV–style Large Title navigation bar with platform switcher pill
         Row(
             Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 10.dp),
+                .padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Surface(
-                onClick = { vm.modePickerOpen = true },
-                shape = RoundedCornerShape(24.dp),
-                color = VersaColors.surfaceCard,
-                modifier = Modifier.border(1.dp, accent.copy(alpha = 0.4f), RoundedCornerShape(24.dp)),
+            Row(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(14.dp))
+                    .clickable { vm.modePickerOpen = true }
+                    .padding(vertical = 2.dp, horizontal = 2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                Row(
-                    Modifier.padding(start = 8.dp, end = 10.dp, top = 6.dp, bottom = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                Image(
+                    painterResource(vm.mode.icon),
+                    contentDescription = null,
+                    modifier = Modifier
+                        .size(30.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .border(0.5.dp, VersaColors.glassBorder, RoundedCornerShape(8.dp)),
+                )
+                Text(
+                    text = info.label,
+                    style = MaterialTheme.typography.headlineMedium,
+                    color = VersaColors.text,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Box(
+                    Modifier
+                        .size(24.dp)
+                        .clip(CircleShape)
+                        .background(VersaColors.surfaceCard),
+                    contentAlignment = Alignment.Center,
                 ) {
-                    Image(
-                        painterResource(vm.mode.icon),
-                        contentDescription = null,
-                        modifier = Modifier.size(24.dp).clip(RoundedCornerShape(6.dp)),
+                    Icon(
+                        Icons.Outlined.KeyboardArrowDown,
+                        contentDescription = "切换平台",
+                        tint = VersaColors.textDim,
+                        modifier = Modifier.size(16.dp),
                     )
-                    Text(info.label, style = MaterialTheme.typography.titleMedium, color = VersaColors.text)
-                    Icon(Icons.Outlined.KeyboardArrowDown, contentDescription = "切换平台", tint = VersaColors.textDim, modifier = Modifier.size(18.dp))
                 }
             }
             Spacer(Modifier.weight(1f))
-            IconButton(onClick = { vm.selectTab(HomeTab.SEARCH) }) {
-                Icon(Icons.Outlined.Search, contentDescription = "搜索", tint = VersaColors.text)
-            }
-            IconButton(onClick = vm::reloadFeed) {
-                Icon(Icons.Outlined.Refresh, contentDescription = "刷新", tint = VersaColors.textDim)
+            CupertinoCircleButton(
+                icon = Icons.Outlined.Search,
+                contentDescription = "搜索",
+                onClick = { vm.selectTab(HomeTab.SEARCH) },
+            )
+            CupertinoCircleButton(
+                icon = Icons.Outlined.Refresh,
+                contentDescription = "刷新",
+                onClick = vm::reloadFeed,
+                tint = VersaColors.textDim,
+            )
+        }
+
+        // Subtle dismissible update notice pill when a newer GitHub APK is ready
+        val foundUpdate = (vm.update as? UpdateUi.Found)?.update
+        if (foundUpdate != null) {
+            Surface(
+                onClick = { vm.selectTab(HomeTab.SETTINGS) },
+                shape = RoundedCornerShape(12.dp),
+                color = VersaColors.systemBlue.copy(alpha = 0.16f),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 4.dp)
+                    .border(0.5.dp, VersaColors.systemBlue.copy(alpha = 0.4f), RoundedCornerShape(12.dp)),
+            ) {
+                Row(
+                    Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        "发现新版本 v${foundUpdate.latest} · 点击前往设置立即更新",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = VersaColors.systemBlue,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Text("查看 ›", style = MaterialTheme.typography.labelMedium, color = VersaColors.systemBlue)
+                }
             }
         }
 
@@ -136,15 +184,15 @@ fun BrowseScreen(vm: MobileViewModel) {
     }
 }
 
+/** High-contrast Apple TV pill bar: crisp white selected pill, subtle #1C1C1E inactive pills. */
 @Composable
 private fun ChannelTabStrip(
     tabs: List<ChannelTab>,
     selectedId: String?,
     onSelect: (ChannelTab) -> Unit,
 ) {
-    val accent = LocalAccent.current
     LazyRow(
-        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         modifier = Modifier.fillMaxWidth(),
     ) {
@@ -152,14 +200,16 @@ private fun ChannelTabStrip(
             val selected = tab.id == selectedId
             Surface(
                 onClick = { onSelect(tab) },
-                shape = RoundedCornerShape(18.dp),
-                color = if (selected) accent else VersaColors.surfaceCard,
+                shape = RoundedCornerShape(20.dp),
+                color = if (selected) Color.White else VersaColors.surfaceCard,
             ) {
                 Text(
                     text = tab.title,
-                    style = MaterialTheme.typography.labelLarge,
-                    color = if (selected) Color.White else VersaColors.textDim,
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
+                    style = MaterialTheme.typography.labelLarge.copy(
+                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                    ),
+                    color = if (selected) Color.Black else VersaColors.textDim,
+                    modifier = Modifier.padding(horizontal = 15.dp, vertical = 7.dp),
                 )
             }
         }
@@ -190,7 +240,7 @@ private fun ShelvesFeed(vm: MobileViewModel, key: String, page: FeedPage) {
             add(Shelf("continue", "继续观看", Aspect.LANDSCAPE, continueRow.take(15)))
         }
         addAll(page.shelves.filter { it.items.isNotEmpty() })
-        if (page.items.isNotEmpty()) add(Shelf("all", "推荐内容", page.items.first().aspect, page.items))
+        if (page.items.isNotEmpty()) add(Shelf("all", "为你推荐", page.items.first().aspect, page.items))
     }
     if (shelves.isEmpty()) {
         StatusView("这里还没有内容")
@@ -198,8 +248,8 @@ private fun ShelvesFeed(vm: MobileViewModel, key: String, page: FeedPage) {
     }
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(top = 8.dp, bottom = 24.dp),
-        verticalArrangement = Arrangement.spacedBy(18.dp),
+        contentPadding = PaddingValues(top = 8.dp, bottom = 28.dp),
+        verticalArrangement = Arrangement.spacedBy(22.dp),
     ) {
         page.hero?.let { hero ->
             item("hero") {
@@ -208,7 +258,7 @@ private fun ShelvesFeed(vm: MobileViewModel, key: String, page: FeedPage) {
         }
         items(shelves, key = { it.id }) { shelf ->
             val aspect = if (vm.mode.vertical && shelf.aspect == Aspect.LANDSCAPE) Aspect.VERTICAL else shelf.aspect
-            val cardW = if (aspect == Aspect.LANDSCAPE) 196.dp else 118.dp
+            val cardW = if (aspect == Aspect.LANDSCAPE) 210.dp else 122.dp
             Column {
                 SectionHeader(shelf.title)
                 LazyRow(
@@ -229,14 +279,16 @@ private fun ShelvesFeed(vm: MobileViewModel, key: String, page: FeedPage) {
     }
 }
 
+/** Cinematic Apple TV+ Showcase Hero Card with high-contrast white Play CTA. */
 @Composable
 private fun HeroBannerCard(card: MediaCard, onClick: () -> Unit) {
     Box(
         Modifier
             .fillMaxWidth()
             .padding(horizontal = 16.dp)
-            .aspectRatio(16f / 9f)
-            .clip(RoundedCornerShape(16.dp))
+            .aspectRatio(16f / 10f)
+            .clip(RoundedCornerShape(20.dp))
+            .border(0.5.dp, VersaColors.glassBorder, RoundedCornerShape(20.dp))
             .clickable(onClick = onClick),
     ) {
         CoverImage(LocalCoverUrl.current(card), Modifier.fillMaxSize())
@@ -245,14 +297,19 @@ private fun HeroBannerCard(card: MediaCard, onClick: () -> Unit) {
             Modifier
                 .align(Alignment.BottomStart)
                 .fillMaxWidth()
-                .padding(14.dp),
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             if (card.badge.isNotEmpty()) {
-                Text(card.badge, style = MaterialTheme.typography.labelSmall, color = LocalAccent.current)
+                Text(
+                    card.badge.uppercase(),
+                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                    color = VersaColors.textDim,
+                )
             }
             Text(
                 card.title,
-                style = MaterialTheme.typography.titleLarge,
+                style = MaterialTheme.typography.headlineSmall,
                 color = Color.White,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -260,7 +317,22 @@ private fun HeroBannerCard(card: MediaCard, onClick: () -> Unit) {
             val meta = listOf(card.score.takeIf { it.isNotEmpty() }?.let { "★ $it" }, card.author, card.subtitle)
                 .filter { !it.isNullOrEmpty() }.joinToString(" · ")
             if (meta.isNotEmpty()) {
-                Text(meta, style = MaterialTheme.typography.bodySmall, color = Color(0xFFD0D5E0), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(meta, style = MaterialTheme.typography.bodySmall, color = Color(0xCCFFFFFF), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            Spacer(Modifier.height(6.dp))
+            Surface(
+                onClick = onClick,
+                shape = RoundedCornerShape(20.dp),
+                color = Color.White,
+            ) {
+                Row(
+                    Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Icon(Icons.Outlined.PlayArrow, contentDescription = null, tint = Color.Black, modifier = Modifier.size(16.dp))
+                    Text("立即播放", style = MaterialTheme.typography.labelLarge, color = Color.Black)
+                }
             }
         }
     }
@@ -289,7 +361,7 @@ private fun GridFeed(vm: MobileViewModel, key: String, tab: ChannelTab, page: Fe
     val mode = vm.mode
     Column(Modifier.fillMaxSize()) {
         if (page.filters.isNotEmpty()) {
-            Column(Modifier.padding(top = 4.dp, bottom = 4.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Column(Modifier.padding(top = 2.dp, bottom = 6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 page.filters.forEach { group ->
                     LazyRow(
                         contentPadding = PaddingValues(horizontal = 16.dp),
@@ -298,15 +370,18 @@ private fun GridFeed(vm: MobileViewModel, key: String, tab: ChannelTab, page: Fe
                     ) {
                         items(group.options, key = { it.value }) { opt ->
                             val selected = (state.filter[group.key] ?: group.options.first().value) == opt.value
-                            FilterChip(
-                                selected = selected,
+                            Surface(
                                 onClick = { vm.setFilter(group.key, opt.value) },
-                                label = { Text(opt.label, style = MaterialTheme.typography.labelMedium) },
-                                colors = FilterChipDefaults.filterChipColors(
-                                    selectedContainerColor = LocalAccent.current.copy(alpha = 0.25f),
-                                    selectedLabelColor = Color.White,
-                                ),
-                            )
+                                shape = RoundedCornerShape(14.dp),
+                                color = if (selected) VersaColors.pillFill else VersaColors.surfaceCard,
+                            ) {
+                                Text(
+                                    opt.label,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = if (selected) Color.White else VersaColors.textDim,
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                                )
+                            }
                         }
                     }
                 }
@@ -347,9 +422,9 @@ private fun GridFeed(vm: MobileViewModel, key: String, tab: ChannelTab, page: Fe
                 columns = GridCells.Fixed(columns),
                 state = grid,
                 modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 24.dp),
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 28.dp),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
                 itemsIndexed(items, key = { i, c -> "${c.source.id}:${c.id}:$i" }) { _, card ->
                     MediaPosterCard(
@@ -381,20 +456,26 @@ fun PlatformPickerSheet(vm: MobileViewModel) {
         onDismissRequest = { vm.modePickerOpen = false },
         sheetState = sheetState,
         containerColor = VersaColors.surface,
+        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
     ) {
         Column(
             Modifier
                 .fillMaxWidth()
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp)
-                .padding(bottom = 28.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
+                .padding(bottom = 32.dp),
+            verticalArrangement = Arrangement.spacedBy(18.dp),
         ) {
             Text("切换平台", style = MaterialTheme.typography.headlineSmall, color = VersaColors.text)
             groups.forEach { group ->
                 val visible = group.visibleModes(vm.hiddenModes)
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text(group.title, style = MaterialTheme.typography.labelLarge, color = VersaColors.textDim)
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        group.title,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = VersaColors.textDim,
+                        modifier = Modifier.padding(start = 4.dp),
+                    )
                     visible.chunked(2).forEach { pair ->
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             pair.forEach { m ->
@@ -404,12 +485,12 @@ fun PlatformPickerSheet(vm: MobileViewModel) {
                                 Surface(
                                     onClick = { vm.chooseMode(m) },
                                     shape = RoundedCornerShape(14.dp),
-                                    color = if (active) accent.copy(alpha = 0.22f) else VersaColors.surfaceCard,
+                                    color = if (active) VersaColors.surfaceHigh else VersaColors.surfaceCard,
                                     modifier = Modifier
                                         .weight(1f)
                                         .border(
-                                            width = if (active) 1.5.dp else 1.dp,
-                                            color = if (active) accent else VersaColors.outline,
+                                            width = if (active) 1.dp else 0.5.dp,
+                                            color = if (active) accent.copy(alpha = 0.85f) else VersaColors.glassBorder,
                                             shape = RoundedCornerShape(14.dp),
                                         ),
                                 ) {
@@ -438,7 +519,7 @@ fun PlatformPickerSheet(vm: MobileViewModel) {
                                             )
                                         }
                                         if (active) {
-                                            Box(Modifier.size(8.dp).clip(CircleShape).background(accent))
+                                            Icon(Icons.Outlined.CheckCircle, contentDescription = null, tint = accent, modifier = Modifier.size(18.dp))
                                         }
                                     }
                                 }

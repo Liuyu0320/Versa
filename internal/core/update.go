@@ -63,7 +63,8 @@ const (
 
 type tvUpdater struct {
 	mu     sync.Mutex
-	sums   map[string]string // the last check's SHA256SUMS
+	sums   map[string]string // the last check's SHA256SUMS ("" value means optional checksum)
+	urls   map[string]string // optional direct download URLs (e.g. GitHub Release assets)
 	dl     TVDownload
 	cancel context.CancelFunc
 	gen    int // the current download's; an older one's goroutine leaves dl alone
@@ -243,6 +244,37 @@ func (c *Core) checkUpdate(r *http.Request) (any, error) {
 	_ = updateProxy.Set(c.env.settings.Get().ProxyURL)
 	ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
 	defer cancel()
+
+	var abis []string
+	for _, a := range strings.Split(r.URL.Query().Get("abis"), ",") {
+		if a = strings.TrimSpace(a); a != "" {
+			abis = append(abis, a)
+		}
+	}
+	current, _, _ := strings.Cut(c.cfg.AppVersion, "-")
+
+	// Versa Android phone builds update directly from Liuyu0320/Versa GitHub Releases.
+	if mobileBuild(c.cfg.AppVersion) {
+		plan, err := checkMobileGitHubUpdate(ctx, current, abis)
+		if err != nil {
+			return nil, ErrUpstream(fmt.Errorf("检查 GitHub 更新失败：%w", err))
+		}
+		out := TVUpdate{
+			Current: current,
+			Latest:  plan.latest,
+			Newer:   compareVersions(plan.latest, current) > 0,
+		}
+		if out.Newer {
+			out.Asset = plan.asset
+			out.Notes = plan.notes
+		}
+		c.update.mu.Lock()
+		c.update.sums = plan.sums
+		c.update.urls = plan.urls
+		c.update.mu.Unlock()
+		return out, nil
+	}
+
 	resp, err := releaseGet(ctx, "SHA256SUMS")
 	if err != nil {
 		return nil, ErrUpstream(fmt.Errorf("连不上更新服务器：%w", err))
@@ -252,31 +284,23 @@ func (c *Core) checkUpdate(r *http.Request) (any, error) {
 
 	prefix := apkPrefix(c.cfg.AppVersion)
 	ext := assetSuffix(c.cfg.AppVersion)
-	current, _, _ := strings.Cut(c.cfg.AppVersion, "-")
 	latest := latestAssetVersion(sums, prefix, ext)
 	if latest == "" {
 		switch {
 		case iosBuild(c.cfg.AppVersion):
 			return nil, ErrUpstream(errors.New("最新的发布里没有 iOS 版安装包"))
-		case mobileBuild(c.cfg.AppVersion):
-			return nil, ErrUpstream(errors.New("最新的发布里没有手机版安装包"))
 		default:
 			return nil, ErrUpstream(errors.New("最新的发布里没有电视版安装包"))
 		}
 	}
 	out := TVUpdate{Current: current, Latest: latest, Newer: compareVersions(latest, current) > 0}
 	if out.Newer {
-		var abis []string
-		for _, a := range strings.Split(r.URL.Query().Get("abis"), ",") {
-			if a = strings.TrimSpace(a); a != "" {
-				abis = append(abis, a)
-			}
-		}
 		out.Asset = pickReleaseAsset(sums, latest, c.cfg.AppVersion, abis)
 		out.Notes = releaseNotes(ctx, latest)
 	}
 	c.update.mu.Lock()
 	c.update.sums = sums
+	c.update.urls = nil
 	c.update.mu.Unlock()
 	return out, nil
 }
@@ -321,9 +345,14 @@ func (c *Core) startDownload(r *http.Request) (any, error) {
 	if u.dl.State == dlDownloading {
 		return u.dl, nil
 	}
-	sum := u.sums[body.Asset]
+	sum, hasAsset := u.sums[body.Asset]
+	directURL := u.urls[body.Asset]
 	wantPrefix := apkPrefix(c.cfg.AppVersion)
-	if sum == "" || !strings.HasPrefix(body.Asset, wantPrefix) {
+	if mobileBuild(c.cfg.AppVersion) {
+		if !hasAsset || directURL == "" {
+			return nil, errBadRequest("先检查更新")
+		}
+	} else if sum == "" || !strings.HasPrefix(body.Asset, wantPrefix) {
 		return nil, errBadRequest("先检查更新")
 	}
 	ctx, cancel := context.WithCancel(context.Background())
@@ -334,7 +363,7 @@ func (c *Core) startDownload(r *http.Request) (any, error) {
 	go func() {
 		defer cancel()
 		dir := filepath.Join(c.updateDir(), strconv.Itoa(gen))
-		path, err := downloadAPK(ctx, c.updateDir(), dir, body.Asset, sum, func(done, total int64) {
+		path, err := downloadAPKFromURL(ctx, c.updateDir(), dir, body.Asset, directURL, sum, func(done, total int64) {
 			u.mu.Lock()
 			if u.gen == gen {
 				u.dl.Done, u.dl.Total = done, total
@@ -375,11 +404,23 @@ func (c *Core) cancelDownload(*http.Request) (any, error) {
 // renames it, so dir never holds a cut-off APK. It first clears root, where
 // earlier updates left their APKs.
 func downloadAPK(ctx context.Context, root, dir, asset, sum string, progress func(done, total int64)) (string, error) {
+	return downloadAPKFromURL(ctx, root, dir, asset, "", sum, progress)
+}
+
+func downloadAPKFromURL(ctx context.Context, root, dir, asset, directURL, sum string, progress func(done, total int64)) (string, error) {
 	_ = os.RemoveAll(root)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return "", err
 	}
-	resp, err := releaseGet(ctx, asset)
+	var (
+		resp *http.Response
+		err  error
+	)
+	if directURL != "" {
+		resp, err = directUpdateGet(ctx, directURL, "mobile")
+	} else {
+		resp, err = releaseGet(ctx, asset)
+	}
 	if err != nil {
 		return "", fmt.Errorf("下载失败：%w", err)
 	}
@@ -399,7 +440,7 @@ func downloadAPK(ctx context.Context, root, dir, asset, sum string, progress fun
 		os.Remove(part)
 		return "", fmt.Errorf("下载中断：%w", err)
 	}
-	if hex.EncodeToString(h.Sum(nil)) != sum {
+	if sum != "" && hex.EncodeToString(h.Sum(nil)) != sum {
 		os.Remove(part)
 		return "", errors.New("安装包校验失败（SHA-256 不符），请重试")
 	}

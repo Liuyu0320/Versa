@@ -449,6 +449,7 @@ class MobileViewModel(app: Application) : AndroidViewModel(app) {
                     launch { refreshCompanion() }
                     launch { loadPresets() }
                     launch { refreshCastStatus() }
+                    launch { checkUpdate(silent = true) }
                 }
             }
         }
@@ -1738,14 +1739,27 @@ class MobileViewModel(app: Application) : AndroidViewModel(app) {
 
     // ---------------------------------------------------------------- updates
 
-    fun checkUpdate() {
+    val hasAvailableUpdate: Boolean
+        get() = update is UpdateUi.Found || update is UpdateUi.Ready
+
+    fun checkUpdate(silent: Boolean = false) {
         val c = client ?: return
         if (update is UpdateUi.Checking || update is UpdateUi.Downloading) return
-        update = UpdateUi.Checking
+        if (!silent) update = UpdateUi.Checking
         updateJob?.cancel()
         updateJob = viewModelScope.launch {
-            update = runCatching { c.checkUpdate(Build.SUPPORTED_ABIS.toList()) }
-                .fold(::checked) { UpdateUi.Failed("检查失败：" + errorOf(it).message) }
+            runCatching { c.checkUpdate(Build.SUPPORTED_ABIS.toList()) }
+                .onSuccess { res ->
+                    val next = checked(res)
+                    if (!silent || next is UpdateUi.Found) {
+                        update = next
+                    }
+                }
+                .onFailure { e ->
+                    if (!silent) {
+                        update = UpdateUi.Failed("检查失败：" + errorOf(e).message)
+                    }
+                }
         }
     }
 

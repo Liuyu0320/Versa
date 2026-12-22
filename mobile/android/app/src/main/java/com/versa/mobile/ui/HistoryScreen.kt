@@ -1,6 +1,7 @@
 package com.versa.mobile.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -13,13 +14,13 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Close
-import androidx.compose.material.icons.outlined.DeleteSweep
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -48,19 +49,20 @@ fun HistoryScreen(vm: MobileViewModel) {
     var confirmClear by remember { mutableStateOf(false) }
 
     Column(Modifier.fillMaxSize()) {
+        // Apple TV "Up Next" Large Title header
         Row(
-            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+            Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 10.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
+            verticalAlignment = Alignment.Bottom,
         ) {
-            Column {
-                Text("继续观看", style = MaterialTheme.typography.headlineSmall, color = VersaColors.text)
-                Text("跨平台统一续播记录", style = MaterialTheme.typography.bodySmall, color = VersaColors.textDim)
-            }
+            Text("继续观看", style = MaterialTheme.typography.displaySmall, color = VersaColors.text)
             if (!vm.history.valueOrNull.isNullOrEmpty()) {
-                IconButton(onClick = { confirmClear = true }) {
-                    Icon(Icons.Outlined.DeleteSweep, contentDescription = "清空记录", tint = VersaColors.textDim)
-                }
+                Text(
+                    "清空",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = VersaColors.systemBlue,
+                    modifier = Modifier.clickable { confirmClear = true }.padding(vertical = 6.dp, horizontal = 4.dp),
+                )
             }
         }
 
@@ -72,7 +74,7 @@ fun HistoryScreen(vm: MobileViewModel) {
             } else {
                 LazyColumn(
                     modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     itemsIndexed(h.value, key = { i, c -> "${c.source.id}:${c.id}:$i" }) { _, card ->
@@ -92,7 +94,7 @@ fun HistoryScreen(vm: MobileViewModel) {
     if (confirmClear) {
         AlertDialog(
             onDismissRequest = { confirmClear = false },
-            containerColor = VersaColors.surface,
+            containerColor = VersaColors.surfaceCard,
             title = { Text("清空全部记录？", color = VersaColors.text) },
             text = { Text("将清除本机所有平台的观看、听书与阅读历史。", color = VersaColors.textDim) },
             confirmButton = {
@@ -101,7 +103,7 @@ fun HistoryScreen(vm: MobileViewModel) {
                 }
             },
             dismissButton = {
-                TextButton(onClick = { confirmClear = false }) { Text("取消") }
+                TextButton(onClick = { confirmClear = false }) { Text("取消", color = VersaColors.systemBlue) }
             },
         )
     }
@@ -116,9 +118,12 @@ private fun HistoryRowCard(
     onDelete: () -> Unit,
 ) {
     Surface(
-        shape = RoundedCornerShape(14.dp),
+        shape = RoundedCornerShape(16.dp),
         color = VersaColors.surfaceCard,
-        modifier = Modifier.fillMaxWidth().clickable(onClick = onClick),
+        modifier = Modifier
+            .fillMaxWidth()
+            .border(0.5.dp, VersaColors.glassBorder, RoundedCornerShape(16.dp))
+            .clickable(onClick = onClick),
     ) {
         Row(
             Modifier.padding(10.dp),
@@ -127,24 +132,24 @@ private fun HistoryRowCard(
         ) {
             Box(
                 Modifier
-                    .width(124.dp)
+                    .width(126.dp)
                     .aspectRatio(16f / 9f)
-                    .clip(RoundedCornerShape(10.dp)),
+                    .clip(RoundedCornerShape(11.dp)),
             ) {
                 CoverImage(LocalCoverUrl.current(card), Modifier.fillMaxSize())
                 Box(
                     Modifier
                         .align(Alignment.TopStart)
-                        .padding(5.dp)
-                        .background(accent.copy(alpha = 0.88f), RoundedCornerShape(5.dp))
-                        .padding(horizontal = 5.dp, vertical = 1.dp),
+                        .padding(6.dp)
+                        .background(Color(0xC4000000), RoundedCornerShape(6.dp))
+                        .padding(horizontal = 6.dp, vertical = 1.5.dp),
                 ) {
-                    Text(platformLabel, style = MaterialTheme.typography.labelSmall, color = Color.White)
+                    Text(platformLabel, style = MaterialTheme.typography.labelSmall, color = accent)
                 }
                 if (card.progressSec > 0 && card.durationSec > 0) {
                     val frac = (card.progressSec.toFloat() / card.durationSec).coerceIn(0f, 1f)
                     Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().height(3.dp).background(Color(0x66000000))) {
-                        Box(Modifier.fillMaxWidth(frac).fillMaxHeight().background(accent))
+                        Box(Modifier.fillMaxWidth(frac).fillMaxHeight().background(Color.White))
                     }
                 }
             }
@@ -169,7 +174,7 @@ private fun HistoryRowCard(
                 }
             }
             IconButton(onClick = onDelete) {
-                Icon(Icons.Outlined.Close, contentDescription = "删除记录", tint = VersaColors.textFaint)
+                Icon(Icons.Outlined.Close, contentDescription = "删除记录", tint = VersaColors.textFaint, modifier = Modifier.size(18.dp))
             }
         }
     }

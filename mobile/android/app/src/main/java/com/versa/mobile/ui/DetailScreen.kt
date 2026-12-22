@@ -71,27 +71,31 @@ fun DetailScreen(vm: MobileViewModel) {
             alpha = 0.35f,
         )
         Box(
-            Modifier.fillMaxWidth().height(320.dp).background(
-                Brush.verticalGradient(listOf(Color(0x55090B10), Color(0xCC090B10), VersaColors.ground)),
+            Modifier.fillMaxWidth().height(340.dp).background(
+                Brush.verticalGradient(listOf(Color(0x44000000), Color(0xCC000000), VersaColors.ground)),
             ),
         )
 
         LazyColumn(
             modifier = Modifier.fillMaxSize().safeDrawingPadding(),
-            contentPadding = PaddingValues(bottom = 32.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
+            contentPadding = PaddingValues(bottom = 36.dp),
+            verticalArrangement = Arrangement.spacedBy(18.dp),
         ) {
             item("topbar") {
                 Row(
-                    Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
+                    Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    IconButton(onClick = vm::popOverlay) {
-                        Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "返回", tint = VersaColors.text)
-                    }
+                    CupertinoCircleButton(
+                        icon = Icons.AutoMirrored.Outlined.ArrowBack,
+                        contentDescription = "返回",
+                        onClick = vm::popOverlay,
+                        containerColor = Color(0x881C1C1E),
+                    )
                     Text(
                         vm.modeInfo(card.source).label,
-                        style = MaterialTheme.typography.titleMedium,
+                        style = MaterialTheme.typography.titleSmall,
                         color = VersaColors.textDim,
                     )
                 }
@@ -198,9 +202,9 @@ private fun androidx.compose.foundation.lazy.LazyListScope.detailBody(vm: Mobile
         Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Button(
                 onClick = { vm.playFromDetail(resumeEp?.index ?: episodes.firstOrNull()?.index ?: 0, resume = canResume) },
-                colors = ButtonDefaults.buttonColors(containerColor = LocalAccent.current),
-                shape = RoundedCornerShape(14.dp),
-                modifier = Modifier.fillMaxWidth().height(48.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = Color.Black),
+                shape = RoundedCornerShape(24.dp),
+                modifier = Modifier.fillMaxWidth().height(50.dp),
             ) {
                 Icon(Icons.Outlined.PlayArrow, contentDescription = null, modifier = Modifier.size(20.dp))
                 Spacer(Modifier.width(6.dp))

@@ -4,17 +4,27 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -30,25 +40,25 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
-import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.versa.mobile.core.ToastLevel
 import com.versa.mobile.player.LongPlayerScreen
 import com.versa.mobile.player.ShortFeedScreen
@@ -76,7 +86,7 @@ fun AppRoot(vm: MobileViewModel) {
         ) {
             Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
                 when (val c = vm.core) {
-                    CoreUi.Starting -> LoadingView("正在启动 Versa 核心引擎…")
+                    CoreUi.Starting -> LoadingView("正在启动 Versa…")
                     is CoreUi.Missing -> CoreProblemScreen(
                         title = "安装包缺少核心引擎（libversa_core.so）",
                         detail = "请使用完整构建流程（scripts/build-android-mobile.sh 或 GitHub Actions）重新打包。\n\n${c.reason}",
@@ -87,13 +97,13 @@ fun AppRoot(vm: MobileViewModel) {
                     CoreUi.Ready -> MobileMainContent(vm)
                 }
 
-                // Floating toast notification
+                // Apple-style floating frosted toast pill
                 ToastBanner(
                     toast = vm.toast,
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
                         .safeDrawingPadding()
-                        .padding(bottom = if (vm.topOverlay == null) 92.dp else 24.dp),
+                        .padding(bottom = if (vm.topOverlay == null) 84.dp else 24.dp),
                 )
             }
         }
@@ -102,41 +112,25 @@ fun AppRoot(vm: MobileViewModel) {
 
 @Composable
 private fun MobileMainContent(vm: MobileViewModel) {
-    val accent = LocalAccent.current
-
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         bottomBar = {
             Column(Modifier.fillMaxWidth()) {
                 if (vm.cast.active) {
-                    MiniCastBar(vm)
-                }
-                if (vm.hasMiniAudioBar) {
-                    MiniAudioBar(vm)
-                }
-                NavigationBar(containerColor = VersaColors.surface, tonalElevation = 0.dp) {
-                    HomeTab.entries.forEach { t ->
-                        val icon = when (t) {
-                            HomeTab.BROWSE -> Icons.Outlined.Explore
-                            HomeTab.SEARCH -> Icons.Outlined.Search
-                            HomeTab.HISTORY -> Icons.Outlined.History
-                            HomeTab.SETTINGS -> Icons.Outlined.Person
-                        }
-                        NavigationBarItem(
-                            selected = vm.tab == t,
-                            onClick = { vm.selectTab(t) },
-                            icon = { Icon(icon, contentDescription = t.label) },
-                            label = { Text(t.label, style = MaterialTheme.typography.labelSmall) },
-                            colors = NavigationBarItemDefaults.colors(
-                                selectedIconColor = accent,
-                                selectedTextColor = accent,
-                                indicatorColor = accent.copy(alpha = 0.16f),
-                                unselectedIconColor = VersaColors.textDim,
-                                unselectedTextColor = VersaColors.textDim,
-                            ),
-                        )
+                    Box(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp)) {
+                        MiniCastBar(vm)
                     }
                 }
+                if (vm.hasMiniAudioBar) {
+                    Box(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp)) {
+                        MiniAudioBar(vm)
+                    }
+                }
+                CupertinoTabBar(
+                    selectedTab = vm.tab,
+                    hasUpdateBadge = vm.hasAvailableUpdate,
+                    onSelect = vm::selectTab,
+                )
             }
         },
     ) { innerPadding ->
@@ -170,32 +164,111 @@ private fun MobileMainContent(vm: MobileViewModel) {
     CompanionSheet(vm)
 }
 
+/**
+ * Authentic Apple iOS frosted bottom Tab Bar:
+ * compact 54dp height, 0.5dp hairline top divider, crisp tint without chunky pill indicator,
+ * and subtle red badge dot when a GitHub update is available.
+ */
+@Composable
+private fun CupertinoTabBar(
+    selectedTab: HomeTab,
+    hasUpdateBadge: Boolean,
+    onSelect: (HomeTab) -> Unit,
+) {
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .background(VersaColors.glass)
+            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal)),
+    ) {
+        CupertinoHairline()
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .height(54.dp)
+                .padding(horizontal = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            HomeTab.entries.forEach { t ->
+                val selected = selectedTab == t
+                val tint = if (selected) VersaColors.systemBlue else VersaColors.textDim
+                val icon = when (t) {
+                    HomeTab.BROWSE -> Icons.Outlined.Explore
+                    HomeTab.SEARCH -> Icons.Outlined.Search
+                    HomeTab.HISTORY -> Icons.Outlined.History
+                    HomeTab.SETTINGS -> Icons.Outlined.Person
+                }
+                val label = when (t) {
+                    HomeTab.BROWSE -> "探索"
+                    HomeTab.SEARCH -> "搜索"
+                    HomeTab.HISTORY -> "记录"
+                    HomeTab.SETTINGS -> "设置"
+                }
+                val interaction = remember { MutableInteractionSource() }
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clickable(interactionSource = interaction, indication = null) { onSelect(t) }
+                        .padding(vertical = 5.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center,
+                ) {
+                    Box {
+                        Icon(icon, contentDescription = label, tint = tint, modifier = Modifier.size(24.dp))
+                        if (t == HomeTab.SETTINGS && hasUpdateBadge) {
+                            Box(
+                                Modifier
+                                    .align(Alignment.TopEnd)
+                                    .size(8.dp)
+                                    .clip(CircleShape)
+                                    .background(VersaColors.danger),
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        text = label,
+                        fontSize = 10.sp,
+                        lineHeight = 12.sp,
+                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                        color = tint,
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** Apple Music-style floating glass mini audio bar. */
 @Composable
 private fun MiniAudioBar(vm: MobileViewModel) {
     val pb = vm.playback
     val s = pb.session ?: return
     val coverUrl = vm.sessionCoverUrl(s)
     Surface(
-        color = VersaColors.surfaceHigh,
-        shape = RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp),
-        modifier = Modifier.fillMaxWidth().clickable { vm.reopenAudioPlayer() },
+        color = VersaColors.surfaceCard,
+        shape = RoundedCornerShape(16.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .border(0.5.dp, VersaColors.glassBorder, RoundedCornerShape(16.dp))
+            .clickable { vm.reopenAudioPlayer() },
     ) {
         Row(
-            Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+            Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            CoverImage(coverUrl, Modifier.size(40.dp).clip(RoundedCornerShape(8.dp)))
+            CoverImage(coverUrl, Modifier.size(40.dp).clip(RoundedCornerShape(9.dp)))
             Column(Modifier.weight(1f)) {
                 Text(s.title.ifBlank { "喜马拉雅" }, style = MaterialTheme.typography.titleSmall, color = VersaColors.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 val ep = s.episodes.firstOrNull { it.index == s.currentEpisodeIndex }?.title.orEmpty()
-                Text(ep.ifBlank { "点击返回播放器" }, style = MaterialTheme.typography.labelSmall, color = VersaColors.textDim, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(ep.ifBlank { "轻点返回播放" }, style = MaterialTheme.typography.labelSmall, color = VersaColors.textDim, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             IconButton(onClick = pb::togglePlayPause) {
-                Icon(if (pb.isPlaying) Icons.Outlined.Pause else Icons.Outlined.PlayArrow, contentDescription = "播放/暂停", tint = LocalAccent.current)
+                Icon(if (pb.isPlaying) Icons.Outlined.Pause else Icons.Outlined.PlayArrow, contentDescription = "播放/暂停", tint = VersaColors.text)
             }
             IconButton(onClick = vm::closeAudioAndPlayer) {
-                Icon(Icons.Outlined.Close, contentDescription = "停止播放", tint = VersaColors.textDim)
+                Icon(Icons.Outlined.Close, contentDescription = "停止播放", tint = VersaColors.textDim, modifier = Modifier.size(20.dp))
             }
         }
     }
@@ -218,9 +291,9 @@ private fun CoreProblemScreen(title: String, detail: String, onRetry: () -> Unit
         )
         Button(
             onClick = onRetry,
-            colors = ButtonDefaults.buttonColors(containerColor = LocalAccent.current),
+            colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = Color.Black),
             shape = RoundedCornerShape(24.dp),
-        ) { Text("重试启动") }
+        ) { Text("重试启动", fontWeight = FontWeight.SemiBold) }
     }
 }
 
@@ -231,14 +304,23 @@ private fun ToastBanner(toast: ToastUi?, modifier: Modifier = Modifier) {
         Surface(
             shape = RoundedCornerShape(24.dp),
             color = when (t.level) {
-                ToastLevel.ERROR -> Color(0xF0B3261E)
-                ToastLevel.WARN -> Color(0xF08A5A00)
-                ToastLevel.INFO -> Color(0xF0222634)
+                ToastLevel.ERROR -> Color(0xF23A1416)
+                ToastLevel.WARN -> Color(0xF2332610)
+                ToastLevel.INFO -> Color(0xF2242428)
             },
+            modifier = Modifier.border(
+                0.5.dp,
+                when (t.level) {
+                    ToastLevel.ERROR -> VersaColors.danger.copy(alpha = 0.5f)
+                    ToastLevel.WARN -> VersaColors.warn.copy(alpha = 0.5f)
+                    ToastLevel.INFO -> VersaColors.glassBorder
+                },
+                RoundedCornerShape(24.dp),
+            ),
         ) {
             Text(
                 t.message,
-                style = MaterialTheme.typography.bodyMedium,
+                style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
                 color = Color.White,
                 modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp),
             )

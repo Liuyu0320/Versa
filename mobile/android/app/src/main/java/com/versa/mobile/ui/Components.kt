@@ -1,10 +1,17 @@
 package com.versa.mobile.ui
 
 import android.graphics.Bitmap
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -23,11 +30,14 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
@@ -38,7 +48,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -59,8 +72,119 @@ import com.versa.mobile.ui.theme.VersaColors
 val LocalImageLoader = staticCompositionLocalOf<ImageLoader?> { null }
 val LocalCoverUrl = staticCompositionLocalOf<(MediaCard) -> String> { { it.cover } }
 
-val BottomScrim = Brush.verticalGradient(listOf(Color.Transparent, Color(0xCC000000), Color(0xF0000000)))
-val TopScrim = Brush.verticalGradient(listOf(Color(0xB8000000), Color(0x40000000), Color.Transparent))
+val BottomScrim = Brush.verticalGradient(listOf(Color.Transparent, Color(0xB8000000), Color(0xF5000000)))
+val TopScrim = Brush.verticalGradient(listOf(Color(0xB8000000), Color(0x38000000), Color.Transparent))
+
+/** Subtle 0.5dp Apple HIG hairline divider. */
+@Composable
+fun CupertinoHairline(
+    modifier: Modifier = Modifier,
+    insetStart: Dp = 0.dp,
+) {
+    HorizontalDivider(
+        modifier = modifier.padding(start = insetStart),
+        thickness = 0.5.dp,
+        color = VersaColors.separator,
+    )
+}
+
+/** Classic iOS Settings colorful rounded-square icon badge (28dp). */
+@Composable
+fun CupertinoIconBadge(
+    icon: ImageVector,
+    backgroundColor: Color,
+    modifier: Modifier = Modifier,
+    iconTint: Color = Color.White,
+    size: Dp = 28.dp,
+) {
+    Box(
+        modifier = modifier
+            .size(size)
+            .clip(RoundedCornerShape(7.dp))
+            .background(backgroundColor),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = iconTint,
+            modifier = Modifier.size(size * 0.62f),
+        )
+    }
+}
+
+/** Authentic Apple iOS Segmented Control with elevated capsule thumb. */
+@Composable
+fun CupertinoSegmentedControl(
+    options: List<String>,
+    selectedIndex: Int,
+    onSelect: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(10.dp))
+            .background(VersaColors.surfaceCard)
+            .padding(2.dp),
+        horizontalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        options.forEachIndexed { idx, label ->
+            val selected = idx == selectedIndex
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(if (selected) VersaColors.pillFill else Color.Transparent)
+                    .clickable { onSelect(idx) }
+                    .padding(vertical = 7.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.labelLarge.copy(
+                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                    ),
+                    color = if (selected) Color.White else VersaColors.textDim,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+    }
+}
+
+/** Frosted circular Apple-style icon button (used in headers & player chrome). */
+@Composable
+fun CupertinoCircleButton(
+    icon: ImageVector,
+    contentDescription: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    tint: Color = VersaColors.text,
+    containerColor: Color = VersaColors.surfaceCard,
+    size: Dp = 36.dp,
+) {
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed) 0.92f else 1f,
+        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+        label = "circleBtnScale",
+    )
+    Box(
+        modifier = modifier
+            .size(size)
+            .graphicsLayer { scaleX = scale; scaleY = scale }
+            .clip(CircleShape)
+            .background(containerColor)
+            .border(0.5.dp, VersaColors.glassBorder, CircleShape)
+            .clickable(interactionSource = interaction, indication = null, onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(icon, contentDescription = contentDescription, tint = tint, modifier = Modifier.size(19.dp))
+    }
+}
 
 @Composable
 fun CoverImage(
@@ -95,18 +219,32 @@ fun MediaPosterCard(
     onLongClick: (() -> Unit)? = null,
 ) {
     val accent = LocalAccent.current
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed) 0.965f else 1f,
+        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+        label = "cardScale",
+    )
     val cardModifier = if (width != null) modifier.width(width) else modifier.fillMaxWidth()
     Column(
         modifier = cardModifier
-            .clip(RoundedCornerShape(12.dp))
-            .combinedClickable(onClick = onClick, onLongClick = onLongClick),
+            .graphicsLayer { scaleX = scale; scaleY = scale }
+            .clip(RoundedCornerShape(14.dp))
+            .combinedClickable(
+                interactionSource = interaction,
+                indication = null,
+                onClick = onClick,
+                onLongClick = onLongClick,
+            ),
     ) {
         Box(
             Modifier
                 .fillMaxWidth()
                 .aspectRatio(aspect.ratio)
-                .clip(RoundedCornerShape(12.dp))
-                .background(VersaColors.surfaceCard),
+                .clip(RoundedCornerShape(14.dp))
+                .background(VersaColors.surfaceCard)
+                .border(0.5.dp, VersaColors.glassBorder, RoundedCornerShape(14.dp)),
         ) {
             CoverImage(LocalCoverUrl.current(card), Modifier.fillMaxSize())
             if (card.badge.isNotEmpty() || card.isLive) {
@@ -114,12 +252,12 @@ fun MediaPosterCard(
                 Box(
                     Modifier
                         .align(Alignment.TopEnd)
-                        .padding(6.dp)
+                        .padding(7.dp)
                         .background(
-                            if (card.isLive) Color(0xE6E11D48) else Color(0xB8000000),
-                            RoundedCornerShape(6.dp),
+                            if (card.isLive) VersaColors.danger.copy(alpha = 0.92f) else Color(0xB8000000),
+                            RoundedCornerShape(7.dp),
                         )
-                        .padding(horizontal = 6.dp, vertical = 2.dp),
+                        .padding(horizontal = 7.dp, vertical = 2.5.dp),
                 ) {
                     Text(badgeText, style = MaterialTheme.typography.labelSmall, color = Color.White, maxLines = 1)
                 }
@@ -128,19 +266,19 @@ fun MediaPosterCard(
                 Box(
                     Modifier
                         .align(Alignment.BottomStart)
-                        .padding(6.dp)
-                        .background(Color(0xB8000000), RoundedCornerShape(6.dp))
+                        .padding(7.dp)
+                        .background(Color(0xB8000000), RoundedCornerShape(7.dp))
                         .padding(horizontal = 6.dp, vertical = 2.dp),
                 ) {
-                    Text("★ ${card.score}", style = MaterialTheme.typography.labelSmall, color = Color(0xFFFFD166))
+                    Text("★ ${card.score}", style = MaterialTheme.typography.labelSmall, color = VersaColors.warn)
                 }
             }
             if (card.durationSec > 0 && !card.isLive) {
                 Box(
                     Modifier
                         .align(Alignment.BottomEnd)
-                        .padding(6.dp)
-                        .background(Color(0xB8000000), RoundedCornerShape(6.dp))
+                        .padding(7.dp)
+                        .background(Color(0xB8000000), RoundedCornerShape(7.dp))
                         .padding(horizontal = 6.dp, vertical = 2.dp),
                 ) {
                     Text(formatTime(card.durationSec.toLong()), style = MaterialTheme.typography.labelSmall, color = Color.White)
@@ -155,11 +293,11 @@ fun MediaPosterCard(
                         .height(3.dp)
                         .background(Color(0x66000000)),
                 ) {
-                    Box(Modifier.fillMaxWidth(frac).fillMaxHeight().background(accent))
+                    Box(Modifier.fillMaxWidth(frac).fillMaxHeight().background(Color.White))
                 }
             }
         }
-        Spacer(Modifier.height(6.dp))
+        Spacer(Modifier.height(7.dp))
         Text(
             text = card.title.ifBlank { "未命名" },
             style = MaterialTheme.typography.titleSmall,
@@ -188,7 +326,7 @@ fun SectionHeader(title: String, modifier: Modifier = Modifier, trailing: (@Comp
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(title, style = MaterialTheme.typography.titleMedium, color = VersaColors.text)
+        Text(title, style = MaterialTheme.typography.titleLarge, color = VersaColors.text)
         if (trailing != null) trailing()
     }
 }
@@ -197,8 +335,8 @@ fun SectionHeader(title: String, modifier: Modifier = Modifier, trailing: (@Comp
 fun LoadingView(message: String = "加载中…", modifier: Modifier = Modifier) {
     Box(modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            CircularProgressIndicator(color = LocalAccent.current, strokeWidth = 3.dp, modifier = Modifier.size(32.dp))
-            Text(message, style = MaterialTheme.typography.bodyMedium, color = VersaColors.textDim)
+            CircularProgressIndicator(color = VersaColors.textDim, strokeWidth = 2.5.dp, modifier = Modifier.size(28.dp))
+            Text(message, style = MaterialTheme.typography.bodySmall, color = VersaColors.textDim)
         }
     }
 }
@@ -212,18 +350,18 @@ fun StatusView(
     secondLabel: String? = null,
     onSecond: (() -> Unit)? = null,
 ) {
-    Box(modifier.fillMaxSize().padding(horizontal = 28.dp), contentAlignment = Alignment.Center) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp)) {
-            Text(message, style = MaterialTheme.typography.bodyLarge, color = VersaColors.textDim, textAlign = TextAlign.Center)
+    Box(modifier.fillMaxSize().padding(horizontal = 32.dp), contentAlignment = Alignment.Center) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            Text(message, style = MaterialTheme.typography.bodyMedium, color = VersaColors.textDim, textAlign = TextAlign.Center)
             if (actionLabel != null && onAction != null) {
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     Button(
                         onClick = onAction,
-                        colors = ButtonDefaults.buttonColors(containerColor = LocalAccent.current),
-                        shape = RoundedCornerShape(24.dp),
-                    ) { Text(actionLabel) }
+                        colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = Color.Black),
+                        shape = RoundedCornerShape(22.dp),
+                    ) { Text(actionLabel, fontWeight = FontWeight.SemiBold) }
                     if (secondLabel != null && onSecond != null) {
-                        OutlinedButton(onClick = onSecond, shape = RoundedCornerShape(24.dp)) { Text(secondLabel) }
+                        OutlinedButton(onClick = onSecond, shape = RoundedCornerShape(22.dp)) { Text(secondLabel, color = VersaColors.text) }
                     }
                 }
             }
@@ -257,28 +395,30 @@ fun ErrorView(vm: MobileViewModel, error: ErrorDetail, modifier: Modifier = Modi
 fun QrCodeImage(content: String, size: Dp, modifier: Modifier = Modifier) {
     val bmp = remember(content) { generateQrBitmap(content, 480) }
     if (bmp != null) {
-        Surface(shape = RoundedCornerShape(14.dp), color = Color.White, modifier = modifier.size(size)) {
+        Surface(shape = RoundedCornerShape(16.dp), color = Color.White, modifier = modifier.size(size)) {
             Image(
                 bitmap = bmp,
                 contentDescription = "二维码",
                 filterQuality = FilterQuality.None,
-                modifier = Modifier.fillMaxSize().padding(10.dp),
+                modifier = Modifier.fillMaxSize().padding(12.dp),
             )
         }
     }
 }
 
-private fun generateQrBitmap(content: String, sizePx: Int): ImageBitmap? = runCatching {
-    val hints = mapOf(EncodeHintType.ERROR_CORRECTION to ErrorCorrectionLevel.M, EncodeHintType.MARGIN to 1)
-    val matrix = QRCodeWriter().encode(content, BarcodeFormat.QR_CODE, sizePx, sizePx, hints)
-    val pixels = IntArray(sizePx * sizePx)
-    for (y in 0 until sizePx) {
-        val offset = y * sizePx
-        for (x in 0 until sizePx) {
-            pixels[offset + x] = if (matrix[x, y]) 0xFF000000.toInt() else 0xFFFFFFFF.toInt()
+private fun generateQrBitmap(text: String, size: Int): ImageBitmap? = runCatching {
+    val hints = mapOf(
+        EncodeHintType.ERROR_CORRECTION to ErrorCorrectionLevel.M,
+        EncodeHintType.MARGIN to 1,
+    )
+    val matrix = QRCodeWriter().encode(text, BarcodeFormat.QR_CODE, size, size, hints)
+    val bmp = Bitmap.createBitmap(matrix.width, matrix.height, Bitmap.Config.ARGB_8888)
+    for (y in 0 until matrix.height) {
+        for (x in 0 until matrix.width) {
+            bmp.setPixel(x, y, if (matrix[x, y]) android.graphics.Color.BLACK else android.graphics.Color.WHITE)
         }
     }
-    Bitmap.createBitmap(pixels, sizePx, sizePx, Bitmap.Config.ARGB_8888).asImageBitmap()
+    bmp.asImageBitmap()
 }.getOrNull()
 
 fun formatTime(seconds: Long): String {
@@ -290,12 +430,7 @@ fun formatTime(seconds: Long): String {
 }
 
 fun formatCount(n: Long): String = when {
-    n >= 100_000_000 -> "%.1f亿".format(n / 100_000_000.0)
-    n >= 10_000 -> "%.1f万".format(n / 10_000.0)
+    n >= 100_000_000L -> "%.1f亿".format(n / 100_000_000.0)
+    n >= 10_000L -> "%.1f万".format(n / 10_000.0)
     else -> n.toString()
-}
-
-@Composable
-fun StatusDot(color: Color, modifier: Modifier = Modifier) {
-    Box(modifier.size(8.dp).clip(CircleShape).background(color))
 }
