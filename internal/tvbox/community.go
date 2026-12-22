@@ -27,7 +27,7 @@ const (
 // accepts opt-in source submissions and creates a community-source Issue on
 // Liuyu0320/Versa without embedding any GitHub token in the client binary.
 // Override at build time via -ldflags "-X douyin/internal/tvbox.CommunitySubmitEndpoint=https://...".
-var CommunitySubmitEndpoint = ""
+var CommunitySubmitEndpoint = "https://versa-community-relay.lysdn0320.workers.dev"
 
 // CommunitySourceItem represents one curated TVbox subscription entry in
 // sources/community.json.
