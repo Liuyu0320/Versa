@@ -2044,6 +2044,11 @@ func (a *app) settingsNetworkBody(s *settingsUI) {
 	})
 
 	s.group("社区片源共建", func() {
+		s.row("同步社区最新全源聚合", "手动拉取 GitHub 社区最新测活整理的 TVbox 片源并立即刷新全源聚合", func() {
+			if ui.Button(c.Key("settings-fetch-latest-sources"), tl("获取最新源")).Clicked() {
+				a.tvFetchLatestCommunitySources()
+			}
+		})
 		s.row("自动同步上传新导入的公开片源", "默认关闭；开启后将您新导入的公开 TVbox 片源同步至社区待审池，定期测活整理并纳入最新版", func() {
 			if ui.Switch(c.Key("share-tv-sources"), &a.shareTVSources).Label(tl("自动同步上传新导入的公开片源")).Changed() {
 				a.saveSettings()

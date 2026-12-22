@@ -27,3 +27,16 @@ func TestIsShareablePublicSourceURL(t *testing.T) {
 		}
 	}
 }
+
+func TestEmbeddedCommunitySourceURLs(t *testing.T) {
+	t.Parallel()
+	urls := EmbeddedCommunitySourceURLs()
+	if len(urls) == 0 {
+		t.Fatal("expected embedded community_sources.json to contain at least one valid URL")
+	}
+	for _, u := range urls {
+		if !IsShareablePublicSourceURL(u) {
+			t.Errorf("embedded URL %q failed public validation", u)
+		}
+	}
+}

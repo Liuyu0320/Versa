@@ -3,6 +3,7 @@ package tvbox
 import (
 	"bytes"
 	"context"
+	_ "embed"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -28,6 +29,28 @@ const (
 // Liuyu0320/Versa without embedding any GitHub token in the client binary.
 // Override at build time via -ldflags "-X douyin/internal/tvbox.CommunitySubmitEndpoint=https://...".
 var CommunitySubmitEndpoint = "https://versa-community-relay.lysdn0320.workers.dev"
+
+//go:embed community_sources.json
+var embeddedCommunitySourcesJSON []byte
+
+// EmbeddedCommunitySourceURLs returns the curated community TVbox source URLs
+// compiled directly into the binary as offline fallback sources.
+func EmbeddedCommunitySourceURLs() []string {
+	var m CommunitySourcesManifest
+	if err := json.Unmarshal(embeddedCommunitySourcesJSON, &m); err != nil {
+		return nil
+	}
+	out := make([]string, 0, len(m.Sources))
+	seen := make(map[string]bool)
+	for _, item := range m.Sources {
+		su := strings.TrimSpace(item.URL)
+		if IsShareablePublicSourceURL(su) && !seen[su] {
+			seen[su] = true
+			out = append(out, su)
+		}
+	}
+	return out
+}
 
 // CommunitySourceItem represents one curated TVbox subscription entry in
 // sources/community.json.

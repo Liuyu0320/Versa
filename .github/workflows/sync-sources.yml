@@ -126,20 +126,21 @@ jobs:
                   })
 
           if verified:
-              os.makedirs("sources", exist_ok=True)
-              with open(manifest_path, "w", encoding="utf-8") as f:
-                  json.dump({"updatedAt": now, "sources": verified}, f, ensure_ascii=False, indent=2)
-                  f.write("\n")
-              print(f"Updated {manifest_path} with {len(verified)} verified sources.")
+              payload = json.dumps({"updatedAt": now, "sources": verified}, ensure_ascii=False, indent=2) + "\n"
+              for target in (manifest_path, "internal/tvbox/community_sources.json"):
+                  os.makedirs(os.path.dirname(target), exist_ok=True)
+                  with open(target, "w", encoding="utf-8") as f:
+                      f.write(payload)
+              print(f"Updated {manifest_path} and internal/tvbox/community_sources.json with {len(verified)} verified sources.")
           else:
               print("No sources verified in this run; keeping existing manifest intact.")
           PY
 
-      - name: Commit updated sources/community.json
+      - name: Commit updated community sources
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add sources/community.json
+          git add sources/community.json internal/tvbox/community_sources.json
           if ! git diff --cached --quiet; then
             git commit -m "chore(sources): auto-curate community TVbox sources"
             git push

@@ -2030,6 +2030,9 @@ func (a *app) tvSubsPanel(c *ui.Context, t *tvApp) {
 			ui.Row(c).Gap(10).AlignItems(ui.Center).Shrink(0).Children(func() {
 				ui.Image(c, tvboxLogo).Size(30, 30).Radius(8)
 				ui.Text(c, tl("片源管理（全源自动聚合）")).FontSize(16).FontWeight(700).TextColor(pal.strong).Grow(1)
+				if ui.Button(c.Key("tv-subs-fetch-latest"), tl("获取最新源")).Clicked() {
+					a.tvFetchLatestCommunitySources()
+				}
 				if refreshIconButton(c.Key("tv-subs-refresh-all"), 15, pal.muted, "刷新全部聚合片源").Clicked() {
 					a.tvRefreshConfig()
 				}

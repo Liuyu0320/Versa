@@ -758,6 +758,32 @@ func (a *app) tvAddSubscription(name, rawURL string) {
 	}()
 }
 
+// tvFetchLatestCommunitySources pulls the latest curated community TVbox
+// sources from GitHub (with mirror fallback) and reloads the unified 全源聚合
+// pool immediately.
+func (a *app) tvFetchLatestCommunitySources() {
+	t := a.ensureTV()
+	if t == nil {
+		return
+	}
+	a.toast = "正在拉取最新社区片源并刷新全源聚合…"
+	a.redraw()
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		urls, err := tvbox.FetchCommunitySources(ctx)
+		a.post(func() {
+			if err != nil {
+				a.toast = "拉取云端片源失败（已回退使用内置源）：" + err.Error()
+			} else {
+				a.toast = fmt.Sprintf("已同步最新社区片源（共 %d 个源），正在刷新全源聚合", len(urls))
+			}
+			a.tvRefreshConfig()
+			a.redraw()
+		})
+	}()
+}
+
 // tvLooksInline reports whether the subscription field holds a pasted config
 // (名称|接口地址 lines, M3U/TXT, or JSON) rather than one URL or path.
 func tvLooksInline(raw string) bool {
@@ -970,6 +996,12 @@ func (a *app) tvLoadConfig() {
 			}
 			seen[u] = true
 			urls = append(urls, u)
+		}
+		for _, u := range tvbox.EmbeddedCommunitySourceURLs() {
+			if !seen[u] {
+				seen[u] = true
+				urls = append(urls, u)
+			}
 		}
 		if !seen[tvbox.BuiltinCineFlowURL] {
 			urls = append(urls, tvbox.BuiltinCineFlowURL)
