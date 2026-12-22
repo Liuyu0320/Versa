@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -226,6 +227,23 @@ func fetchMGTVDiscover(ctx context.Context, chID int, page int, isTV bool) []Dis
 	return out
 }
 
+var appleArtSizeRe = regexp.MustCompile(`/\d+x\d+bb[^/]*\.(?:jpg|jpeg|png|webp)$`)
+
+func upgradeAppleTVCover(raw string, isTV bool) string {
+	u := strings.TrimSpace(raw)
+	if u == "" {
+		return ""
+	}
+	target := "/600x900bb.jpg"
+	if isTV {
+		target = "/600x600bb.jpg"
+	}
+	if appleArtSizeRe.MatchString(u) {
+		return appleArtSizeRe.ReplaceAllString(u, target)
+	}
+	return u
+}
+
 // fetchAppleTVDiscover fetches official Apple TV / iTunes global streaming
 // charts (movies or TV shows) with high-res artwork URLs.
 func fetchAppleTVDiscover(ctx context.Context, region string, isTV bool, limit int) []DiscoverItem {
@@ -285,10 +303,7 @@ func fetchAppleTVDiscover(ctx context.Context, region string, isTV bool, limit i
 		}
 		cover := ""
 		if len(e.Image) > 0 {
-			cover = strings.TrimSpace(e.Image[len(e.Image)-1].Label)
-			// Upgrade Apple CDN thumbnail size for crisp poster display.
-			cover = strings.ReplaceAll(cover, "170x170bb", "600x600bb")
-			cover = strings.ReplaceAll(cover, "113x170bb", "400x600bb")
+			cover = upgradeAppleTVCover(e.Image[len(e.Image)-1].Label, isTV)
 		}
 		year := ""
 		if len(e.ReleaseDate.Label) >= 4 {
