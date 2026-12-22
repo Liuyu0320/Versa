@@ -31,9 +31,9 @@ on:
           - release
           - debug
       version:
-        description: 'Version number (e.g. 1.0.4)'
+        description: 'Version number (e.g. 1.0.5)'
         required: false
-        default: '1.0.4'
+        default: '1.0.5'
 
 permissions:
   contents: write
@@ -106,7 +106,7 @@ jobs:
             VAR="release"
           else
             VER="${{ inputs.version }}"
-            VER="${VER:-1.0.4}"
+            VER="${VER:-1.0.5}"
             VER="${VER#v}"
             VAR="${{ inputs.variant }}"
             VAR="${VAR:-debug}"
@@ -166,19 +166,54 @@ jobs:
           path: dist-android/*
           retention-days: 30
 
-      - name: Publish Android Pre-Release APKs (latest build)
+      - name: Publish Android APKs to Releases (android-latest & Latest Release)
         if: github.ref == 'refs/heads/main'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSA_VERSION: ${{ steps.meta.outputs.version }}
         run: |
           TAG="android-latest"
+          NOTES="$(cat <<EOF
+          ## Versa Android 手机版 v${VERSA_VERSION}
+
+          ### 推荐下载
+          - **绝大多数 64 位安卓手机（推荐，体积更小）**：下载下方 \`versa-android-${VERSA_VERSION}-arm64-v8a.apk\`
+          - **全架构通用版（兼容老机型）**：下载下方 \`versa-android-${VERSA_VERSION}-universal.apk\`
+
+          ### 主要特性
+          - 参考 Bilibili / 腾讯视频与 MyDouyin 打造：顶部直达平台切换、双列/三列卡片流、折叠分层设置页
+          - Bilibili 风格播放器：竖屏 16:9 吸顶播放 + 下方简介/选集/换源/相关推荐；横屏右侧半透明抽屉、时间电量、锁屏与长按 2× 倍速
+          - 全平台后台 DLNA 投屏到电视（切后台不中断）
+          - 首次启动自动导入片源，支持一键导入全部精选源并开启「全源聚合」
+          - 支持 App 内检测 GitHub Releases 新版本并一键覆盖更新
+          EOF
+          )"
           if gh release view "$TAG" >/dev/null 2>&1; then
+            # Clean up older version APKs on android-latest so the download list stays crisp and uncluttered.
+            for old in $(gh release view "$TAG" --json assets -q '.assets[].name' | grep -E '^versa-android-.*\.apk$' || true); do
+              if [[ "$old" != "versa-android-${VERSA_VERSION}-"* ]]; then
+                gh release delete-asset "$TAG" "$old" -y || true
+              fi
+            done
             gh release upload "$TAG" dist-android/*.apk dist-android/SHA256SUMS --clobber
+            gh release edit "$TAG" --title "Versa Android 手机版 v${VERSA_VERSION}" --notes "$NOTES"
           else
             gh release create "$TAG" dist-android/*.apk dist-android/SHA256SUMS \
-              --title "Versa Android Phone (Latest)" \
-              --notes "自动构建的 Versa 安卓手机端 APK（含全平台后台投屏），可直接下载 arm64-v8a 或 universal 安装包到手机测试。" \
+              --title "Versa Android 手机版 v${VERSA_VERSION}" \
+              --notes "$NOTES" \
               --prerelease
+          fi
+
+          # Also attach the latest Android phone APKs to the repository's Latest official Release
+          # so visitors clicking GitHub's "Releases -> Latest" immediately see both Desktop & Android downloads.
+          LATEST_TAG="$(gh release list --exclude-pre-releases --limit 1 --json tagName -q '.[0].tagName' || true)"
+          if [[ -n "$LATEST_TAG" && "$LATEST_TAG" != "$TAG" ]]; then
+            for old in $(gh release view "$LATEST_TAG" --json assets -q '.assets[].name' | grep -E '^versa-android-.*\.apk$' || true); do
+              if [[ "$old" != "versa-android-${VERSA_VERSION}-"* ]]; then
+                gh release delete-asset "$LATEST_TAG" "$old" -y || true
+              fi
+            done
+            gh release upload "$LATEST_TAG" dist-android/versa-android-${VERSA_VERSION}-arm64-v8a.apk dist-android/versa-android-${VERSA_VERSION}-universal.apk --clobber
           fi
 
       - name: Attach APKs to GitHub Release (on tag push)

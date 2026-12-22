@@ -56,6 +56,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import coil3.ImageLoader
 import coil3.compose.AsyncImage
 import com.google.zxing.BarcodeFormat
@@ -72,10 +73,10 @@ import com.versa.mobile.ui.theme.VersaColors
 val LocalImageLoader = staticCompositionLocalOf<ImageLoader?> { null }
 val LocalCoverUrl = staticCompositionLocalOf<(MediaCard) -> String> { { it.cover } }
 
-val BottomScrim = Brush.verticalGradient(listOf(Color.Transparent, Color(0xB8000000), Color(0xF5000000)))
-val TopScrim = Brush.verticalGradient(listOf(Color(0xB8000000), Color(0x38000000), Color.Transparent))
+val BottomScrim = Brush.verticalGradient(listOf(Color.Transparent, Color(0x99000000), Color(0xEC000000)))
+val CardBottomScrim = Brush.verticalGradient(listOf(Color.Transparent, Color(0xCC000000)))
+val TopScrim = Brush.verticalGradient(listOf(Color(0xC0000000), Color(0x40000000), Color.Transparent))
 
-/** Subtle 0.5dp Apple HIG hairline divider. */
 @Composable
 fun CupertinoHairline(
     modifier: Modifier = Modifier,
@@ -88,7 +89,6 @@ fun CupertinoHairline(
     )
 }
 
-/** Classic iOS Settings colorful rounded-square icon badge (28dp). */
 @Composable
 fun CupertinoIconBadge(
     icon: ImageVector,
@@ -100,7 +100,7 @@ fun CupertinoIconBadge(
     Box(
         modifier = modifier
             .size(size)
-            .clip(RoundedCornerShape(7.dp))
+            .clip(RoundedCornerShape(8.dp))
             .background(backgroundColor),
         contentAlignment = Alignment.Center,
     ) {
@@ -108,12 +108,11 @@ fun CupertinoIconBadge(
             imageVector = icon,
             contentDescription = null,
             tint = iconTint,
-            modifier = Modifier.size(size * 0.62f),
+            modifier = Modifier.size(size * 0.58f),
         )
     }
 }
 
-/** Authentic Apple iOS Segmented Control with elevated capsule thumb. */
 @Composable
 fun CupertinoSegmentedControl(
     options: List<String>,
@@ -126,8 +125,8 @@ fun CupertinoSegmentedControl(
             .fillMaxWidth()
             .clip(RoundedCornerShape(10.dp))
             .background(VersaColors.surfaceCard)
-            .padding(2.dp),
-        horizontalArrangement = Arrangement.spacedBy(2.dp),
+            .padding(3.dp),
+        horizontalArrangement = Arrangement.spacedBy(3.dp),
     ) {
         options.forEachIndexed { idx, label ->
             val selected = idx == selectedIndex
@@ -135,7 +134,7 @@ fun CupertinoSegmentedControl(
                 modifier = Modifier
                     .weight(1f)
                     .clip(RoundedCornerShape(8.dp))
-                    .background(if (selected) VersaColors.pillFill else Color.Transparent)
+                    .background(if (selected) LocalAccent.current.copy(alpha = 0.22f) else Color.Transparent)
                     .clickable { onSelect(idx) }
                     .padding(vertical = 7.dp),
                 contentAlignment = Alignment.Center,
@@ -145,7 +144,7 @@ fun CupertinoSegmentedControl(
                     style = MaterialTheme.typography.labelLarge.copy(
                         fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
                     ),
-                    color = if (selected) Color.White else VersaColors.textDim,
+                    color = if (selected) LocalAccent.current else VersaColors.textDim,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -154,7 +153,6 @@ fun CupertinoSegmentedControl(
     }
 }
 
-/** Frosted circular Apple-style icon button (used in headers & player chrome). */
 @Composable
 fun CupertinoCircleButton(
     icon: ImageVector,
@@ -162,7 +160,7 @@ fun CupertinoCircleButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     tint: Color = VersaColors.text,
-    containerColor: Color = VersaColors.surfaceCard,
+    containerColor: Color = VersaColors.surfaceHigh,
     size: Dp = 36.dp,
 ) {
     val interaction = remember { MutableInteractionSource() }
@@ -178,7 +176,6 @@ fun CupertinoCircleButton(
             .graphicsLayer { scaleX = scale; scaleY = scale }
             .clip(CircleShape)
             .background(containerColor)
-            .border(0.5.dp, VersaColors.glassBorder, CircleShape)
             .clickable(interactionSource = interaction, indication = null, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
@@ -208,6 +205,10 @@ fun CoverImage(
     )
 }
 
+/**
+ * Dual-mode video card modeled after Bilibili (landscape 2-col elevated card with bottom metadata)
+ * and Tencent Video / MyDouyin (portrait 3-col crisp poster with gold rating & episode corner badge).
+ */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun MediaPosterCard(
@@ -222,15 +223,152 @@ fun MediaPosterCard(
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val scale by animateFloatAsState(
-        targetValue = if (pressed) 0.965f else 1f,
-        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+        targetValue = if (pressed) 0.97f else 1f,
+        animationSpec = spring(stiffness = Spring.StiffnessMedium),
         label = "cardScale",
     )
     val cardModifier = if (width != null) modifier.width(width) else modifier.fillMaxWidth()
+
+    if (aspect == Aspect.LANDSCAPE) {
+        // Bilibili-style dark elevated 16:10 video card
+        Surface(
+            shape = RoundedCornerShape(10.dp),
+            color = VersaColors.surfaceCard,
+            modifier = cardModifier
+                .graphicsLayer { scaleX = scale; scaleY = scale }
+                .clip(RoundedCornerShape(10.dp))
+                .combinedClickable(
+                    interactionSource = interaction,
+                    indication = null,
+                    onClick = onClick,
+                    onLongClick = onLongClick,
+                ),
+        ) {
+            Column(Modifier.fillMaxWidth()) {
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .aspectRatio(16f / 10f)
+                        .background(VersaColors.surfaceHigh),
+                ) {
+                    CoverImage(LocalCoverUrl.current(card), Modifier.fillMaxSize())
+                    // Bottom gradient scrim for duration / badge readability
+                    Box(
+                        Modifier
+                            .align(Alignment.BottomCenter)
+                            .fillMaxWidth()
+                            .height(34.dp)
+                            .background(CardBottomScrim),
+                    )
+                    if (card.isLive) {
+                        Box(
+                            Modifier
+                                .align(Alignment.TopStart)
+                                .padding(6.dp)
+                                .background(VersaColors.danger.copy(alpha = 0.92f), RoundedCornerShape(4.dp))
+                                .padding(horizontal = 5.dp, vertical = 2.dp),
+                        ) {
+                            Text("● 直播", style = MaterialTheme.typography.labelSmall, color = Color.White)
+                        }
+                    } else if (card.badge.isNotEmpty()) {
+                        Box(
+                            Modifier
+                                .align(Alignment.TopEnd)
+                                .padding(6.dp)
+                                .background(accent.copy(alpha = 0.88f), RoundedCornerShape(4.dp))
+                                .padding(horizontal = 5.dp, vertical = 1.5.dp),
+                        ) {
+                            Text(card.badge, style = MaterialTheme.typography.labelSmall, color = Color.White, maxLines = 1)
+                        }
+                    }
+                    Row(
+                        Modifier
+                            .align(Alignment.BottomCenter)
+                            .fillMaxWidth()
+                            .padding(horizontal = 7.dp, vertical = 5.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = when {
+                                card.score.isNotEmpty() -> "★ ${card.score}"
+                                card.subtitle.isNotEmpty() && card.author.isNotEmpty() -> card.subtitle
+                                else -> ""
+                            },
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (card.score.isNotEmpty()) VersaColors.gold else Color(0xE6FFFFFF),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false),
+                        )
+                        if (card.durationSec > 0 && !card.isLive) {
+                            Spacer(Modifier.width(6.dp))
+                            Text(
+                                text = formatTime(card.durationSec.toLong()),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = Color.White,
+                            )
+                        }
+                    }
+                    if (card.progressSec > 0 && card.durationSec > 0) {
+                        val frac = (card.progressSec.toFloat() / card.durationSec).coerceIn(0f, 1f)
+                        Box(
+                            Modifier
+                                .align(Alignment.BottomStart)
+                                .fillMaxWidth()
+                                .height(2.5.dp)
+                                .background(Color(0x55000000)),
+                        ) {
+                            Box(Modifier.fillMaxWidth(frac).fillMaxHeight().background(accent))
+                        }
+                    }
+                }
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 8.dp, vertical = 7.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Text(
+                        text = card.title.ifBlank { "未命名" },
+                        style = MaterialTheme.typography.titleSmall,
+                        color = VersaColors.text,
+                        minLines = 2,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    val meta = card.author.ifBlank { card.subtitle }
+                    if (meta.isNotEmpty()) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            if (card.author.isNotEmpty()) {
+                                Box(
+                                    Modifier
+                                        .border(0.7.dp, VersaColors.textFaint, RoundedCornerShape(3.dp))
+                                        .padding(horizontal = 3.dp, vertical = 0.5.dp),
+                                ) {
+                                    Text("UP", fontSize = 8.sp, lineHeight = 10.sp, color = VersaColors.textDim, fontWeight = FontWeight.Bold)
+                                }
+                            }
+                            Text(
+                                text = meta,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = VersaColors.textDim,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        return
+    }
+
+    // Tencent Video / MyDouyin style crisp portrait poster card (3:4 or 9:16)
     Column(
         modifier = cardModifier
             .graphicsLayer { scaleX = scale; scaleY = scale }
-            .clip(RoundedCornerShape(14.dp))
+            .clip(RoundedCornerShape(10.dp))
             .combinedClickable(
                 interactionSource = interaction,
                 indication = null,
@@ -242,46 +380,62 @@ fun MediaPosterCard(
             Modifier
                 .fillMaxWidth()
                 .aspectRatio(aspect.ratio)
-                .clip(RoundedCornerShape(14.dp))
-                .background(VersaColors.surfaceCard)
-                .border(0.5.dp, VersaColors.glassBorder, RoundedCornerShape(14.dp)),
+                .clip(RoundedCornerShape(10.dp))
+                .background(VersaColors.surfaceCard),
         ) {
             CoverImage(LocalCoverUrl.current(card), Modifier.fillMaxSize())
-            if (card.badge.isNotEmpty() || card.isLive) {
-                val badgeText = card.badge.ifEmpty { "直播" }
+            Box(
+                Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .height(42.dp)
+                    .background(CardBottomScrim),
+            )
+            if (card.isLive) {
+                Box(
+                    Modifier
+                        .align(Alignment.TopStart)
+                        .padding(6.dp)
+                        .background(VersaColors.danger.copy(alpha = 0.92f), RoundedCornerShape(4.dp))
+                        .padding(horizontal = 5.dp, vertical = 2.dp),
+                ) {
+                    Text("直播", style = MaterialTheme.typography.labelSmall, color = Color.White)
+                }
+            } else if (card.badge.isNotEmpty()) {
                 Box(
                     Modifier
                         .align(Alignment.TopEnd)
-                        .padding(7.dp)
-                        .background(
-                            if (card.isLive) VersaColors.danger.copy(alpha = 0.92f) else Color(0xB8000000),
-                            RoundedCornerShape(7.dp),
-                        )
-                        .padding(horizontal = 7.dp, vertical = 2.5.dp),
+                        .padding(5.dp)
+                        .background(Color(0xB8000000), RoundedCornerShape(4.dp))
+                        .padding(horizontal = 5.dp, vertical = 1.5.dp),
                 ) {
-                    Text(badgeText, style = MaterialTheme.typography.labelSmall, color = Color.White, maxLines = 1)
+                    Text(card.badge, style = MaterialTheme.typography.labelSmall, color = Color.White, maxLines = 1)
                 }
             }
-            if (card.score.isNotEmpty()) {
-                Box(
-                    Modifier
-                        .align(Alignment.BottomStart)
-                        .padding(7.dp)
-                        .background(Color(0xB8000000), RoundedCornerShape(7.dp))
-                        .padding(horizontal = 6.dp, vertical = 2.dp),
-                ) {
-                    Text("★ ${card.score}", style = MaterialTheme.typography.labelSmall, color = VersaColors.warn)
+            Row(
+                Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .padding(horizontal = 6.dp, vertical = 5.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (card.score.isNotEmpty()) {
+                    Text(
+                        text = card.score,
+                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                        color = VersaColors.gold,
+                    )
+                } else {
+                    Spacer(Modifier.width(1.dp))
                 }
-            }
-            if (card.durationSec > 0 && !card.isLive) {
-                Box(
-                    Modifier
-                        .align(Alignment.BottomEnd)
-                        .padding(7.dp)
-                        .background(Color(0xB8000000), RoundedCornerShape(7.dp))
-                        .padding(horizontal = 6.dp, vertical = 2.dp),
-                ) {
-                    Text(formatTime(card.durationSec.toLong()), style = MaterialTheme.typography.labelSmall, color = Color.White)
+                val corner = when {
+                    card.totalEpisodes > 0 -> "全${card.totalEpisodes}集"
+                    card.durationSec > 0 -> formatTime(card.durationSec.toLong())
+                    else -> ""
+                }
+                if (corner.isNotEmpty()) {
+                    Text(corner, style = MaterialTheme.typography.labelSmall, color = Color(0xEEFFFFFF), maxLines = 1)
                 }
             }
             if (card.progressSec > 0 && card.durationSec > 0) {
@@ -290,26 +444,26 @@ fun MediaPosterCard(
                     Modifier
                         .align(Alignment.BottomStart)
                         .fillMaxWidth()
-                        .height(3.dp)
+                        .height(2.5.dp)
                         .background(Color(0x66000000)),
                 ) {
-                    Box(Modifier.fillMaxWidth(frac).fillMaxHeight().background(Color.White))
+                    Box(Modifier.fillMaxWidth(frac).fillMaxHeight().background(accent))
                 }
             }
         }
-        Spacer(Modifier.height(7.dp))
+        Spacer(Modifier.height(6.dp))
         Text(
             text = card.title.ifBlank { "未命名" },
             style = MaterialTheme.typography.titleSmall,
             color = VersaColors.text,
-            maxLines = if (aspect == Aspect.LANDSCAPE) 2 else 1,
+            maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
-        val sub = listOf(card.author, card.subtitle).filter { it.isNotBlank() }.joinToString(" · ")
+        val sub = listOf(card.subtitle, card.author).firstOrNull { it.isNotBlank() }.orEmpty()
         if (sub.isNotEmpty()) {
             Text(
                 text = sub,
-                style = MaterialTheme.typography.bodySmall,
+                style = MaterialTheme.typography.labelSmall,
                 color = VersaColors.textDim,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -322,11 +476,20 @@ fun MediaPosterCard(
 @Composable
 fun SectionHeader(title: String, modifier: Modifier = Modifier, trailing: (@Composable () -> Unit)? = null) {
     Row(
-        modifier = modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
+        modifier = modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 4.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(title, style = MaterialTheme.typography.titleLarge, color = VersaColors.text)
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+            Box(
+                Modifier
+                    .width(3.dp)
+                    .height(15.dp)
+                    .clip(RoundedCornerShape(2.dp))
+                    .background(LocalAccent.current),
+            )
+            Text(title, style = MaterialTheme.typography.titleMedium, color = VersaColors.text)
+        }
         if (trailing != null) trailing()
     }
 }
@@ -334,8 +497,8 @@ fun SectionHeader(title: String, modifier: Modifier = Modifier, trailing: (@Comp
 @Composable
 fun LoadingView(message: String = "加载中…", modifier: Modifier = Modifier) {
     Box(modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            CircularProgressIndicator(color = VersaColors.textDim, strokeWidth = 2.5.dp, modifier = Modifier.size(28.dp))
+        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            CircularProgressIndicator(color = LocalAccent.current, strokeWidth = 2.5.dp, modifier = Modifier.size(28.dp))
             Text(message, style = MaterialTheme.typography.bodySmall, color = VersaColors.textDim)
         }
     }
@@ -350,18 +513,18 @@ fun StatusView(
     secondLabel: String? = null,
     onSecond: (() -> Unit)? = null,
 ) {
-    Box(modifier.fillMaxSize().padding(horizontal = 32.dp), contentAlignment = Alignment.Center) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp)) {
+    Box(modifier.fillMaxSize().padding(horizontal = 28.dp), contentAlignment = Alignment.Center) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp)) {
             Text(message, style = MaterialTheme.typography.bodyMedium, color = VersaColors.textDim, textAlign = TextAlign.Center)
             if (actionLabel != null && onAction != null) {
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     Button(
                         onClick = onAction,
-                        colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = Color.Black),
-                        shape = RoundedCornerShape(22.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = LocalAccent.current, contentColor = Color.White),
+                        shape = RoundedCornerShape(20.dp),
                     ) { Text(actionLabel, fontWeight = FontWeight.SemiBold) }
                     if (secondLabel != null && onSecond != null) {
-                        OutlinedButton(onClick = onSecond, shape = RoundedCornerShape(22.dp)) { Text(secondLabel, color = VersaColors.text) }
+                        OutlinedButton(onClick = onSecond, shape = RoundedCornerShape(20.dp)) { Text(secondLabel, color = VersaColors.text) }
                     }
                 }
             }
@@ -372,13 +535,18 @@ fun StatusView(
 @Composable
 fun ErrorView(vm: MobileViewModel, error: ErrorDetail, modifier: Modifier = Modifier, retry: () -> Unit) {
     if (error.code == NEED_SOURCE) {
+        val importing = vm.batchImport.running
         StatusView(
-            message = error.message.ifEmpty { "还没有添加影视片源，可一键启用 Versa 内置聚合源或粘贴 TVBox 订阅" },
+            message = if (importing) {
+                "正在自动导入片源 (${vm.batchImport.done}/${vm.batchImport.total}) · ${vm.batchImport.currentName}…"
+            } else {
+                error.message.ifEmpty { "还没有添加影视片源，点击下方可一键导入全部内置精选片源" }
+            },
             modifier = modifier,
-            actionLabel = "去片源管理",
-            onAction = vm::openTvboxSources,
-            secondLabel = "重试",
-            onSecond = retry,
+            actionLabel = if (importing) "正在导入…" else "一键导入全部片源",
+            onAction = vm::importAllPresets,
+            secondLabel = "手动管理",
+            onSecond = vm::openTvboxSources,
         )
         return
     }

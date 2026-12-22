@@ -1,7 +1,10 @@
 package com.versa.mobile.ui
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -20,6 +23,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Folder
@@ -32,6 +36,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
@@ -48,7 +53,9 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.versa.mobile.core.SourceEntry
@@ -66,35 +73,103 @@ fun TvboxSourcesPane(vm: MobileViewModel) {
         is Load.Ready -> {
             val s = load.value
             val installedUrls = s.subscriptions.map { it.url.trim().lowercase() }.toSet()
+            val remainingPresets = vm.presets.count { it.url.trim().lowercase() !in installedUrls }
+            val batch = vm.batchImport
+
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(16.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                item("header-actions") {
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Button(
-                            onClick = { addSheetOpen = true },
-                            colors = ButtonDefaults.buttonColors(containerColor = LocalAccent.current),
-                            shape = RoundedCornerShape(12.dp),
-                            modifier = Modifier.weight(1f),
-                        ) {
-                            Icon(Icons.Outlined.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text("添加片源 / 订阅")
-                        }
-                        OutlinedButton(
-                            onClick = { vm.companionSheetOpen = true },
-                            shape = RoundedCornerShape(12.dp),
-                        ) {
-                            Text("伴侣同步")
+                // One-click import all hero card
+                item("batch-import-card") {
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = VersaColors.surfaceCard,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .border(0.5.dp, LocalAccent.current.copy(alpha = 0.45f), RoundedCornerShape(14.dp)),
+                    ) {
+                        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Box(
+                                    Modifier
+                                        .size(36.dp)
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(LocalAccent.current.copy(alpha = 0.18f)),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Icon(Icons.Outlined.AutoAwesome, contentDescription = null, tint = LocalAccent.current, modifier = Modifier.size(20.dp))
+                                }
+                                Column(Modifier.weight(1f)) {
+                                    Text("智能片源聚合", style = MaterialTheme.typography.titleMedium, color = VersaColors.text)
+                                    Text(
+                                        if (remainingPresets > 0) "内置 ${vm.presets.size} 套精选片源（含全源聚合与高清直播），还剩 $remainingPresets 套未导入"
+                                        else "全部 ${vm.presets.size} 套内置精选片源已就绪",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = VersaColors.textDim,
+                                    )
+                                }
+                            }
+                            if (batch.running) {
+                                val frac = if (batch.total > 0) (batch.done.toFloat() / batch.total).coerceIn(0f, 1f) else 0f
+                                LinearProgressIndicator(
+                                    progress = { frac },
+                                    modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(4.dp)),
+                                    color = LocalAccent.current,
+                                    trackColor = VersaColors.surfaceHigh,
+                                )
+                                Text(
+                                    "正在导入 (${batch.done}/${batch.total}) · ${batch.currentName}（已成功 ${batch.succeeded}）",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = VersaColors.textDim,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Button(
+                                    onClick = vm::importAllPresets,
+                                    enabled = !batch.running && !vm.addingSource,
+                                    colors = ButtonDefaults.buttonColors(containerColor = LocalAccent.current, contentColor = Color.White),
+                                    shape = RoundedCornerShape(10.dp),
+                                    modifier = Modifier.weight(1f).height(42.dp),
+                                ) {
+                                    Text(
+                                        when {
+                                            batch.running -> "正在批量导入…"
+                                            remainingPresets > 0 -> "一键导入全部 ($remainingPresets)"
+                                            else -> "刷新并开启全源聚合"
+                                        },
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 1,
+                                    )
+                                }
+                                OutlinedButton(
+                                    onClick = { addSheetOpen = true },
+                                    shape = RoundedCornerShape(10.dp),
+                                    modifier = Modifier.height(42.dp),
+                                ) {
+                                    Icon(Icons.Outlined.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(4.dp))
+                                    Text("手动添加")
+                                }
+                            }
                         }
                     }
                 }
 
                 if (vm.presets.isNotEmpty()) {
                     item("presets-title") {
-                        Text("Versa 内置精选源（一键导入）", style = MaterialTheme.typography.titleSmall, color = LocalAccent.current)
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                            Text("单独选择内置源", style = MaterialTheme.typography.titleSmall, color = VersaColors.textDim)
+                            Text(
+                                "伴侣同步 ›",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = LocalAccent.current,
+                                modifier = Modifier.clickable { vm.companionSheetOpen = true },
+                            )
+                        }
                     }
                     item("presets-list") {
                         LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -102,15 +177,16 @@ fun TvboxSourcesPane(vm: MobileViewModel) {
                                 val added = preset.url.trim().lowercase() in installedUrls
                                 Surface(
                                     onClick = {
-                                        if (!added && !vm.addingSource) {
+                                        if (!added && !vm.addingSource && !batch.running) {
                                             vm.addSource(TvSourceInput(kind = "sub", name = preset.name, url = preset.url))
                                         }
                                     },
-                                    shape = RoundedCornerShape(12.dp),
+                                    shape = RoundedCornerShape(10.dp),
                                     color = if (added) VersaColors.surfaceHigh else VersaColors.surfaceCard,
+                                    modifier = Modifier.border(0.5.dp, VersaColors.glassBorder, RoundedCornerShape(10.dp)),
                                 ) {
                                     Row(
-                                        Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                        Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
                                         verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                                     ) {

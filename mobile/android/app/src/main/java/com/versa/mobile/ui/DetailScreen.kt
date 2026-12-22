@@ -24,7 +24,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.Bookmark
 import androidx.compose.material.icons.outlined.BookmarkBorder
+import androidx.compose.material.icons.outlined.Cast
 import androidx.compose.material.icons.outlined.PlayArrow
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilterChip
@@ -202,9 +204,9 @@ private fun androidx.compose.foundation.lazy.LazyListScope.detailBody(vm: Mobile
         Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Button(
                 onClick = { vm.playFromDetail(resumeEp?.index ?: episodes.firstOrNull()?.index ?: 0, resume = canResume) },
-                colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = Color.Black),
-                shape = RoundedCornerShape(24.dp),
-                modifier = Modifier.fillMaxWidth().height(50.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = LocalAccent.current, contentColor = Color.White),
+                shape = RoundedCornerShape(22.dp),
+                modifier = Modifier.fillMaxWidth().height(48.dp),
             ) {
                 Icon(Icons.Outlined.PlayArrow, contentDescription = null, modifier = Modifier.size(20.dp))
                 Spacer(Modifier.width(6.dp))
@@ -216,17 +218,32 @@ private fun androidx.compose.foundation.lazy.LazyListScope.detailBody(vm: Mobile
                         audio && resumeEp != null && det.resumeEpisodeIndex > 0 -> "播放 · ${resumeEp.title.ifEmpty { "第${resumeEp.index + 1}集" }}"
                         else -> "立即播放"
                     },
+                    fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (canResume) {
                     OutlinedButton(
                         onClick = { vm.playFromDetail(episodes.firstOrNull()?.index ?: 0, resume = false) },
                         shape = RoundedCornerShape(12.dp),
                         modifier = Modifier.weight(1f),
-                    ) { Text(if (book) "从第一章读" else "从头播放") }
+                    ) { Text(if (book) "从头读" else "从头播", maxLines = 1) }
+                }
+                if (!book) {
+                    OutlinedButton(
+                        onClick = {
+                            vm.playFromDetail(resumeEp?.index ?: episodes.firstOrNull()?.index ?: 0, resume = canResume)
+                            vm.openCastPicker(fromReader = false)
+                        },
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Icon(Icons.Outlined.Cast, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("投屏", maxLines = 1)
+                    }
                 }
                 if (det.canCollect) {
                     val label = when {

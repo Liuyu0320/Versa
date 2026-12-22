@@ -75,12 +75,16 @@ import java.io.File
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
@@ -110,6 +114,25 @@ enum class HomeTab(val label: String) {
     HISTORY("历史"),
     SETTINGS("我的"),
 }
+
+/** Layered Settings sub-pages so the main Settings screen stays compact and scannable. */
+enum class SettingsSubPage(val title: String) {
+    SOURCES("片源与订阅管理"),
+    ACCOUNTS("平台账号与登录"),
+    PLAYBACK("播放与画面设置"),
+    DANMAKU("弹幕与字幕设置"),
+    PLATFORMS("平台显隐管理"),
+    NETWORK("网络代理与伴侣同步"),
+    UPDATE("软件更新与关于"),
+}
+
+data class BatchImportUi(
+    val running: Boolean = false,
+    val done: Int = 0,
+    val total: Int = 0,
+    val succeeded: Int = 0,
+    val currentName: String = "",
+)
 
 /** Full-screen overlay routes pushed above the bottom navigation tabs. */
 sealed interface OverlayRoute {
@@ -281,6 +304,8 @@ class MobileViewModel(app: Application) : AndroidViewModel(app) {
     // --- navigation ---
     var tab by mutableStateOf(HomeTab.BROWSE)
         private set
+    var settingsSubPage by mutableStateOf<SettingsSubPage?>(null)
+        private set
     val overlays = mutableStateListOf<OverlayRoute>()
     val topOverlay: OverlayRoute? get() = overlays.lastOrNull()
     var modePickerOpen by mutableStateOf(false)
@@ -333,6 +358,10 @@ class MobileViewModel(app: Application) : AndroidViewModel(app) {
         private set
     private var relatedWorksForId: String? = null
     private var relatedWorksJob: Job? = null
+    var playerDetail by mutableStateOf<Detail?>(null)
+        private set
+    private var playerDetailForKey: String? = null
+    private var playerDetailJob: Job? = null
 
     /** True when Ximalaya audio is playing while the player overlay is minimized to the mini bar. */
     val hasMiniAudioBar: Boolean
@@ -364,6 +393,9 @@ class MobileViewModel(app: Application) : AndroidViewModel(app) {
         private set
     var addingSource by mutableStateOf(false)
         private set
+    var batchImport by mutableStateOf(BatchImportUi())
+        private set
+    private val sourcePrefs = app.getSharedPreferences("versa_sources", Context.MODE_PRIVATE)
     var disk by mutableStateOf<DiskUi?>(null)
         private set
     var liveGroups by mutableStateOf<Load<List<LiveGroup>>>(Load.Loading)
@@ -447,7 +479,10 @@ class MobileViewModel(app: Application) : AndroidViewModel(app) {
                     refreshHistory()
                     launch { refreshAuth() }
                     launch { refreshCompanion() }
-                    launch { loadPresets() }
+                    launch {
+                        loadPresets()
+                        autoImportDefaultSourcesIfNeeded()
+                    }
                     launch { refreshCastStatus() }
                     launch { checkUpdate(silent = true) }
                 }
@@ -475,6 +510,11 @@ class MobileViewModel(app: Application) : AndroidViewModel(app) {
     // ---------------------------------------------------------------- back & tabs
 
     fun selectTab(next: HomeTab) {
+        if (next == HomeTab.SETTINGS && tab == HomeTab.SETTINGS) {
+            settingsSubPage = null
+        } else if (next != HomeTab.SETTINGS) {
+            settingsSubPage = null
+        }
         tab = next
         when (next) {
             HomeTab.HISTORY -> refreshHistory()
@@ -482,8 +522,25 @@ class MobileViewModel(app: Application) : AndroidViewModel(app) {
             HomeTab.SETTINGS -> {
                 viewModelScope.launch { refreshAuth() }
                 viewModelScope.launch { refreshCompanion() }
+                if (sources !is Load.Ready) refreshSources()
+                if (presets.isEmpty()) viewModelScope.launch { loadPresets() }
             }
             HomeTab.BROWSE -> Unit
+        }
+    }
+
+    fun openSettingsSubPage(page: SettingsSubPage?) {
+        settingsSubPage = page
+        if (page != null) tab = HomeTab.SETTINGS
+        when (page) {
+            SettingsSubPage.SOURCES -> {
+                refreshSources()
+                if (presets.isEmpty()) viewModelScope.launch { loadPresets() }
+            }
+            SettingsSubPage.ACCOUNTS -> viewModelScope.launch { refreshAuth() }
+            SettingsSubPage.NETWORK -> viewModelScope.launch { refreshCompanion() }
+            SettingsSubPage.UPDATE -> if (update is UpdateUi.Idle) checkUpdate(silent = false)
+            else -> Unit
         }
     }
 
@@ -499,6 +556,7 @@ class MobileViewModel(app: Application) : AndroidViewModel(app) {
             }
             modePickerOpen -> modePickerOpen = false
             overlays.isNotEmpty() -> popOverlay()
+            tab == HomeTab.SETTINGS && settingsSubPage != null -> settingsSubPage = null
             tab == HomeTab.BROWSE && currentChannel()?.kind == ChannelKind.DISK && disk != null -> {
                 if (!diskUp()) requestExit()
             }
@@ -548,12 +606,15 @@ class MobileViewModel(app: Application) : AndroidViewModel(app) {
     private fun closePlayerInternal() {
         resolveJob?.cancel()
         relatedWorksJob?.cancel()
+        playerDetailJob?.cancel()
         playback.close()
         playbackQueue = null
         liveList = null
         comments = null
         relatedWorks = null
         relatedWorksForId = null
+        playerDetail = null
+        playerDetailForKey = null
         playOrigin = null
         prefetched.clear()
         refreshHistory()
@@ -902,6 +963,8 @@ class MobileViewModel(app: Application) : AndroidViewModel(app) {
                         }
                         if (s.source == Mode.HONGGUO && relatedWorksForId != s.id) loadRelatedWorks()
                         prefetchNext()
+                    } else if (topOverlay is OverlayRoute.LongPlayer && !s.isLive) {
+                        ensurePlayerDetail(s)
                     }
                 }
             }.onFailure { e ->
@@ -1009,6 +1072,43 @@ class MobileViewModel(app: Application) : AndroidViewModel(app) {
         if (prefetched.containsKey(key)) return
         val c = client ?: return
         viewModelScope.launch { runCatching { c.play(req) }.onSuccess { prefetched[key] = it } }
+    }
+
+    fun playFromPlayerRecommendation(card: MediaCard) {
+        if (card.reservationOnly()) {
+            showToast("这部内容还未上线")
+            return
+        }
+        playOrigin = card
+        playerDetail = null
+        playerDetailForKey = null
+        playback.prepareSwitch(card)
+        resolve(requestFor(card))
+    }
+
+    private fun ensurePlayerDetail(s: PlaySession) {
+        val key = "${s.source.id}:${s.id}"
+        if (playerDetailForKey == key && playerDetail != null) return
+        val cachedDet = detail?.load?.valueOrNull
+        val cachedCard = cachedDet?.card ?: detail?.card
+        if (cachedDet != null && cachedCard?.source == s.source && cachedCard.id == s.id) {
+            playerDetailForKey = key
+            playerDetail = cachedDet
+            return
+        }
+        val c = client ?: return
+        playerDetailJob?.cancel()
+        playerDetailForKey = key
+        playerDetail = null
+        playerDetailJob = viewModelScope.launch {
+            val seedCard = playOrigin?.takeIf { it.source == s.source && it.id == s.id }
+                ?: MediaCard(source = s.source, id = s.id, title = s.title, cover = s.cover)
+            val det = runCatching { c.detail(seedCard) }.getOrNull()
+            ensureActive()
+            if (playerDetailForKey == key) {
+                playerDetail = det
+            }
+        }
     }
 
     fun loadComments() {
@@ -1642,6 +1742,149 @@ class MobileViewModel(app: Application) : AndroidViewModel(app) {
     private suspend fun loadPresets() {
         val c = client ?: return
         runCatching { c.tvboxPresets() }.onSuccess { presets = it }
+    }
+
+    /**
+     * On first launch (when TVBox has zero subscriptions), automatically bootstrap
+     * built-in CineFlow + 全源聚合 immediately for instant playback, then silently
+     * enrich with reachable remote built-in presets in the background.
+     */
+    private suspend fun autoImportDefaultSourcesIfNeeded() {
+        val c = client ?: return
+        val cur = runCatching { c.tvboxSources() }.getOrNull() ?: return
+        sources = Load.Ready(cur)
+        if (cur.subscriptions.isNotEmpty() || sourcePrefs.getBoolean("auto_imported_v1", false)) return
+        sourcePrefs.edit().putBoolean("auto_imported_v1", true).apply()
+        val list = presets.ifEmpty {
+            runCatching { c.tvboxPresets() }.getOrDefault(emptyList()).also { presets = it }
+        }
+        if (list.isEmpty()) return
+
+        // Phase 1: fast offline-ready built-in sources so home feed populates immediately.
+        val fastPresets = list.filter { it.url.startsWith("builtin://", ignoreCase = true) }
+            .sortedBy { if (it.url.equals("builtin://all-sources", ignoreCase = true)) 1 else 0 }
+        var fastAdded = 0
+        for (p in fastPresets) {
+            runCatching { c.addSource(TvSourceInput(kind = "sub", name = p.name, url = p.url)) }
+                .onSuccess { fastAdded++ }
+        }
+        if (fastAdded > 0) {
+            refreshSources()
+            invalidateMode(Mode.TVBOX)
+            if (mode == Mode.TVBOX) loadChannels(Mode.TVBOX)
+        }
+
+        // Phase 2: asynchronously import remaining verified remote presets without blocking UI.
+        viewModelScope.launch {
+            importAllPresetsInternal(silent = true)
+        }
+    }
+
+    fun importAllPresets() {
+        if (batchImport.running) return
+        viewModelScope.launch {
+            importAllPresetsInternal(silent = false)
+        }
+    }
+
+    private suspend fun importAllPresetsInternal(silent: Boolean) {
+        val c = client ?: return
+        if (batchImport.running) return
+        val allPresets = presets.ifEmpty {
+            runCatching { c.tvboxPresets() }.getOrDefault(emptyList()).also { presets = it }
+        }
+        if (allPresets.isEmpty()) {
+            if (!silent) showToast("暂无可导入的内置片源")
+            return
+        }
+        val current = runCatching { c.tvboxSources() }.getOrNull()
+        val installedUrls = current?.subscriptions.orEmpty().map { it.url.trim().lowercase() }.toSet()
+        val pending = allPresets.filter { it.url.trim().lowercase() !in installedUrls }
+            .sortedBy {
+                when {
+                    it.url.equals("builtin://cineflow", ignoreCase = true) -> 0
+                    it.url.equals("builtin://all-sources", ignoreCase = true) -> 2
+                    else -> 1
+                }
+            }
+        if (pending.isEmpty()) {
+            val allSub = current?.subscriptions?.firstOrNull { it.url.equals("builtin://all-sources", ignoreCase = true) }
+            if (allSub != null && current.activeSubId != allSub.id) {
+                runCatching { c.activateSource(allSub.id) }
+                refreshSources()
+                invalidateMode(Mode.TVBOX)
+                if (mode == Mode.TVBOX) loadChannels(Mode.TVBOX)
+            }
+            if (!silent) showToast("全部内置片源均已导入")
+            return
+        }
+
+        batchImport = BatchImportUi(
+            running = true,
+            done = 0,
+            total = pending.size,
+            succeeded = 0,
+            currentName = pending.first().name,
+        )
+        var doneCount = 0
+        var okCount = 0
+        try {
+            val nonAggregate = pending.filterNot { it.url.equals("builtin://all-sources", ignoreCase = true) }
+            val aggregate = pending.firstOrNull { it.url.equals("builtin://all-sources", ignoreCase = true) }
+
+            nonAggregate.chunked(3).forEach { chunk ->
+                coroutineScope {
+                    val jobs = chunk.map { preset ->
+                        async {
+                            val ok = withTimeoutOrNull(12_000L) {
+                                runCatching {
+                                    c.addSource(TvSourceInput(kind = "sub", name = preset.name, url = preset.url))
+                                }.isSuccess
+                            } == true
+                            preset.name to ok
+                        }
+                    }
+                    jobs.awaitAll().forEach { (name, ok) ->
+                        doneCount++
+                        if (ok) okCount++
+                        batchImport = batchImport.copy(
+                            done = doneCount,
+                            succeeded = okCount,
+                            currentName = name,
+                        )
+                    }
+                }
+            }
+
+            if (aggregate != null) {
+                val ok = runCatching {
+                    c.addSource(TvSourceInput(kind = "sub", name = aggregate.name, url = aggregate.url))
+                }.isSuccess
+                doneCount++
+                if (ok) okCount++
+                batchImport = batchImport.copy(done = doneCount, succeeded = okCount, currentName = aggregate.name)
+            } else {
+                val latest = runCatching { c.tvboxSources() }.getOrNull()
+                val allSub = latest?.subscriptions?.firstOrNull { it.url.equals("builtin://all-sources", ignoreCase = true) }
+                if (allSub != null) {
+                    runCatching { c.activateSource(allSub.id) }
+                }
+            }
+        } finally {
+            batchImport = BatchImportUi()
+            refreshSources()
+            invalidateMode(Mode.TVBOX)
+            if (mode == Mode.TVBOX) loadChannels(Mode.TVBOX)
+        }
+
+        if (!silent) {
+            showToast(
+                if (okCount > 0) "已成功导入 $okCount 个片源，并开启「全源聚合」"
+                else "当前网络下未能连上远程片源，请检查网络或手动添加",
+            )
+        } else if (okCount > 0) {
+            showToast("已自动导入 $okCount 个精选影视片源")
+        }
     }
 
     fun refreshSources() {

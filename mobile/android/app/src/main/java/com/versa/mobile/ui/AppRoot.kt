@@ -28,9 +28,13 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.outlined.Close
-import androidx.compose.material.icons.outlined.Explore
 import androidx.compose.material.icons.outlined.History
+import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Pause
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.PlayArrow
@@ -97,13 +101,12 @@ fun AppRoot(vm: MobileViewModel) {
                     CoreUi.Ready -> MobileMainContent(vm)
                 }
 
-                // Apple-style floating frosted toast pill
                 ToastBanner(
                     toast = vm.toast,
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
                         .safeDrawingPadding()
-                        .padding(bottom = if (vm.topOverlay == null) 84.dp else 24.dp),
+                        .padding(bottom = if (vm.topOverlay == null) 80.dp else 24.dp),
                 )
             }
         }
@@ -126,7 +129,7 @@ private fun MobileMainContent(vm: MobileViewModel) {
                         MiniAudioBar(vm)
                     }
                 }
-                CupertinoTabBar(
+                VideoAppBottomBar(
                     selectedTab = vm.tab,
                     hasUpdateBadge = vm.hasAvailableUpdate,
                     onSelect = vm::selectTab,
@@ -144,7 +147,6 @@ private fun MobileMainContent(vm: MobileViewModel) {
         }
     }
 
-    // Full-screen overlay stack (Detail / LongPlayer / ShortFeed / Reader)
     when (val top = vm.topOverlay) {
         is OverlayRoute.Detail -> DetailScreen(vm)
         is OverlayRoute.LongPlayer -> LongPlayerScreen(vm, live = top.live)
@@ -153,7 +155,6 @@ private fun MobileMainContent(vm: MobileViewModel) {
         null -> Unit
     }
 
-    // Modal sheets & dialogs
     PlatformPickerSheet(vm)
     CastDevicePickerSheet(vm)
     CastRemoteSheet(vm)
@@ -165,16 +166,16 @@ private fun MobileMainContent(vm: MobileViewModel) {
 }
 
 /**
- * Authentic Apple iOS frosted bottom Tab Bar:
- * compact 54dp height, 0.5dp hairline top divider, crisp tint without chunky pill indicator,
- * and subtle red badge dot when a GitHub update is available.
+ * Mainstream video-app bottom navigation bar (Bilibili / Tencent Video style):
+ * Filled active icon tinted with current platform accent + Outlined inactive icons.
  */
 @Composable
-private fun CupertinoTabBar(
+private fun VideoAppBottomBar(
     selectedTab: HomeTab,
     hasUpdateBadge: Boolean,
     onSelect: (HomeTab) -> Unit,
 ) {
+    val accent = LocalAccent.current
     Column(
         Modifier
             .fillMaxWidth()
@@ -186,40 +187,34 @@ private fun CupertinoTabBar(
             Modifier
                 .fillMaxWidth()
                 .height(54.dp)
-                .padding(horizontal = 8.dp),
+                .padding(horizontal = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             HomeTab.entries.forEach { t ->
                 val selected = selectedTab == t
-                val tint = if (selected) VersaColors.systemBlue else VersaColors.textDim
+                val tint = if (selected) accent else VersaColors.textDim
                 val icon = when (t) {
-                    HomeTab.BROWSE -> Icons.Outlined.Explore
-                    HomeTab.SEARCH -> Icons.Outlined.Search
-                    HomeTab.HISTORY -> Icons.Outlined.History
-                    HomeTab.SETTINGS -> Icons.Outlined.Person
-                }
-                val label = when (t) {
-                    HomeTab.BROWSE -> "探索"
-                    HomeTab.SEARCH -> "搜索"
-                    HomeTab.HISTORY -> "记录"
-                    HomeTab.SETTINGS -> "设置"
+                    HomeTab.BROWSE -> if (selected) Icons.Filled.Home else Icons.Outlined.Home
+                    HomeTab.SEARCH -> if (selected) Icons.Filled.Search else Icons.Outlined.Search
+                    HomeTab.HISTORY -> if (selected) Icons.Filled.History else Icons.Outlined.History
+                    HomeTab.SETTINGS -> if (selected) Icons.Filled.Person else Icons.Outlined.Person
                 }
                 val interaction = remember { MutableInteractionSource() }
                 Column(
                     modifier = Modifier
                         .weight(1f)
                         .clickable(interactionSource = interaction, indication = null) { onSelect(t) }
-                        .padding(vertical = 5.dp),
+                        .padding(vertical = 4.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Center,
                 ) {
                     Box {
-                        Icon(icon, contentDescription = label, tint = tint, modifier = Modifier.size(24.dp))
+                        Icon(icon, contentDescription = t.label, tint = tint, modifier = Modifier.size(23.dp))
                         if (t == HomeTab.SETTINGS && hasUpdateBadge) {
                             Box(
                                 Modifier
                                     .align(Alignment.TopEnd)
-                                    .size(8.dp)
+                                    .size(7.dp)
                                     .clip(CircleShape)
                                     .background(VersaColors.danger),
                             )
@@ -227,10 +222,10 @@ private fun CupertinoTabBar(
                     }
                     Spacer(Modifier.height(2.dp))
                     Text(
-                        text = label,
+                        text = t.label,
                         fontSize = 10.sp,
                         lineHeight = 12.sp,
-                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
                         color = tint,
                     )
                 }
@@ -239,7 +234,6 @@ private fun CupertinoTabBar(
     }
 }
 
-/** Apple Music-style floating glass mini audio bar. */
 @Composable
 private fun MiniAudioBar(vm: MobileViewModel) {
     val pb = vm.playback
@@ -247,10 +241,10 @@ private fun MiniAudioBar(vm: MobileViewModel) {
     val coverUrl = vm.sessionCoverUrl(s)
     Surface(
         color = VersaColors.surfaceCard,
-        shape = RoundedCornerShape(16.dp),
+        shape = RoundedCornerShape(14.dp),
         modifier = Modifier
             .fillMaxWidth()
-            .border(0.5.dp, VersaColors.glassBorder, RoundedCornerShape(16.dp))
+            .border(0.5.dp, VersaColors.glassBorder, RoundedCornerShape(14.dp))
             .clickable { vm.reopenAudioPlayer() },
     ) {
         Row(
@@ -258,7 +252,7 @@ private fun MiniAudioBar(vm: MobileViewModel) {
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            CoverImage(coverUrl, Modifier.size(40.dp).clip(RoundedCornerShape(9.dp)))
+            CoverImage(coverUrl, Modifier.size(38.dp).clip(RoundedCornerShape(8.dp)))
             Column(Modifier.weight(1f)) {
                 Text(s.title.ifBlank { "喜马拉雅" }, style = MaterialTheme.typography.titleSmall, color = VersaColors.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 val ep = s.episodes.firstOrNull { it.index == s.currentEpisodeIndex }?.title.orEmpty()
@@ -291,38 +285,34 @@ private fun CoreProblemScreen(title: String, detail: String, onRetry: () -> Unit
         )
         Button(
             onClick = onRetry,
-            colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = Color.Black),
-            shape = RoundedCornerShape(24.dp),
+            colors = ButtonDefaults.buttonColors(containerColor = LocalAccent.current, contentColor = Color.White),
+            shape = RoundedCornerShape(22.dp),
         ) { Text("重试启动", fontWeight = FontWeight.SemiBold) }
     }
 }
 
 @Composable
 private fun ToastBanner(toast: ToastUi?, modifier: Modifier = Modifier) {
-    AnimatedVisibility(visible = toast != null, modifier = modifier, enter = fadeIn(), exit = fadeOut()) {
+    AnimatedVisibility(visible = toast != null, enter = fadeIn(), exit = fadeOut(), modifier = modifier) {
         val t = toast ?: return@AnimatedVisibility
+        val fg = when (t.level) {
+            ToastLevel.ERROR -> VersaColors.danger
+            ToastLevel.WARN -> VersaColors.warn
+            ToastLevel.INFO -> VersaColors.text
+        }
         Surface(
-            shape = RoundedCornerShape(24.dp),
-            color = when (t.level) {
-                ToastLevel.ERROR -> Color(0xF23A1416)
-                ToastLevel.WARN -> Color(0xF2332610)
-                ToastLevel.INFO -> Color(0xF2242428)
-            },
-            modifier = Modifier.border(
-                0.5.dp,
-                when (t.level) {
-                    ToastLevel.ERROR -> VersaColors.danger.copy(alpha = 0.5f)
-                    ToastLevel.WARN -> VersaColors.warn.copy(alpha = 0.5f)
-                    ToastLevel.INFO -> VersaColors.glassBorder
-                },
-                RoundedCornerShape(24.dp),
-            ),
+            color = Color(0xEB222530),
+            shape = RoundedCornerShape(22.dp),
+            shadowElevation = 10.dp,
+            modifier = Modifier
+                .padding(horizontal = 24.dp)
+                .border(0.5.dp, VersaColors.glassBorder, RoundedCornerShape(22.dp)),
         ) {
             Text(
-                t.message,
+                text = t.message,
                 style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
-                color = Color.White,
-                modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp),
+                color = fg,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
             )
         }
     }

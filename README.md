@@ -9,6 +9,8 @@
 统一聚合短视频、长视频、影视聚合、多屏直播、音乐舞台、小说与有声书，支持自定义平台扩展、跨平台全局搜索、内置代理分流与静默自动更新。
 
 [![Latest Release](https://img.shields.io/github/v/release/Liuyu0320/Versa?style=flat-square&label=%E6%9C%80%E6%96%B0%E7%89%88%E6%9C%AC&color=2563eb)](https://github.com/Liuyu0320/Versa/releases/latest)
+[![Android Phone APK](https://img.shields.io/badge/Android%20%E6%89%8B%E6%9C%BA%E7%89%88-v1.0.5%20APK-3ddc84?style=flat-square&logo=android&logoColor=white)](https://github.com/Liuyu0320/Versa/releases/tag/android-latest)
+[![iOS Mobile IPA](https://img.shields.io/badge/iOS%20%E6%89%8B%E6%9C%BA%E7%89%88-IPA%20%E4%BE%A7%E8%BD%BD-111111?style=flat-square&logo=apple&logoColor=white)](https://github.com/Liuyu0320/Versa/releases/tag/ios-latest)
 ![Windows 10/11 x64](https://img.shields.io/badge/Windows-10%20%7C%2011%20x64-0078d4?style=flat-square)
 ![Go + MyGo](https://img.shields.io/badge/Go-MyGo%20Native-00add8?style=flat-square&logo=go&logoColor=white)
 [![License](https://img.shields.io/badge/License-Apache%202.0-2563eb?style=flat-square)](LICENSE)
@@ -29,7 +31,7 @@
   <img src="docs/ximalaya-icon.png" width="42" height="42" alt="喜马拉雅">
 </p>
 
-**[下载最新版 (Releases)](https://github.com/Liuyu0320/Versa/releases/latest)** · [核心特性](#核心特性) · [内置平台矩阵](#内置平台矩阵) · [从源码构建](#从源码构建) · [开源致谢与参考项目](#开源致谢与参考项目)
+**[立即下载全平台客户端](#立即下载)** · **[安卓手机版 APK](https://github.com/Liuyu0320/Versa/releases/tag/android-latest)** · **[全部 Releases](https://github.com/Liuyu0320/Versa/releases)** · [核心特性](#核心特性) · [内置平台矩阵](#内置平台矩阵) · [从源码构建](#从源码构建)
 
 </div>
 
@@ -37,6 +39,18 @@
 
 > [!IMPORTANT]
 > **声明**：Versa 是个人开源学习与自用项目，与文中提及的各视频、音乐、直播、阅读平台无任何官方关联。应用所有数据（账号会话、收藏、历史记录与配置）均保存在本机私有目录，不收集任何遥测信息。请遵守各平台服务条款与当地法律法规，切勿用于任何违规用途。
+
+## 立即下载
+
+| 平台 | 推荐安装包 | 说明 | 下载入口 |
+| --- | --- | --- | --- |
+| **Android 手机端（推荐 64 位）** | `versa-android-1.0.5-arm64-v8a.apk` | 适用于绝大多数现代安卓手机，体积更小；内置 B 站风格播放器、全平台后台 DLNA 投屏、片源自动/一键导入与 App 内远程检测更新 | **[直接下载 64 位 APK](https://github.com/Liuyu0320/Versa/releases/download/android-latest/versa-android-1.0.5-arm64-v8a.apk)** · [发布页](https://github.com/Liuyu0320/Versa/releases/tag/android-latest) |
+| **Android 手机端（全架构通用）** | `versa-android-1.0.5-universal.apk` | 兼容老机型（32 位 + 64 位通用） | **[直接下载通用版 APK](https://github.com/Liuyu0320/Versa/releases/download/android-latest/versa-android-1.0.5-universal.apk)** |
+| **Windows 桌面端** | `Versa.exe` | Windows 10 / 11 x64 单文件绿色运行，支持自动静默更新 | **[前往 Latest Release 下载](https://github.com/Liuyu0320/Versa/releases/latest)** |
+| **iOS / iPad 手机端** | `versa-ios-*-unsigned.ipa` | iOS 17.0+，支持 TrollStore / AltStore / SideStore / Sideloadly 侧载 | **[前往 iOS 发布页下载](https://github.com/Liuyu0320/Versa/releases/tag/ios-latest)** |
+
+> [!TIP]
+> 在 GitHub 仓库右侧 **Releases** 页面中，最新正式版与 [`android-latest`](https://github.com/Liuyu0320/Versa/releases/tag/android-latest) 均已同步挂载安卓手机端 APK；安装后可在 App 内 **「我的 → 软件更新与关于」** 直接检测并一键覆盖升级。
 
 ## 核心特性
 
@@ -83,6 +97,22 @@ go test -short ./internal/...
 # 编译 Windows 单文件可执行程序（自动链接根目录 rsrc_windows_amd64.syso 嵌入 Versa 图标）
 go build -ldflags "-H=windowsgui -X douyin/internal/app.BuildVersion=1.0.1" -o Versa.exe .
 ```
+
+### Android 手机端构建与特性
+
+安卓手机端位于 `mobile/android`（Kotlin + Jetpack Compose + Media3 ExoPlayer，最低要求 **Android 8.0 / API 26+**），通过 JNI 内嵌同一套 Go 核心（`cmd/mobilecore` → `libversa_core.so`）：
+
+- **主流视频软件交互**：顶部搜索栏 + 平台一键直达切换栏 + 双列（B站/直播）/ 三列（影视）卡片流 + 下拉刷新 + 折叠分层「我的 / 设置」页面。
+- **Bilibili 风格视频播放器**：竖屏 16:9 吸顶播放 + 下方「简介 / 选集 / 换源 / 相关推荐」与行内弹幕开关；横屏全屏支持系统时间/电量、锁屏、右侧半透明抽屉、长按 2.0× 倍速与滑动调节亮度/音量/进度。
+- **全平台后台投屏到电视（DLNA/UPnP）**：覆盖影视、B 站、红果、人人、YouTube、抖音、TikTok、直播、喜马拉雅与番茄听书/图文，借助前台保活服务，投屏后切到其他软件仍稳定续播。
+- **片源自动导入 & 远程更新**：首次启动自动导入内置片源并开启「全源聚合」，支持一键导入全部精选源与 GitHub Releases 远程检测更新。
+
+```bash
+# 本地或 GitHub Actions 一键编译 Go NDK 内核、运行单测并输出 arm64-v8a / armeabi-v7a / universal APK
+./scripts/build-android-mobile.sh --test --version 1.0.5 --out-dir dist-android debug
+```
+
+仓库已配置 [.github/workflows/build-android-mobile.yml](.github/workflows/build-android-mobile.yml)，每次推送 `main` 或打 `v*` 标签都会自动构建并同步到 GitHub Releases。
 
 ### iOS 手机 / iPad 版构建与侧载
 

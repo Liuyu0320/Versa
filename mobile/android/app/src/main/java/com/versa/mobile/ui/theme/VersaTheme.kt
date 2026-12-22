@@ -14,35 +14,38 @@ import com.versa.mobile.core.Mode
 import com.versa.mobile.core.ModeInfo
 
 /**
- * Apple Human Interface Guidelines (iOS Dark Mode) color tokens:
- * pure #000000 canvas, #1C1C1E elevated grouped cards, #2C2C2E tertiary fills,
- * 0.5dp hairline separators, and authentic iOS semantic system tints.
+ * Video-app dark theme palette blending MyDouyin Android's crisp contrast with
+ * mainstream mobile video apps (Bilibili dark mode / Tencent Video):
+ * deep obsidian canvas (#0E0F14), distinct elevated cards (#1B1D26), warm gold scores (#FFB800),
+ * and dynamic per-platform brand accents.
  */
 object VersaColors {
-    val ground = Color(0xFF000000)         // iOS systemBackground (dark)
-    val groundOled = Color(0xFF000000)     // Pure OLED black
-    val surface = Color(0xFF141416)        // Elevated modal / sheet surface
-    val surfaceCard = Color(0xFF1C1C1E)    // iOS secondarySystemGroupedBackground
-    val surfaceHigh = Color(0xFF2C2C2E)    // iOS tertiarySystemFill
-    val pillFill = Color(0xFF3A3A3C)       // iOS segmented thumb / active pill
-    val glass = Color(0xE6161618)          // Frosted dark glass chrome
-    val glassBorder = Color(0x1EFFFFFF)    // Crisp 0.5dp inner rim
-    val separator = Color(0x52545458)      // iOS opaqueSeparator / hairline
-    val outline = Color(0x38545458)
-    val text = Color(0xFFFFFFFF)           // iOS label
-    val textDim = Color(0xFF98989F)        // iOS secondaryLabel
-    val textFaint = Color(0xFF636366)      // iOS tertiaryLabel
-    val systemBlue = Color(0xFF0A84FF)     // iOS systemBlue
-    val systemIndigo = Color(0xFF5E5CE6)   // iOS systemIndigo
-    val systemPurple = Color(0xFFBF5AF2)   // iOS systemPurple
-    val systemTeal = Color(0xFF64D2FF)     // iOS systemTeal
-    val systemPink = Color(0xFFFF375F)     // iOS systemPink
-    val danger = Color(0xFFFF453A)         // iOS systemRed
-    val warn = Color(0xFFFF9F0A)           // iOS systemOrange
-    val ok = Color(0xFF30D158)             // iOS systemGreen
+    val ground = Color(0xFF0E0F14)         // Main obsidian video-app canvas
+    val groundOled = Color(0xFF000000)     // Optional pure OLED black
+    val surface = Color(0xFF15171F)        // Top bar / sheets / dialogs
+    val surfaceCard = Color(0xFF1B1D26)    // Bilibili-style video card & grouped menu container
+    val surfaceHigh = Color(0xFF252834)    // Search pill / inactive chips / controls
+    val pillFill = Color(0xFF343849)       // Segmented thumb / selected neutral chip
+    val glass = Color(0xF512131A)          // Bottom tab bar / floating bar
+    val glassBorder = Color(0x18FFFFFF)    // Subtle 0.5dp border
+    val separator = Color(0x2EFFFFFF)      // Subtle hairline divider
+    val outline = Color(0x33FFFFFF)
+    val text = Color(0xFFF4F5F9)           // Primary label
+    val textDim = Color(0xFF9EA2B0)        // Secondary metadata
+    val textFaint = Color(0xFF6B7080)      // Tertiary hints
+    val gold = Color(0xFFFFB800)           // Rating / VIP-style warm score badge
+    val biliPink = Color(0xFFFB7299)       // Classic Bilibili pink accent
+    val systemBlue = Color(0xFF2E8BFF)     // Primary blue
+    val systemIndigo = Color(0xFF6C63FF)
+    val systemPurple = Color(0xFFA855F7)
+    val systemTeal = Color(0xFF14B8A6)
+    val systemPink = Color(0xFFFB7299)
+    val danger = Color(0xFFFF4D4F)
+    val warn = Color(0xFFFFA940)
+    val ok = Color(0xFF22C55E)
 }
 
-val LocalAccent = staticCompositionLocalOf { VersaColors.systemBlue }
+val LocalAccent = staticCompositionLocalOf { VersaColors.biliPink }
 
 fun accentOf(mode: Mode, info: ModeInfo?): Color =
     info?.accentColor?.let(::parseHex) ?: Color(mode.fallbackAccent)
@@ -57,20 +60,19 @@ fun parseHex(hex: String): Color? {
     }
 }
 
-/** Apple HIG SF Pro–inspired dark-mode typography scale. */
 private val VersaTypography = Typography(
-    displaySmall = TextStyle(fontSize = 32.sp, lineHeight = 38.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.6).sp),
-    headlineMedium = TextStyle(fontSize = 28.sp, lineHeight = 34.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.4).sp),
-    headlineSmall = TextStyle(fontSize = 22.sp, lineHeight = 28.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.3).sp),
-    titleLarge = TextStyle(fontSize = 20.sp, lineHeight = 25.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-0.25).sp),
-    titleMedium = TextStyle(fontSize = 17.sp, lineHeight = 22.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-0.2).sp),
-    titleSmall = TextStyle(fontSize = 15.sp, lineHeight = 20.sp, fontWeight = FontWeight.Medium, letterSpacing = (-0.1).sp),
-    bodyLarge = TextStyle(fontSize = 16.sp, lineHeight = 22.sp, fontWeight = FontWeight.Normal),
-    bodyMedium = TextStyle(fontSize = 15.sp, lineHeight = 20.sp, fontWeight = FontWeight.Normal),
-    bodySmall = TextStyle(fontSize = 13.sp, lineHeight = 18.sp, fontWeight = FontWeight.Normal),
-    labelLarge = TextStyle(fontSize = 14.sp, lineHeight = 18.sp, fontWeight = FontWeight.SemiBold),
-    labelMedium = TextStyle(fontSize = 12.sp, lineHeight = 16.sp, fontWeight = FontWeight.Medium),
-    labelSmall = TextStyle(fontSize = 11.sp, lineHeight = 14.sp, fontWeight = FontWeight.Medium),
+    displaySmall = TextStyle(fontSize = 26.sp, lineHeight = 32.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.4).sp),
+    headlineMedium = TextStyle(fontSize = 22.sp, lineHeight = 28.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.3).sp),
+    headlineSmall = TextStyle(fontSize = 18.sp, lineHeight = 24.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.2).sp),
+    titleLarge = TextStyle(fontSize = 17.sp, lineHeight = 22.sp, fontWeight = FontWeight.SemiBold),
+    titleMedium = TextStyle(fontSize = 15.sp, lineHeight = 20.sp, fontWeight = FontWeight.SemiBold),
+    titleSmall = TextStyle(fontSize = 13.5.sp, lineHeight = 18.5.sp, fontWeight = FontWeight.Medium),
+    bodyLarge = TextStyle(fontSize = 15.sp, lineHeight = 21.sp, fontWeight = FontWeight.Normal),
+    bodyMedium = TextStyle(fontSize = 13.5.sp, lineHeight = 19.sp, fontWeight = FontWeight.Normal),
+    bodySmall = TextStyle(fontSize = 12.sp, lineHeight = 16.sp, fontWeight = FontWeight.Normal),
+    labelLarge = TextStyle(fontSize = 13.sp, lineHeight = 17.sp, fontWeight = FontWeight.SemiBold),
+    labelMedium = TextStyle(fontSize = 11.5.sp, lineHeight = 15.sp, fontWeight = FontWeight.Medium),
+    labelSmall = TextStyle(fontSize = 10.5.sp, lineHeight = 13.sp, fontWeight = FontWeight.Medium),
 )
 
 @Composable
