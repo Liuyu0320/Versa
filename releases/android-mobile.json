@@ -1,0 +1,28 @@
+{
+  "version": "1.0.8",
+  "tag": "android-latest",
+  "notes": "Versa 安卓手机版 v1.0.8 已发布，支持国内免代理多镜像自动容灾更新、固定签名覆盖安装、6 套主题风格、各平台原生样式与全平台后台投屏。",
+  "mirrors": [
+    "https://ghfast.top/",
+    "https://gh-proxy.com/",
+    "https://ghproxy.net/",
+    "https://mirror.ghproxy.com/"
+  ],
+  "assets": {
+    "versa-android-1.0.8-arm64-v8a.apk": {
+      "sha256": "37ebbcb8c37307ca664392a71a5445063d6deb12ddeed07bc5804c16bb0c2249",
+      "size": 53094326,
+      "url": "https://github.com/Liuyu0320/Versa/releases/download/android-latest/versa-android-1.0.8-arm64-v8a.apk"
+    },
+    "versa-android-1.0.8-armeabi-v7a.apk": {
+      "sha256": "2c71a8960685fadc5aaa485770935c88dca355b97227793e7e1b8674119b4ac3",
+      "size": 52908926,
+      "url": "https://github.com/Liuyu0320/Versa/releases/download/android-latest/versa-android-1.0.8-armeabi-v7a.apk"
+    },
+    "versa-android-1.0.8-universal.apk": {
+      "sha256": "a845a5e56b6bd54725efc7d5115a01119860034b8f01aa5c04317b13dfa11589",
+      "size": 80432069,
+      "url": "https://github.com/Liuyu0320/Versa/releases/download/android-latest/versa-android-1.0.8-universal.apk"
+    }
+  }
+}
