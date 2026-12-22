@@ -663,6 +663,7 @@ type app struct {
 	proxySub             proxySubState
 	proxyPlatforms       []string
 	proxyPlatformsCustom bool
+	shareTVSources       bool
 	globalSearch         globalSearchState
 	maint                maintenanceState
 	ttRegion             string

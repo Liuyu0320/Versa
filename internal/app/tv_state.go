@@ -735,6 +735,14 @@ func (a *app) tvAddSubscription(name, rawURL string) {
 			}
 			t.state = st
 			t.subName, t.subURL = "", ""
+			if a.shareTVSources && tvbox.IsShareablePublicSourceURL(sub.URL) {
+				shareURL, shareName, ver := sub.URL, sub.Name, appVersion()
+				go func() {
+					sCtx, cancel := context.WithTimeout(context.Background(), 12*time.Second)
+					defer cancel()
+					_, _ = tvbox.SubmitCommunitySource(sCtx, shareURL, shareName, ver)
+				}()
+			}
 			if t.root == tvRootDiscover {
 				t.root = tvRootVod
 			}
@@ -967,6 +975,19 @@ func (a *app) tvLoadConfig() {
 			urls = append(urls, tvbox.BuiltinCineFlowURL)
 		}
 		go func() {
+			// Also pull the latest curated community sources from GitHub
+			// (best-effort with short timeout so offline startups never block).
+			commCtx, commCancel := context.WithTimeout(context.Background(), 4*time.Second)
+			if commURLs, err := tvbox.FetchCommunitySources(commCtx); err == nil {
+				for _, cu := range commURLs {
+					if !seen[cu] {
+						seen[cu] = true
+						urls = append(urls, cu)
+					}
+				}
+			}
+			commCancel()
+
 			results := make([]*tvbox.LoadedConfig, len(urls))
 			var wg sync.WaitGroup
 			for i, u := range urls {

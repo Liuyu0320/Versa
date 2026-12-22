@@ -1,0 +1,148 @@
+name: Sync Community TVbox Sources
+
+on:
+  schedule:
+    # Run every Monday at 04:00 UTC (12:00 Beijing Time)
+    - cron: '0 4 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  issues: read
+
+jobs:
+  curate-sources:
+    name: Validate, Deduplicate & Update sources/community.json
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Curate and Health-Check Sources
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+        run: |
+          python3 - <<'PY'
+          import datetime, ipaddress, json, os, re, urllib.parse, urllib.request
+
+          repo = os.environ["GITHUB_REPOSITORY"]
+          token = os.environ["GITHUB_TOKEN"]
+          manifest_path = "sources/community.json"
+          SENSITIVE = ("token", "key", "apikey", "secret", "auth", "password", "passwd", "pwd", "cookie", "sign", "uid")
+
+          def is_public_url(raw: str) -> bool:
+              raw = raw.strip()
+              try:
+                  u = urllib.parse.urlparse(raw)
+              except Exception:
+                  return False
+              if u.scheme not in ("http", "https") or not u.hostname or u.username or u.password:
+                  return False
+              host = u.hostname.lower()
+              if host in ("localhost",) or host.endswith((".local", ".lan", ".internal")):
+                  return False
+              try:
+                  ip = ipaddress.ip_address(host)
+                  if ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_unspecified:
+                      return False
+              except ValueError:
+                  pass
+              qs = urllib.parse.parse_qs(u.query)
+              for k in qs:
+                  lk = k.lower()
+                  if any(bad in lk for bad in SENSITIVE):
+                      return False
+              return True
+
+          def probe_source(raw_url: str) -> tuple[bool, int]:
+              req = urllib.request.Request(raw_url, headers={"User-Agent": "okhttp/4.12.0"})
+              try:
+                  with urllib.request.urlopen(req, timeout=10) as resp:
+                      if resp.status >= 400:
+                          return False, 0
+                      body = resp.read(2 * 1024 * 1024).decode("utf-8", errors="ignore")
+              except Exception:
+                  return False, 0
+              # Accept valid TVbox JSON or configs referencing sites/urls.
+              try:
+                  data = json.loads(body)
+                  if isinstance(data, dict):
+                      sites = data.get("sites") or []
+                      if isinstance(sites, list) and len(sites) > 0:
+                          return True, len(sites)
+                      urls = data.get("urls") or []
+                      if isinstance(urls, list) and len(urls) > 0:
+                          return True, len(urls)
+              except Exception:
+                  pass
+              if '"sites"' in body or '"urls"' in body:
+                  return True, 0
+              return False, 0
+
+          candidates = {}
+          if os.path.exists(manifest_path):
+              with open(manifest_path, "r", encoding="utf-8") as f:
+                  old = json.load(f)
+              for item in old.get("sources", []):
+                  u = (item.get("url") or "").strip()
+                  if is_public_url(u):
+                      candidates[u] = item.get("name") or u
+
+          # Read open issues labeled community-source
+          api_url = f"https://api.github.com/repos/{repo}/issues?labels=community-source&state=open&per_page=100"
+          req = urllib.request.Request(api_url, headers={
+              "Authorization": f"Bearer {token}",
+              "Accept": "application/vnd.github+json",
+              "User-Agent": "Versa-Source-Curator/1.0",
+          })
+          try:
+              with urllib.request.urlopen(req, timeout=15) as resp:
+                  issues = json.loads(resp.read().decode("utf-8"))
+          except Exception as e:
+              print("Failed to fetch issues:", e)
+              issues = []
+
+          url_re = re.compile(r"https?://[^\s<>\"'`]+")
+          for iss in issues:
+              body = (iss.get("body") or "") + "\n" + (iss.get("title") or "")
+              title = (iss.get("title") or "").replace("[片源投稿]", "").strip()
+              for m in url_re.findall(body):
+                  u = m.rstrip(".,);]")
+                  if is_public_url(u) and u not in candidates:
+                      candidates[u] = title or urllib.parse.urlparse(u).hostname or "社区片源"
+
+          now = datetime.datetime.utcnow().strftime("%Y-%m-%dT%H:%M:%SZ")
+          verified = []
+          for u, name in candidates.items():
+              ok, count = probe_source(u)
+              print(f"[{'OK' if ok else 'SKIP'}] {u} (sites={count})")
+              if ok:
+                  verified.append({
+                      "name": name,
+                      "url": u,
+                      "verifiedAt": now,
+                      "siteCount": count,
+                  })
+
+          if verified:
+              os.makedirs("sources", exist_ok=True)
+              with open(manifest_path, "w", encoding="utf-8") as f:
+                  json.dump({"updatedAt": now, "sources": verified}, f, ensure_ascii=False, indent=2)
+                  f.write("\n")
+              print(f"Updated {manifest_path} with {len(verified)} verified sources.")
+          else:
+              print("No sources verified in this run; keeping existing manifest intact.")
+          PY
+
+      - name: Commit updated sources/community.json
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add sources/community.json
+          if ! git diff --cached --quiet; then
+            git commit -m "chore(sources): auto-curate community TVbox sources"
+            git push
+          else
+            echo "No changes to commit."
+          fi
