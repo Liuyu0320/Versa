@@ -129,8 +129,8 @@ final class PlaybackEngine: NSObject {
     private static var backgroundActiveIDs: Set<ObjectIdentifier> = []
     static var hasActiveBackgroundPlayback: Bool { !backgroundActiveIDs.isEmpty }
 
-    let player = AVPlayer()
-    let videoView = PlayerVideoUIView()
+    @ObservationIgnored nonisolated let player = AVPlayer()
+    @ObservationIgnored let videoView = PlayerVideoUIView()
 
     private(set) var phase: PlaybackPhase = .idle
     private(set) var isPlaying = false

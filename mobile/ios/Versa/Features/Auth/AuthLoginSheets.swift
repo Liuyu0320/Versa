@@ -318,8 +318,11 @@ private struct LoginWebViewRepresentable: UIViewRepresentable {
 
     func updateUIView(_ uiView: WKWebView, context: Context) {
         if triggerExtract {
-            DispatchQueue.main.async { triggerExtract = false }
-            context.coordinator.checkCookies(in: uiView)
+            let coordinator = context.coordinator
+            Task { @MainActor in
+                triggerExtract = false
+                coordinator.checkCookies(in: uiView)
+            }
         }
     }
 

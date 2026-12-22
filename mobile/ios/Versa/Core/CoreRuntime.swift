@@ -48,24 +48,30 @@ actor CoreRuntime {
             let paths = try Self.directories()
             let config = await Self.startConfig()
             let configJSON = String(decoding: try CoreJSON.encoder().encode(config), as: UTF8.self)
-            let raw: UnsafeMutablePointer<CChar>? = await withCheckedContinuation { continuation in
+            let dataDir = paths.data
+            let cacheDir = paths.cache
+            let infoJSON: String? = await withCheckedContinuation { continuation in
                 DispatchQueue.global(qos: .userInitiated).async {
-                    let ptr = paths.data.withCString { data in
-                        paths.cache.withCString { cache in
+                    let raw = dataDir.withCString { data in
+                        cacheDir.withCString { cache in
                             configJSON.withCString { json in
                                 VersaCoreStart(data, cache, json)
                             }
                         }
                     }
-                    continuation.resume(returning: ptr)
+                    guard let raw else {
+                        continuation.resume(returning: nil)
+                        return
+                    }
+                    let text = String(cString: raw)
+                    VersaCoreFreeString(raw)
+                    continuation.resume(returning: text)
                 }
             }
-            guard let raw else {
+            guard let infoJSON else {
                 state = .failed("内核没有返回启动信息")
                 return state
             }
-            let infoJSON = String(cString: raw)
-            VersaCoreFreeString(raw)
             let endpoint = try CoreJSON.decoder().decode(CoreEndpoint.self, from: Data(infoJSON.utf8))
             if !endpoint.error.isEmpty {
                 state = .failed(endpoint.error)

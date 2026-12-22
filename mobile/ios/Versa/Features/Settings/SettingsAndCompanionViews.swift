@@ -572,7 +572,7 @@ private struct QRScannerCameraView: UIViewControllerRepresentable {
             view.layer.addSublayer(preview)
             previewLayer = preview
 
-            let captureSession = self.session
+            nonisolated(unsafe) let captureSession = self.session
             DispatchQueue.global(qos: .userInitiated).async {
                 captureSession.startRunning()
             }
@@ -585,7 +585,7 @@ private struct QRScannerCameraView: UIViewControllerRepresentable {
 
         override func viewWillDisappear(_ animated: Bool) {
             super.viewWillDisappear(animated)
-            let captureSession = self.session
+            nonisolated(unsafe) let captureSession = self.session
             DispatchQueue.global(qos: .userInitiated).async {
                 if captureSession.isRunning { captureSession.stopRunning() }
             }
