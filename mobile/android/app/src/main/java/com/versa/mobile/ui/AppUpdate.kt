@@ -16,6 +16,7 @@ import com.versa.mobile.BuildConfig
 import com.versa.mobile.core.TvDownload
 import com.versa.mobile.core.TvUpdate
 import java.io.File
+import java.security.MessageDigest
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
 
@@ -90,13 +91,25 @@ internal fun validateApkArchive(
     else -> null
 }
 
+internal fun signaturesCompatible(installedDigests: Set<String>, archiveDigests: Set<String>): Boolean {
+    if (installedDigests.isEmpty() || archiveDigests.isEmpty()) return true
+    return installedDigests.any { it in archiveDigests }
+}
+
 internal fun installEventFromStatus(status: Int, statusMessage: String?): ApkInstallEvent = when (status) {
     PackageInstaller.STATUS_PENDING_USER_ACTION -> ApkInstallEvent.PendingUserAction
     PackageInstaller.STATUS_SUCCESS -> ApkInstallEvent.Succeeded
     PackageInstaller.STATUS_FAILURE_ABORTED -> ApkInstallEvent.Aborted
     PackageInstaller.STATUS_FAILURE_STORAGE -> ApkInstallEvent.Failed("存储空间不足，无法安装更新")
-    PackageInstaller.STATUS_FAILURE_INCOMPATIBLE -> ApkInstallEvent.Failed("安装包与当前设备不兼容")
-    PackageInstaller.STATUS_FAILURE_CONFLICT -> ApkInstallEvent.Failed("与已安装应用签名冲突，请卸载后手动安装")
+    PackageInstaller.STATUS_FAILURE_INCOMPATIBLE -> {
+        val msg = statusMessage.orEmpty()
+        if (msg.contains("UPDATE_INCOMPATIBLE", ignoreCase = true) || msg.contains("signature", ignoreCase = true)) {
+            ApkInstallEvent.Failed("新旧安装包签名不一致（旧版为早期临时签名），请先卸载旧版再安装新版；新版起已固定签名，后续可直接一键更新。")
+        } else {
+            ApkInstallEvent.Failed(withDetail("安装包与当前设备不兼容", statusMessage))
+        }
+    }
+    PackageInstaller.STATUS_FAILURE_CONFLICT -> ApkInstallEvent.Failed("新旧安装包签名冲突，请先卸载旧版后安装新版；新版起已固定签名，后续可直接一键更新。")
     PackageInstaller.STATUS_FAILURE_INVALID -> ApkInstallEvent.Failed(withDetail("安装包无效或解析失败", statusMessage))
     PackageInstaller.STATUS_FAILURE_BLOCKED -> ApkInstallEvent.Failed(withDetail("系统禁止安装此更新", statusMessage))
     else -> ApkInstallEvent.Failed(withDetail("安装失败", statusMessage))
@@ -131,13 +144,21 @@ object ApkInstall {
     fun allowed(context: Context): Boolean = context.packageManager.canRequestPackageInstalls()
 
     fun start(context: Context, apk: File): ApkInstallResult {
+        val archiveInfo = if (apk.isFile && apk.length() > 0L) parseArchiveInfo(context, apk) else null
         val archiveErr = validateApkArchive(
             fileExists = apk.isFile,
             fileLength = if (apk.isFile) apk.length() else 0L,
             expectedPackage = context.packageName,
-            parsedPackage = if (apk.isFile && apk.length() > 0L) parseArchivePackageName(context, apk) else null,
+            parsedPackage = archiveInfo?.packageName,
         )
         if (archiveErr != null) return ApkInstallResult.Failed(archiveErr)
+        val installedDigests = installedCertDigests(context)
+        val archiveDigests = archiveInfo?.let(::certDigestsOf).orEmpty()
+        if (!signaturesCompatible(installedDigests, archiveDigests)) {
+            return ApkInstallResult.Failed(
+                "新旧安装包签名不一致（当前安装的是早期临时签名版），请先卸载旧版后安装新版；从本次新版起已固定签名，后续均可直接一键覆盖更新。",
+            )
+        }
         return try {
             installViaSession(context, apk)
             ApkInstallResult.SessionCommitted
@@ -147,15 +168,52 @@ object ApkInstall {
         }
     }
 
-    private fun parseArchivePackageName(context: Context, apk: File): String? {
+    private fun parseArchiveInfo(context: Context, apk: File): android.content.pm.PackageInfo? {
         val pm = context.packageManager
-        val info = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            pm.getPackageArchiveInfo(apk.absolutePath, PackageManager.PackageInfoFlags.of(0))
+        val flags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            PackageManager.GET_SIGNING_CERTIFICATES
         } else {
             @Suppress("DEPRECATION")
-            pm.getPackageArchiveInfo(apk.absolutePath, 0)
+            PackageManager.GET_SIGNATURES
         }
-        return info?.packageName
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            pm.getPackageArchiveInfo(apk.absolutePath, PackageManager.PackageInfoFlags.of(flags.toLong()))
+        } else {
+            @Suppress("DEPRECATION")
+            pm.getPackageArchiveInfo(apk.absolutePath, flags)
+        }
+    }
+
+    private fun installedCertDigests(context: Context): Set<String> = runCatching {
+        val pm = context.packageManager
+        val info = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            pm.getPackageInfo(
+                context.packageName,
+                PackageManager.PackageInfoFlags.of(PackageManager.GET_SIGNING_CERTIFICATES.toLong()),
+            )
+        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            @Suppress("DEPRECATION")
+            pm.getPackageInfo(context.packageName, PackageManager.GET_SIGNING_CERTIFICATES)
+        } else {
+            @Suppress("DEPRECATION")
+            pm.getPackageInfo(context.packageName, PackageManager.GET_SIGNATURES)
+        }
+        certDigestsOf(info)
+    }.getOrDefault(emptySet())
+
+    private fun certDigestsOf(info: android.content.pm.PackageInfo): Set<String> {
+        val sigs = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            info.signingInfo?.let { si ->
+                if (si.hasMultipleSigners()) si.apkContentsSigners else si.signingCertificateHistory
+            }
+        } else {
+            @Suppress("DEPRECATION")
+            info.signatures
+        } ?: return emptySet()
+        val md = MessageDigest.getInstance("SHA-256")
+        return sigs.mapNotNull { sig ->
+            runCatching { md.digest(sig.toByteArray()).joinToString("") { "%02x".format(it) } }.getOrNull()
+        }.toSet()
     }
 
     private fun installViaSession(context: Context, apk: File) {

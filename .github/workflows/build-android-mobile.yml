@@ -31,9 +31,9 @@ on:
           - release
           - debug
       version:
-        description: 'Version number (e.g. 1.0.5)'
+        description: 'Version number (e.g. 1.0.6)'
         required: false
-        default: '1.0.5'
+        default: '1.0.6'
 
 permissions:
   contents: write
@@ -106,7 +106,7 @@ jobs:
             VAR="release"
           else
             VER="${{ inputs.version }}"
-            VER="${VER:-1.0.5}"
+            VER="${VER:-1.0.6}"
             VER="${VER#v}"
             VAR="${{ inputs.variant }}"
             VAR="${VAR:-debug}"
@@ -157,6 +157,20 @@ jobs:
             exit 1
           fi
           (cd "$GITHUB_WORKSPACE/dist-android" && sha256sum *.apk > SHA256SUMS)
+          # Verify APK signing certificate stays pinned to Versa's fixed keystore so OTA updates never break.
+          APKSIGNER="$(find "$ANDROID_HOME/build-tools" -name apksigner -type f 2>/dev/null | sort -V | tail -n 1 || true)"
+          if [[ -n "$APKSIGNER" && "${{ steps.signing.outputs.signed }}" != "true" ]]; then
+            WANT_CERT="9f1a5d5067ba59a207dee7aeaba36fa8cec33c1a57f05e7ccbf3c3797dcd30c5"
+            for apk in "$GITHUB_WORKSPACE"/dist-android/*.apk; do
+              CERT_OUT="$("$APKSIGNER" verify --print-certs "$apk")"
+              echo "Verified $(basename "$apk"):"
+              echo "$CERT_OUT" | grep -E 'Signer #1 certificate (DN|SHA-256)'
+              if ! echo "$CERT_OUT" | grep -qi "$WANT_CERT"; then
+                echo "::error::APK $(basename "$apk") was NOT signed with fixed Versa keystore ($WANT_CERT)"
+                exit 1
+              fi
+            done
+          fi
           ls -lh "$GITHUB_WORKSPACE/dist-android/"
 
       - name: Upload APK Artifacts

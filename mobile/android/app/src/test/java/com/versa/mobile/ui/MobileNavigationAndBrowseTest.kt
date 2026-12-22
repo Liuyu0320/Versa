@@ -72,4 +72,23 @@ class MobileNavigationAndBrowseTest {
         assertNotNull(bili.cookiesForImport("SESSDATA=abc; bili_jct=xyz"))
         assertNull(bili.cookiesForImport("foo=bar"))
     }
+
+    @Test
+    fun apkSignatureCompatibilityAndIncompatibleStatusReporting() {
+        assertTrue(signaturesCompatible(setOf("aaa"), setOf("aaa")))
+        assertTrue(signaturesCompatible(emptySet(), setOf("aaa")))
+        assertFalse(signaturesCompatible(setOf("aaa"), setOf("bbb")))
+
+        val sigErr = installEventFromStatus(
+            android.content.pm.PackageInstaller.STATUS_FAILURE_INCOMPATIBLE,
+            "INSTALL_FAILED_UPDATE_INCOMPATIBLE: Existing package com.versa.mobile signatures do not match",
+        ) as ApkInstallEvent.Failed
+        assertTrue(sigErr.message.contains("签名"))
+
+        val otherErr = installEventFromStatus(
+            android.content.pm.PackageInstaller.STATUS_FAILURE_INCOMPATIBLE,
+            "INSTALL_FAILED_OLDER_SDK",
+        ) as ApkInstallEvent.Failed
+        assertTrue(otherErr.message.contains("INSTALL_FAILED_OLDER_SDK"))
+    }
 }

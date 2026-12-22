@@ -14,7 +14,7 @@ val keystore = Properties().apply {
 
 val versaVersion = providers.gradleProperty("versaVersion")
     .orElse(providers.environmentVariable("VERSA_VERSION"))
-    .getOrElse("1.0.5")
+    .getOrElse("1.0.6")
     .removePrefix("v")
 
 val parsedVersion = Regex("^(\\d+)\\.(\\d+)\\.(\\d+)").find(versaVersion)
@@ -45,6 +45,17 @@ android {
     }
 
     signingConfigs {
+        // Fixed deterministic debug keystore so every CI and local build shares the exact same
+        // signing certificate and supports seamless in-app OTA overwrite updates forever.
+        getByName("debug") {
+            val fixedKs = file("versa-debug.keystore")
+            if (fixedKs.exists()) {
+                storeFile = fixedKs
+                storePassword = "android"
+                keyAlias = "androiddebugkey"
+                keyPassword = "android"
+            }
+        }
         if (keystore.isNotEmpty()) {
             create("release") {
                 storeFile = rootProject.file(keystore.getProperty("storeFile"))
@@ -63,7 +74,7 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro",
             )
-            signingConfig = signingConfigs.findByName("release")
+            signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
         }
     }
 
