@@ -222,7 +222,7 @@ fun ReaderScreen(vm: MobileViewModel) {
                         listOf(1.5f to "紧凑", 1.8f to "舒适", 2.1f to "宽松").forEach { (lh, label) ->
                             FilterChip(
                                 selected = kotlin.math.abs(vm.readerLineHeight - lh) < 0.05f,
-                                onClick = { vm.setReaderLineHeight(lh) },
+                                onClick = { vm.updateReaderLineHeight(lh) },
                                 label = { Text(label) },
                             )
                         }
@@ -235,7 +235,7 @@ fun ReaderScreen(vm: MobileViewModel) {
                             val selected = t == vm.readerTheme
                             Column(
                                 horizontalAlignment = Alignment.CenterHorizontally,
-                                modifier = Modifier.weight(1f).clickable { vm.setReaderTheme(t) },
+                                modifier = Modifier.weight(1f).clickable { vm.updateReaderTheme(t) },
                             ) {
                                 Box(
                                     Modifier

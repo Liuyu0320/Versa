@@ -1612,12 +1612,12 @@ class MobileViewModel(app: Application) : AndroidViewModel(app) {
         readerPrefs.edit().putInt("fontSp", readerFontSp).apply()
     }
 
-    fun setReaderLineHeight(value: Float) {
+    fun updateReaderLineHeight(value: Float) {
         readerLineHeight = value.coerceIn(1.4f, 2.3f)
         readerPrefs.edit().putFloat("lineHeight", readerLineHeight).apply()
     }
 
-    fun setReaderTheme(theme: ReaderTheme) {
+    fun updateReaderTheme(theme: ReaderTheme) {
         readerTheme = theme
         readerPrefs.edit().putString("theme", theme.name).apply()
     }
