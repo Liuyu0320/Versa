@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <title>Versa</title>
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <div id="app">
+    <header id="topbar" class="topbar">
+      <button id="btn-mode-deck" class="mode-pill" type="button">
+        <span id="mode-dot" class="mode-dot"></span>
+        <span id="mode-title">影视</span>
+        <span class="chevron">▾</span>
+      </button>
+      <div class="topbar-actions">
+        <button id="btn-cast" class="icon-btn" type="button" title="电视投屏">📺</button>
+        <button id="btn-auth" class="icon-btn" type="button" title="账号登录">👤</button>
+        <button id="btn-dev" class="icon-btn" type="button" title="热更新设置">⚡</button>
+      </div>
+    </header>
+
+    <nav id="channel-strip" class="channel-strip" hidden></nav>
+
+    <main id="main-content" class="main-content"></main>
+
+    <footer class="tabbar">
+      <button class="tab-btn active" data-tab="browse" type="button">
+        <span class="tab-icon">▦</span><span>浏览</span>
+      </button>
+      <button class="tab-btn" data-tab="search" type="button">
+        <span class="tab-icon">⌕</span><span>搜索</span>
+      </button>
+      <button class="tab-btn" data-tab="history" type="button">
+        <span class="tab-icon">◷</span><span>历史</span>
+      </button>
+      <button class="tab-btn" data-tab="settings" type="button">
+        <span class="tab-icon">⚙</span><span>设置</span>
+      </button>
+    </footer>
+  </div>
+
+  <div id="sheet-backdrop" class="sheet-backdrop" hidden>
+    <div id="sheet-panel" class="sheet-panel"></div>
+  </div>
+  <div id="toast" class="toast" hidden></div>
+
+  <script type="module" src="./app.js"></script>
+</body>
+</html>

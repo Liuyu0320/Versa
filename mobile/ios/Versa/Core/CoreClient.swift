@@ -468,6 +468,19 @@ final class CoreClient: @unchecked Sendable {
         return try await request("POST", v1("cast", "stop"), body: empty)
     }
 
+    // MARK: - Raw Bridge Proxy for Hybrid Web UI
+
+    /// Executes an arbitrary `/api/v1/*` request on behalf of the Hybrid Web UI
+    /// through the loopback-only, proxy-bypassed `URLSession`.
+    func rawAPI(method: String, path: String, bodyJSON: String? = nil) async throws -> String {
+        guard let url = resolve(path) else {
+            throw CoreError(status: 0, detail: ErrorDetail(code: "bad_url", message: "无效请求路径：\(path)"))
+        }
+        let bodyData = bodyJSON.flatMap { $0.isEmpty ? nil : Data($0.utf8) }
+        let data = try await executeRaw(method.uppercased(), url: url, rawBody: bodyData)
+        return String(decoding: data, as: UTF8.self)
+    }
+
     // MARK: - WebSockets
 
     func eventsWebSocket() throws -> URLSessionWebSocketTask {

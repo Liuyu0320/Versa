@@ -117,7 +117,7 @@ struct SettingsView: View {
                     Spacer()
                     Text(sysProxy.isEmpty ? "直连 / 未检测到" : sysProxy)
                         .font(.caption)
-                        .foregroundStyle(sysProxy.isEmpty ? .secondary : .green)
+                        .foregroundStyle(sysProxy.isEmpty ? Color.secondary : Color.green)
                 }
 
                 HStack {
@@ -168,6 +168,20 @@ struct SettingsView: View {
                     store.showCastSheet = true
                 } label: {
                     Label("电视投屏 (DLNA / AirPlay)", systemImage: "tv")
+                }
+            }
+
+            Section("开发与热更新（Windows 秒级联调）") {
+                Button {
+                    store.showDevHotReloadSheet = true
+                } label: {
+                    HStack {
+                        Label("热更新与 UI 模式设置", systemImage: "bolt.horizontal.circle.fill")
+                        Spacer()
+                        Text(store.useHybridWebUI ? (store.devHotReloadURL.isEmpty ? "内置 Web UI" : "热重载中") : "纯原生 UI")
+                            .font(.caption)
+                            .foregroundStyle(store.devHotReloadURL.isEmpty ? Color.secondary : Color.orange)
+                    }
                 }
             }
 

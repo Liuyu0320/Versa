@@ -43,6 +43,9 @@ struct MainShellView: View {
                 currentPositionSec: Int(store.player.currentSec)
             )
         }
+        .sheet(isPresented: $store.showDevHotReloadSheet) {
+            DevHotReloadSheet(store: store)
+        }
         .fullScreenCover(item: $store.presentedLongPlayer) { launch in
             LongPlayerView(store: store, launch: launch)
         }
@@ -88,7 +91,12 @@ struct MainShellView: View {
             )
 
         case .running:
-            if hSizeClass == .regular {
+            if store.useHybridWebUI {
+                HybridWebShellView(store: store)
+                    .safeAreaInset(edge: .bottom) {
+                        floatingStatusBar
+                    }
+            } else if hSizeClass == .regular {
                 iPadShell
             } else {
                 iPhoneShell

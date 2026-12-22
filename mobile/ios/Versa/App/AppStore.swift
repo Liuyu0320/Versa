@@ -99,6 +99,14 @@ final class AppStore {
 
     var showModeDeck = false
     var showCastSheet = false
+    var showDevHotReloadSheet = false
+    var useHybridWebUI: Bool = UserDefaults.standard.object(forKey: "Versa.useHybridWebUI") as? Bool ?? true {
+        didSet { UserDefaults.standard.set(useHybridWebUI, forKey: "Versa.useHybridWebUI") }
+    }
+    var devHotReloadURL: String = UserDefaults.standard.string(forKey: "Versa.devHotReloadURL") ?? "" {
+        didSet { UserDefaults.standard.set(devHotReloadURL, forKey: "Versa.devHotReloadURL") }
+    }
+    var webShellReloadToken = UUID()
     var presentedDetailCard: MediaCard?
     var presentedLongPlayer: LongPlayerLaunch?
     var presentedShortFeed: ShortFeedLaunch?

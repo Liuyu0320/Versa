@@ -30,6 +30,10 @@ targets:
       - path: Versa
         excludes:
           - "**/.DS_Store"
+          - "Resources/WebUI/**"
+      - path: Versa/Resources/WebUI
+        type: folder
+        buildPhase: resources
     dependencies:
       - framework: Frameworks/VersaCore.xcframework
         embed: false
