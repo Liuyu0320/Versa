@@ -10,3 +10,5 @@ build.noindex/
 *.exe.old
 *.exe.new
 *.log
+dist-android/
+*.apk

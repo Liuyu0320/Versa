@@ -131,14 +131,23 @@ jobs:
         env:
           VERSA_VERSION: ${{ steps.meta.outputs.version }}
         run: |
+          set -o pipefail
           BUILD_VARIANT="${{ steps.meta.outputs.variant }}"
           if [[ "$BUILD_VARIANT" == "release" && "${{ steps.signing.outputs.signed }}" != "true" ]]; then
             BUILD_VARIANT="debug"
           fi
           chmod +x scripts/build-android-mobile-core.sh scripts/build-android-mobile.sh
-          ./scripts/build-android-mobile.sh --test --version "$VERSA_VERSION" --out-dir dist-android "$BUILD_VARIANT"
-          (cd dist-android && sha256sum *.apk > SHA256SUMS)
-          ls -lh dist-android/
+          if ! ./scripts/build-android-mobile.sh --test --version "$VERSA_VERSION" --out-dir "$GITHUB_WORKSPACE/dist-android" "$BUILD_VARIANT" 2>&1 | tee "$GITHUB_WORKSPACE/build-mobile.log"; then
+            grep -E 'e: |ERROR|FAILURE|Exception|FAILED|missing|not found|exit status' "$GITHUB_WORKSPACE/build-mobile.log" | tail -n 20 | while IFS= read -r line; do
+              echo "::error::$line"
+            done
+            tail -n 15 "$GITHUB_WORKSPACE/build-mobile.log" | while IFS= read -r line; do
+              echo "::error::$line"
+            done
+            exit 1
+          fi
+          (cd "$GITHUB_WORKSPACE/dist-android" && sha256sum *.apk > SHA256SUMS)
+          ls -lh "$GITHUB_WORKSPACE/dist-android/"
 
       - name: Upload APK Artifacts
         uses: actions/upload-artifact@v4
@@ -146,6 +155,21 @@ jobs:
           name: versa-android-${{ steps.meta.outputs.version }}
           path: dist-android/*
           retention-days: 30
+
+      - name: Publish Android Pre-Release APKs (latest build)
+        if: github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="android-latest"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" dist-android/*.apk dist-android/SHA256SUMS --clobber
+          else
+            gh release create "$TAG" dist-android/*.apk dist-android/SHA256SUMS \
+              --title "Versa Android Phone (Latest)" \
+              --notes "自动构建的 Versa 安卓手机端 APK（含全平台后台投屏），可直接下载 arm64-v8a 或 universal 安装包到手机测试。" \
+              --prerelease
+          fi
 
       - name: Attach APKs to GitHub Release (on tag push)
         if: github.ref_type == 'tag' && startsWith(github.ref_name, 'v')

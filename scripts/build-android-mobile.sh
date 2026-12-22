@@ -28,6 +28,9 @@ while [[ $# -gt 0 ]]; do
 done
 
 VERSION="${VERSION#v}"
+if [[ -n "$OUT_DIR" && "$OUT_DIR" != /* ]]; then
+	OUT_DIR="$ROOT/$OUT_DIR"
+fi
 [[ -n "${ANDROID_HOME:-}" ]] || ANDROID_HOME="${ANDROID_SDK_ROOT:-$HOME/Android/Sdk}"
 export ANDROID_HOME
 export ANDROID_SDK_ROOT="$ANDROID_HOME"
