@@ -157,19 +157,48 @@ jobs:
             exit 1
           fi
           (cd "$GITHUB_WORKSPACE/dist-android" && sha256sum *.apk > SHA256SUMS)
-          # Verify APK signing certificate stays pinned to Versa's fixed keystore so OTA updates never break.
-          APKSIGNER="$(find "$ANDROID_HOME/build-tools" -name apksigner -type f 2>/dev/null | sort -V | tail -n 1 || true)"
-          if [[ -n "$APKSIGNER" && "${{ steps.signing.outputs.signed }}" != "true" ]]; then
-            WANT_CERT="9f1a5d5067ba59a207dee7aeaba36fa8cec33c1a57f05e7ccbf3c3797dcd30c5"
-            for apk in "$GITHUB_WORKSPACE"/dist-android/*.apk; do
-              CERT_OUT="$("$APKSIGNER" verify --print-certs "$apk")"
-              echo "Verified $(basename "$apk"):"
-              echo "$CERT_OUT" | grep -E 'Signer #1 certificate (DN|SHA-256)'
-              if ! echo "$CERT_OUT" | grep -qi "$WANT_CERT"; then
-                echo "::error::APK $(basename "$apk") was NOT signed with fixed Versa keystore ($WANT_CERT)"
-                exit 1
-              fi
-            done
+          # Verify every built APK carries Versa's pinned signing certificate so OTA updates never break.
+          if [[ "${{ steps.signing.outputs.signed }}" != "true" ]]; then
+            python3 - "$GITHUB_WORKSPACE/dist-android" "9f1a5d5067ba59a207dee7aeaba36fa8cec33c1a57f05e7ccbf3c3797dcd30c5" <<'PY'
+          import glob, hashlib, os, struct, sys
+
+          out_dir, want = sys.argv[1], sys.argv[2].lower()
+          apks = sorted(glob.glob(os.path.join(out_dir, "*.apk")))
+          if not apks:
+              print("::error::No APKs found in " + out_dir)
+              sys.exit(1)
+
+          def extract_v2_cert_sha256(path):
+              data = open(path, "rb").read()
+              magic = b"APK Sig Block 42"
+              idx = data.rfind(magic)
+              if idx < 24:
+                  return None
+              size = struct.unpack_from("<Q", data, idx - 8)[0]
+              pos = idx + 16 - size
+              end = idx - 8
+              while pos < end:
+                  pair_len = struct.unpack_from("<Q", data, pos)[0]
+                  scheme_id = struct.unpack_from("<I", data, pos + 8)[0]
+                  if scheme_id in (0x7109871a, 0xf05368c0):
+                      s = pos + 12 + 12  # skip signers_len, signer_len, signed_data_len
+                      digests_len = struct.unpack_from("<I", data, s)[0]
+                      s += 4 + digests_len + 4  # skip digests, certs_len
+                      cert_len = struct.unpack_from("<I", data, s)[0]
+                      cert = data[s + 4 : s + 4 + cert_len]
+                      return hashlib.sha256(cert).hexdigest().lower()
+                  pos += 8 + pair_len
+              return None
+
+          for apk in apks:
+              got = extract_v2_cert_sha256(apk)
+              name = os.path.basename(apk)
+              print(f"APK {name}: v2/v3 cert SHA-256 = {got}")
+              if got != want:
+                  print(f"::error::APK {name} cert mismatch: got {got}, want {want}")
+                  sys.exit(1)
+          print(f"All {len(apks)} APKs verified with fixed Versa signing certificate.")
+          PY
           fi
           ls -lh "$GITHUB_WORKSPACE/dist-android/"
 
