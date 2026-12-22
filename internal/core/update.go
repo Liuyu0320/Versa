@@ -62,12 +62,13 @@ const (
 )
 
 type tvUpdater struct {
-	mu     sync.Mutex
-	sums   map[string]string // the last check's SHA256SUMS ("" value means optional checksum)
-	urls   map[string]string // optional direct download URLs (e.g. GitHub Release assets)
-	dl     TVDownload
-	cancel context.CancelFunc
-	gen    int // the current download's; an older one's goroutine leaves dl alone
+	mu      sync.Mutex
+	sums    map[string]string // the last check's SHA256SUMS ("" value means optional checksum)
+	urls    map[string]string // optional direct download URLs (e.g. GitHub Release assets)
+	mirrors []string          // optional hot-updated mirror prefixes from CDN manifest
+	dl      TVDownload
+	cancel  context.CancelFunc
+	gen     int // the current download's; an older one's goroutine leaves dl alone
 }
 
 // legacyBuild is the Android 5.1 package (#144), a separate app id: it
@@ -271,6 +272,7 @@ func (c *Core) checkUpdate(r *http.Request) (any, error) {
 		c.update.mu.Lock()
 		c.update.sums = plan.sums
 		c.update.urls = plan.urls
+		c.update.mirrors = plan.mirrors
 		c.update.mu.Unlock()
 		return out, nil
 	}
@@ -347,8 +349,11 @@ func (c *Core) startDownload(r *http.Request) (any, error) {
 	}
 	sum, hasAsset := u.sums[body.Asset]
 	directURL := u.urls[body.Asset]
+	mirrors := append([]string(nil), u.mirrors...)
+	isMobile := mobileBuild(c.cfg.AppVersion)
+	hasProxy := strings.TrimSpace(c.env.settings.Get().ProxyURL) != ""
 	wantPrefix := apkPrefix(c.cfg.AppVersion)
-	if mobileBuild(c.cfg.AppVersion) {
+	if isMobile {
 		if !hasAsset || directURL == "" {
 			return nil, errBadRequest("先检查更新")
 		}
@@ -363,13 +368,23 @@ func (c *Core) startDownload(r *http.Request) (any, error) {
 	go func() {
 		defer cancel()
 		dir := filepath.Join(c.updateDir(), strconv.Itoa(gen))
-		path, err := downloadAPKFromURL(ctx, c.updateDir(), dir, body.Asset, directURL, sum, func(done, total int64) {
+		report := func(done, total int64) {
 			u.mu.Lock()
 			if u.gen == gen {
 				u.dl.Done, u.dl.Total = done, total
 			}
 			u.mu.Unlock()
-		})
+		}
+		var (
+			path string
+			err  error
+		)
+		if isMobile {
+			candidates := buildMobileDownloadCandidates(directURL, sum, mirrors, hasProxy)
+			path, err = downloadAPKWithCandidates(ctx, c.updateDir(), dir, body.Asset, candidates, sum, report)
+		} else {
+			path, err = downloadAPKFromURL(ctx, c.updateDir(), dir, body.Asset, directURL, sum, report)
+		}
 		u.mu.Lock()
 		defer u.mu.Unlock()
 		if u.gen != gen {
