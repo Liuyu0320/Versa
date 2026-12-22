@@ -2,12 +2,12 @@ package core
 
 import (
 	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -17,14 +17,15 @@ func TestMobileGitHubUpdateAPIWithAndWithoutChecksums(t *testing.T) {
 	sumHex := fmt.Sprintf("%x", sha256.Sum256(apkBytes))
 
 	var srv *httptest.Server
-	serveSums := true
+	var serveSums atomic.Bool
+	serveSums.Store(true)
 	srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/repos/Liuyu0320/Versa/releases":
 			assets := []ghReleaseAsset{
 				{Name: "versa-android-1.0.5-arm64-v8a.apk", BrowserDownloadURL: srv.URL + "/dl/versa-android-1.0.5-arm64-v8a.apk"},
 			}
-			if serveSums {
+			if serveSums.Load() {
 				assets = append(assets, ghReleaseAsset{Name: "SHA256SUMS", BrowserDownloadURL: srv.URL + "/dl/SHA256SUMS"})
 			}
 			_ = json.NewEncoder(w).Encode([]ghReleasePayload{
@@ -51,11 +52,9 @@ func TestMobileGitHubUpdateAPIWithAndWithoutChecksums(t *testing.T) {
 	t.Cleanup(func() { versaGitHubAPIBase, versaGitHubWebBase = oldAPI, oldWeb })
 
 	for _, withSums := range []bool{true, false} {
-		serveSums = withSums
+		serveSums.Store(withSums)
 		t.Run(fmt.Sprintf("withSums=%v", withSums), func(t *testing.T) {
-			c := startTestCoreForCast(t)
-			// Override appVersion to 1.0.3-mobile so 1.0.5 is newer.
-			c.cfg.AppVersion = "1.0.3-mobile"
+			c := startCore(t, Config{AppVersion: "1.0.3-mobile"})
 
 			var upd TVUpdate
 			if code := castAPI(t, c, http.MethodGet, "/api/v1/update?abis=arm64-v8a,armeabi-v7a", nil, &upd); code != http.StatusOK {
@@ -82,7 +81,7 @@ func TestMobileGitHubUpdateAPIWithAndWithoutChecksums(t *testing.T) {
 				t.Fatalf("download did not reach ready: %+v", dl)
 			}
 			got, err := os.ReadFile(dl.Path)
-			if err != nil || hex.EncodeToString(sha256.New().Sum(nil)) == "" && len(got) != len(apkBytes) {
+			if err != nil || string(got) != string(apkBytes) {
 				t.Fatalf("downloaded file mismatch: err=%v len=%d", err, len(got))
 			}
 		})
@@ -111,8 +110,7 @@ func TestMobileGitHubUpdateWebFallbackOnAPIRateLimit(t *testing.T) {
 	versaGitHubAPIBase, versaGitHubWebBase = srv.URL, srv.URL
 	t.Cleanup(func() { versaGitHubAPIBase, versaGitHubWebBase = oldAPI, oldWeb })
 
-	c := startTestCoreForCast(t)
-	c.cfg.AppVersion = "1.0.4-mobile"
+	c := startCore(t, Config{AppVersion: "1.0.4-mobile"})
 
 	var upd TVUpdate
 	if code := castAPI(t, c, http.MethodGet, "/api/v1/update?abis=arm64-v8a", nil, &upd); code != http.StatusOK {

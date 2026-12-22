@@ -88,8 +88,14 @@ jobs:
 
       - name: Run Go Core, Cast Stress & Race Detector Tests
         run: |
+          set -o pipefail
           go vet ./internal/tvbox/... ./internal/media/... ./internal/core/...
-          go test -race -short ./internal/tvbox ./internal/media ./internal/core
+          if ! go test -race -short ./internal/tvbox ./internal/media ./internal/core 2>&1 | tee "$GITHUB_WORKSPACE/go-test.log"; then
+            grep -E 'FAIL:|DATA RACE|panic:|fatal error:' "$GITHUB_WORKSPACE/go-test.log" | tail -n 25 | while IFS= read -r line; do
+              echo "::error::$line"
+            done
+            exit 1
+          fi
 
       - name: Resolve Version & Variant
         id: meta
