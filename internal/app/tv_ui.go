@@ -1256,7 +1256,8 @@ func (a *app) tvSearchHistory(c *ui.Context, t *tvApp, skip string) {
 			qs = append(qs, q)
 		}
 	}
-	if len(qs) == 0 {
+	if len(qs) == 0 || true {
+		// Inline search-history chip rows are intentionally hidden for a cleaner search layout.
 		return
 	}
 	ui.Row(c.Key("tv-search-history")).Grow(1).Wrap().Gap(6).AlignItems(ui.Center).Children(func() {

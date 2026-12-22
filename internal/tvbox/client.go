@@ -181,7 +181,7 @@ func New(cfg Config) *Client {
 	c.directTr = netproxy.NewTransport(nil)
 	c.directTr.DialTLSContext = tolerantDialTLS(nil)
 	c.directTr.ForceAttemptHTTP2 = true // a custom TLS dial turns HTTP/2 off otherwise
-	c.api = &http.Client{Transport: relayTransport{c, netproxy.WithReleaseMirror(c.tr)}, Timeout: apiTimeout}
+	c.api = &http.Client{Transport: relayTransport{c, netproxy.WithReleaseMirror(&mediaRoundTripper{c: c, noSlowSwitch: true})}, Timeout: apiTimeout}
 	c.media = &http.Client{Transport: relayTransport{c, &mediaRoundTripper{c: c}}}
 	c.liveMedia = &http.Client{Transport: relayTransport{c, &mediaRoundTripper{c: c, proxyFirst: true}}}
 	return c
@@ -236,8 +236,9 @@ func (c *Client) markProxyHost(host string) {
 // geo-blocked (403/404) by an overseas proxy, and automatically falls back to
 // the proxy (remembering the host for 30m) when it is only reachable that way.
 type mediaRoundTripper struct {
-	c          *Client
-	proxyFirst bool
+	c            *Client
+	proxyFirst   bool
+	noSlowSwitch bool
 }
 
 func (m *mediaRoundTripper) RoundTrip(req *http.Request) (*http.Response, error) {
@@ -260,6 +261,34 @@ func (m *mediaRoundTripper) RoundTrip(req *http.Request) (*http.Response, error)
 			resp.Body = &releaseOnClose{ReadCloser: resp.Body, release: release}
 			return resp, nil
 		}
+	}
+	if m.noSlowSwitch {
+		resp, err := m.c.tr.RoundTrip(req)
+		if err == nil && (resp == nil || resp.StatusCode < 400) {
+			return resp, err
+		}
+		if (req.Method == http.MethodGet || req.Method == http.MethodHead) && req.Context().Err() == nil && !isDirectHost(req.URL.Hostname()) {
+			px, _ := m.c.proxyFor(req)
+			var alt *http.Transport
+			if px != nil {
+				// Proxy path failed or rejected; try direct path.
+				alt = m.c.directTr
+			} else if mpx, _ := m.c.mediaProxyFor(req); mpx != nil {
+				// Direct path failed or rejected; try proxy path.
+				alt = m.c.mediaProxyTr
+			}
+			if alt != nil {
+				if resp2, err2 := alt.RoundTrip(req.Clone(req.Context())); err2 == nil && resp2 != nil && resp2.StatusCode >= 200 && resp2.StatusCode < 400 {
+					if resp != nil && resp.Body != nil {
+						resp.Body.Close()
+					}
+					return resp2, nil
+				} else if resp2 != nil && resp2.Body != nil {
+					resp2.Body.Close()
+				}
+			}
+		}
+		return resp, err
 	}
 	if isDirectHost(req.URL.Hostname()) {
 		return m.c.directTr.RoundTrip(req)
@@ -291,7 +320,7 @@ func (m *mediaRoundTripper) RoundTrip(req *http.Request) (*http.Response, error)
 	canFallback := req.Method == http.MethodGet || req.Method == http.MethodHead
 	needFallback := err != nil || (resp != nil && resp.StatusCode >= 400)
 	if !canFallback || !needFallback || req.Context().Err() != nil {
-		if err == nil && resp != nil && req.Method == http.MethodGet &&
+		if !m.noSlowSwitch && err == nil && resp != nil && req.Method == http.MethodGet &&
 			(resp.StatusCode == http.StatusOK || resp.StatusCode == http.StatusPartialContent) &&
 			(resp.ContentLength < 0 || resp.ContentLength >= slowDirectMinBodyBytes) &&
 			resp.Body != nil {
