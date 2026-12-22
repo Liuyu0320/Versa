@@ -82,7 +82,9 @@ jobs:
               -scheme Versa \
               -sdk iphonesimulator \
               -destination "id=$SIM_ID" \
-              CODE_SIGNING_ALLOWED=NO \
+              CODE_SIGNING_ALLOWED=YES \
+              CODE_SIGN_IDENTITY="-" \
+              DEVELOPMENT_TEAM="" \
               test 2>&1 | tee "$LOG"
             RC=$?
           else
@@ -91,7 +93,9 @@ jobs:
               -scheme Versa \
               -sdk iphonesimulator \
               -destination "generic/platform=iOS Simulator" \
-              CODE_SIGNING_ALLOWED=NO \
+              CODE_SIGNING_ALLOWED=YES \
+              CODE_SIGN_IDENTITY="-" \
+              DEVELOPMENT_TEAM="" \
               build-for-testing 2>&1 | tee "$LOG"
             RC=$?
           fi
