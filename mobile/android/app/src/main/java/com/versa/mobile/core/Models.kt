@@ -31,7 +31,7 @@ enum class Mode(
     val vertical: Boolean,
     @DrawableRes val icon: Int,
 ) {
-    @SerialName("tvbox") TVBOX("TVbox", "影视", 0xFF0EA5E9, false, R.drawable.mode_tvbox),
+    @SerialName("tvbox") TVBOX("TVbox", "TVbox", 0xFFFB7299, false, R.drawable.mode_tvbox),
     @SerialName("bili") BILI("Bilibili", "哔哩哔哩", 0xFFFB7299, false, R.drawable.mode_bili),
     @SerialName("hongguo") HONGGUO("红果", "红果短剧", 0xFFFF4D4F, true, R.drawable.mode_hongguo),
     @SerialName("renren") RENREN("Renren", "人人视频", 0xFF00B2FF, false, R.drawable.mode_renren),

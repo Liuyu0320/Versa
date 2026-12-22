@@ -91,4 +91,27 @@ class MobileNavigationAndBrowseTest {
         ) as ApkInstallEvent.Failed
         assertTrue(otherErr.message.contains("INSTALL_FAILED_OLDER_SDK"))
     }
+
+    @Test
+    fun localFavoritesExportImportMergeAndThemeStylesWork() {
+        assertTrue(isLoginFreeMode(Mode.TVBOX))
+        assertFalse(isLoginFreeMode(Mode.BILI))
+        assertEquals("TVbox", Mode.TVBOX.fallbackLabel)
+        assertTrue(cloudFollowChannelsFor(Mode.BILI).any { it.first == "dynamic" })
+        assertTrue(cloudFollowChannelsFor(Mode.TVBOX).isEmpty())
+
+        val c1 = LocalFavoriteEntry(MediaCard(Mode.TVBOX, "vod-1", title = "流浪地球"), savedAtMs = 100L)
+        val c2 = LocalFavoriteEntry(MediaCard(Mode.TVBOX, "vod-2", title = "三体"), savedAtMs = 200L)
+        val json = LocalFavoritesCodec.encodeBackup(listOf(c1, c2), nowMs = 999L)
+        val decoded = LocalFavoritesCodec.decodeBackup(json).getOrThrow()
+        assertEquals(2, decoded.size)
+
+        val (merged, added) = LocalFavoritesCodec.merge(listOf(c1), decoded)
+        assertEquals(1, added)
+        assertEquals(2, merged.size)
+        assertEquals("vod-2", merged.first().card.id)
+
+        assertEquals(com.versa.mobile.ui.theme.AppThemeStyle.PORCELAIN_LIGHT, com.versa.mobile.ui.theme.AppThemeStyle.fromId("porcelain_light"))
+        assertEquals(com.versa.mobile.ui.theme.AppThemeStyle.BILI_DARK, com.versa.mobile.ui.theme.AppThemeStyle.fromId("unknown"))
+    }
 }

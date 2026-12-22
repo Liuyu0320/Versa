@@ -1021,12 +1021,22 @@ private fun BilibiliPortraitIntroPane(
                             onClick = { vm.interact(InteractAction.LIKE) },
                         )
                     }
-                    if (session.actions.canCollect) {
+                    val localFavMode = com.versa.mobile.ui.isLoginFreeMode(session.source)
+                    val localFav = localFavMode && vm.isLocalFavorite(session.source, session.id)
+                    if (session.actions.canCollect || localFavMode) {
+                        val isCol = if (localFavMode) localFav else session.actions.collected
                         BilibiliActionBtn(
-                            icon = if (session.actions.collected) Icons.Filled.Bookmark else Icons.Outlined.BookmarkBorder,
-                            label = if (session.actions.collected) "已收藏" else "收藏",
-                            active = session.actions.collected,
-                            onClick = { vm.interact(InteractAction.COLLECT) },
+                            icon = if (isCol) Icons.Filled.Bookmark else Icons.Outlined.BookmarkBorder,
+                            label = if (isCol) "已收藏" else "收藏",
+                            active = isCol,
+                            onClick = {
+                                if (localFavMode) {
+                                    val c = card ?: MediaCard(source = session.source, id = session.id, title = session.title, cover = session.cover)
+                                    vm.toggleLocalFavorite(c)
+                                } else {
+                                    vm.interact(InteractAction.COLLECT)
+                                }
+                            },
                         )
                     }
                     BilibiliActionBtn(

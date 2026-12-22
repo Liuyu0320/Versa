@@ -1,5 +1,6 @@
 package com.versa.mobile.ui
 
+import androidx.activity.compose.LocalActivity
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -28,17 +29,19 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Bookmark
+import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Person
-import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Pause
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.PlayArrow
-import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -50,6 +53,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
@@ -63,6 +67,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.view.WindowCompat
 import com.versa.mobile.core.ToastLevel
 import com.versa.mobile.player.LongPlayerScreen
 import com.versa.mobile.player.ShortFeedScreen
@@ -77,13 +82,26 @@ val LocalEnterPip = staticCompositionLocalOf<() -> Unit> { {} }
 fun AppRoot(vm: MobileViewModel) {
     val accent = accentOf(vm.mode, vm.modeInfo())
     val view = LocalView.current
+    val activity = LocalActivity.current
     val keepAwake = vm.playback.isPlaying && !vm.playback.isAudioSession &&
         (vm.topOverlay is OverlayRoute.LongPlayer || vm.topOverlay == OverlayRoute.ShortFeed)
     DisposableEffect(view, keepAwake) {
         view.keepScreenOn = keepAwake
         onDispose { view.keepScreenOn = false }
     }
-    VersaMobileTheme(accent = accent, oledBlack = vm.settings.oledPureBlack) {
+    VersaMobileTheme(
+        accent = accent,
+        themeStyle = vm.themeStyle,
+        oledBlack = vm.settings.oledPureBlack && !vm.themeStyle.palette.isLight,
+    ) {
+        val isLight = VersaColors.isLight
+        val inDarkPlayer = vm.topOverlay is OverlayRoute.LongPlayer || vm.topOverlay == OverlayRoute.ShortFeed
+        SideEffect {
+            val window = activity?.window ?: return@SideEffect
+            val ctrl = WindowCompat.getInsetsController(window, window.decorView)
+            ctrl.isAppearanceLightStatusBars = isLight && !inDarkPlayer
+            ctrl.isAppearanceLightNavigationBars = isLight && !inDarkPlayer
+        }
         CompositionLocalProvider(
             LocalImageLoader provides vm.imageLoader,
             LocalCoverUrl provides vm::coverUrl,
@@ -115,6 +133,7 @@ fun AppRoot(vm: MobileViewModel) {
 
 @Composable
 private fun MobileMainContent(vm: MobileViewModel) {
+    val loginFree = isLoginFreeMode(vm.mode)
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         bottomBar = {
@@ -131,6 +150,7 @@ private fun MobileMainContent(vm: MobileViewModel) {
                 }
                 VideoAppBottomBar(
                     selectedTab = vm.tab,
+                    loginFreeMode = loginFree,
                     hasUpdateBadge = vm.hasAvailableUpdate,
                     onSelect = vm::selectTab,
                 )
@@ -140,7 +160,7 @@ private fun MobileMainContent(vm: MobileViewModel) {
         Box(Modifier.fillMaxSize().padding(innerPadding)) {
             when (vm.tab) {
                 HomeTab.BROWSE -> BrowseScreen(vm)
-                HomeTab.SEARCH -> SearchScreen(vm)
+                HomeTab.FOLLOW -> FollowFavoritesScreen(vm)
                 HomeTab.HISTORY -> HistoryScreen(vm)
                 HomeTab.SETTINGS -> SettingsScreen(vm)
             }
@@ -148,6 +168,9 @@ private fun MobileMainContent(vm: MobileViewModel) {
     }
 
     when (val top = vm.topOverlay) {
+        OverlayRoute.Search -> Box(Modifier.fillMaxSize().background(VersaColors.ground).safeDrawingPadding()) {
+            SearchScreen(vm)
+        }
         is OverlayRoute.Detail -> DetailScreen(vm)
         is OverlayRoute.LongPlayer -> LongPlayerScreen(vm, live = top.live)
         OverlayRoute.ShortFeed -> ShortFeedScreen(vm)
@@ -166,12 +189,12 @@ private fun MobileMainContent(vm: MobileViewModel) {
 }
 
 /**
- * Mainstream video-app bottom navigation bar (Bilibili / Tencent Video style):
- * Filled active icon tinted with current platform accent + Outlined inactive icons.
+ * Bottom navigation bar in exact order: 首页 / 关注(免登录平台显示为收藏) / 历史 / 我的.
  */
 @Composable
 private fun VideoAppBottomBar(
     selectedTab: HomeTab,
+    loginFreeMode: Boolean,
     hasUpdateBadge: Boolean,
     onSelect: (HomeTab) -> Unit,
 ) {
@@ -193,9 +216,14 @@ private fun VideoAppBottomBar(
             HomeTab.entries.forEach { t ->
                 val selected = selectedTab == t
                 val tint = if (selected) accent else VersaColors.textDim
+                val label = if (t == HomeTab.FOLLOW && loginFreeMode) "收藏" else t.label
                 val icon = when (t) {
                     HomeTab.BROWSE -> if (selected) Icons.Filled.Home else Icons.Outlined.Home
-                    HomeTab.SEARCH -> if (selected) Icons.Filled.Search else Icons.Outlined.Search
+                    HomeTab.FOLLOW -> if (loginFreeMode) {
+                        if (selected) Icons.Filled.Bookmark else Icons.Outlined.BookmarkBorder
+                    } else {
+                        if (selected) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder
+                    }
                     HomeTab.HISTORY -> if (selected) Icons.Filled.History else Icons.Outlined.History
                     HomeTab.SETTINGS -> if (selected) Icons.Filled.Person else Icons.Outlined.Person
                 }
@@ -209,7 +237,7 @@ private fun VideoAppBottomBar(
                     verticalArrangement = Arrangement.Center,
                 ) {
                     Box {
-                        Icon(icon, contentDescription = t.label, tint = tint, modifier = Modifier.size(23.dp))
+                        Icon(icon, contentDescription = label, tint = tint, modifier = Modifier.size(23.dp))
                         if (t == HomeTab.SETTINGS && hasUpdateBadge) {
                             Box(
                                 Modifier
@@ -222,7 +250,7 @@ private fun VideoAppBottomBar(
                     }
                     Spacer(Modifier.height(2.dp))
                     Text(
-                        text = t.label,
+                        text = label,
                         fontSize = 10.sp,
                         lineHeight = 12.sp,
                         fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
@@ -298,7 +326,7 @@ private fun ToastBanner(toast: ToastUi?, modifier: Modifier = Modifier) {
         val fg = when (t.level) {
             ToastLevel.ERROR -> VersaColors.danger
             ToastLevel.WARN -> VersaColors.warn
-            ToastLevel.INFO -> VersaColors.text
+            ToastLevel.INFO -> Color.White
         }
         Surface(
             color = Color(0xEB222530),
@@ -306,7 +334,7 @@ private fun ToastBanner(toast: ToastUi?, modifier: Modifier = Modifier) {
             shadowElevation = 10.dp,
             modifier = Modifier
                 .padding(horizontal = 24.dp)
-                .border(0.5.dp, VersaColors.glassBorder, RoundedCornerShape(22.dp)),
+                .border(0.5.dp, Color(0x28FFFFFF), RoundedCornerShape(22.dp)),
         ) {
             Text(
                 text = t.message,

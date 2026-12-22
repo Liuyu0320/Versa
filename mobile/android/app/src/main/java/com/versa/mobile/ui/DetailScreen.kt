@@ -245,24 +245,33 @@ private fun androidx.compose.foundation.lazy.LazyListScope.detailBody(vm: Mobile
                         Text("投屏", maxLines = 1)
                     }
                 }
-                if (det.canCollect) {
+                val localFavMode = isLoginFreeMode(source)
+                val detailCard = det.card ?: ui.card
+                val localFavorited = localFavMode && vm.isLocalFavorite(source, detailCard.id)
+                if (det.canCollect || localFavMode) {
+                    val collected = if (localFavMode) localFavorited else det.collected
                     val label = when {
-                        book -> if (det.collected) "已在书架" else "加入书架"
-                        audio -> if (det.collected) "已订阅" else "订阅"
-                        else -> if (det.collected) "已收藏" else "收藏"
+                        localFavMode -> if (collected) "已收藏" else "本地收藏"
+                        book -> if (collected) "已在书架" else "加入书架"
+                        audio -> if (collected) "已订阅" else "订阅"
+                        else -> if (collected) "已收藏" else "收藏"
                     }
                     OutlinedButton(
-                        onClick = { vm.toggleDetailAction(InteractAction.COLLECT) },
+                        onClick = {
+                            if (localFavMode) vm.toggleLocalFavorite(detailCard)
+                            else vm.toggleDetailAction(InteractAction.COLLECT)
+                        },
                         shape = RoundedCornerShape(12.dp),
                         modifier = Modifier.weight(1f),
                     ) {
                         Icon(
-                            if (det.collected) Icons.Outlined.Bookmark else Icons.Outlined.BookmarkBorder,
+                            if (collected) Icons.Outlined.Bookmark else Icons.Outlined.BookmarkBorder,
                             contentDescription = null,
+                            tint = if (collected) LocalAccent.current else VersaColors.text,
                             modifier = Modifier.size(16.dp),
                         )
                         Spacer(Modifier.width(4.dp))
-                        Text(label)
+                        Text(label, maxLines = 1)
                     }
                 }
                 if (det.canFollow) {

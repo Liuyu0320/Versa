@@ -27,13 +27,14 @@ import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Apps
 import androidx.compose.material.icons.outlined.Cast
 import androidx.compose.material.icons.outlined.CastConnected
 import androidx.compose.material.icons.outlined.CheckCircle
+import androidx.compose.material.icons.outlined.Headphones
 import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -68,111 +69,35 @@ import com.versa.mobile.ui.theme.LocalAccent
 import com.versa.mobile.ui.theme.VersaColors
 import com.versa.mobile.ui.theme.accentOf
 
+/**
+ * Platform-authentic homepage:
+ * - Top-left icon ALWAYS opens PlatformPickerSheet to switch platforms.
+ * - Each platform adopts its native mobile app header, tabs, and feed card style:
+ *   * TVbox & Bilibili: Bilibili search pill header + pink/accent underline tabs + 2-col/3-col cards
+ *   * Douyin / TikTok / Hongguo: Minimal centered channel tabs + 2-col immersive vertical discovery cards
+ *   * YouTube: Brand wordmark + Cast/Search icons + rounded-rect chips + 1-col full-width 16:9 feed cards
+ *   * Fanqie: Bookstore search bar + 1-col horizontal book cards (cover + synopsis + gold score)
+ *   * Ximalaya: Square 1:1 rounded podcast album covers
+ *   * Live / Renren: Native live-room & cinema-poster feeds
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun BrowseScreen(vm: MobileViewModel) {
+    val mode = vm.mode
     val info = vm.modeInfo()
-    val visibleModes = ModeGroup.visibleModes(vm.hiddenModes)
     val accent = LocalAccent.current
+    val shortVideoStyle = mode == Mode.DOUYIN || mode == Mode.TIKTOK || mode == Mode.HONGGUO
+    val channelsReady = (vm.channels as? Load.Ready)?.value.orEmpty()
 
     Column(Modifier.fillMaxSize()) {
-        // Row 1: Bilibili / Tencent Video top bar (Brand icon + Search pill + Cast + All Platforms)
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .background(VersaColors.surface)
-                .padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            Image(
-                painterResource(vm.mode.icon),
-                contentDescription = info.label,
-                modifier = Modifier
-                    .size(30.dp)
-                    .clip(RoundedCornerShape(8.dp))
-                    .clickable { vm.modePickerOpen = true },
-            )
-            // Integrated search pill bar (tapping opens Search directly)
-            Row(
-                modifier = Modifier
-                    .weight(1f)
-                    .height(36.dp)
-                    .clip(RoundedCornerShape(18.dp))
-                    .background(VersaColors.surfaceHigh)
-                    .clickable { vm.selectTab(HomeTab.SEARCH) }
-                    .padding(horizontal = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(7.dp),
-            ) {
-                Icon(Icons.Outlined.Search, contentDescription = null, tint = VersaColors.textDim, modifier = Modifier.size(17.dp))
-                Text(
-                    text = "搜索 ${info.label}、全网影视、番剧、直播…",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = VersaColors.textFaint,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-            CupertinoCircleButton(
-                icon = if (vm.cast.active) Icons.Outlined.CastConnected else Icons.Outlined.Cast,
-                contentDescription = "投屏到电视",
-                tint = if (vm.cast.active) accent else VersaColors.text,
-                containerColor = if (vm.cast.active) accent.copy(alpha = 0.2f) else VersaColors.surfaceHigh,
-                size = 34.dp,
-                onClick = {
-                    if (vm.cast.active) vm.openCastRemote() else vm.openCastPicker()
-                },
-            )
-            CupertinoCircleButton(
-                icon = Icons.Outlined.Apps,
-                contentDescription = "全部平台",
-                tint = VersaColors.textDim,
-                size = 34.dp,
-                onClick = { vm.modePickerOpen = true },
-            )
+        // Platform-tailored Top Header (Top-left logo ALWAYS switches platforms!)
+        when {
+            shortVideoStyle -> ShortVideoTopHeader(vm, channelsReady)
+            mode == Mode.YOUTUBE -> YouTubeTopHeader(vm)
+            else -> BilibiliStyleTopHeader(vm, info)
         }
 
-        // Row 2: Direct scrollable platform switcher tabs (1-tap switch between TVBox/B站/抖音/红果/直播...)
-        LazyRow(
-            modifier = Modifier
-                .fillMaxWidth()
-                .background(VersaColors.surface),
-            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 2.dp),
-            horizontalArrangement = Arrangement.spacedBy(16.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            items(visibleModes, key = { it.id }) { m ->
-                val mInfo = vm.modeInfo(m)
-                val selected = vm.mode == m
-                val mAccent = accentOf(m, mInfo)
-                Column(
-                    modifier = Modifier
-                        .clickable { vm.chooseMode(m) }
-                        .padding(top = 4.dp, bottom = 5.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                ) {
-                    Text(
-                        text = mInfo.label,
-                        style = if (selected) MaterialTheme.typography.titleMedium else MaterialTheme.typography.bodyMedium,
-                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
-                        color = if (selected) VersaColors.text else VersaColors.textDim,
-                        maxLines = 1,
-                    )
-                    Spacer(Modifier.height(4.dp))
-                    Box(
-                        Modifier
-                            .width(if (selected) 18.dp else 0.dp)
-                            .height(2.5.dp)
-                            .clip(RoundedCornerShape(2.dp))
-                            .background(if (selected) mAccent else Color.Transparent),
-                    )
-                }
-            }
-        }
-        CupertinoHairline()
-
-        // Update notice pill if GitHub has a newer APK
+        // Update notice pill when a newer GitHub APK is ready
         val foundUpdate = (vm.update as? UpdateUi.Found)?.update
         if (foundUpdate != null) {
             Surface(
@@ -189,7 +114,7 @@ fun BrowseScreen(vm: MobileViewModel) {
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
-                        "发现新版本 v${foundUpdate.latest} · 点击立即更新",
+                        "发现新版本 v${foundUpdate.latest} · 点击一键更新",
                         style = MaterialTheme.typography.labelMedium,
                         color = VersaColors.systemBlue,
                         modifier = Modifier.weight(1f),
@@ -199,14 +124,12 @@ fun BrowseScreen(vm: MobileViewModel) {
             }
         }
 
-        // Batch source auto-import subtle progress banner
-        if (vm.batchImport.running && vm.mode == Mode.TVBOX) {
+        // Subtle auto-import progress banner on TVbox
+        if (vm.batchImport.running && mode == Mode.TVBOX) {
             Surface(
                 shape = RoundedCornerShape(8.dp),
                 color = accent.copy(alpha = 0.14f),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 4.dp),
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
             ) {
                 Text(
                     "正在自动导入片源 (${vm.batchImport.done}/${vm.batchImport.total}) · ${vm.batchImport.currentName}",
@@ -221,18 +144,21 @@ fun BrowseScreen(vm: MobileViewModel) {
 
         when (val ch = vm.channels) {
             Load.Loading -> LoadingView("正在加载 ${info.label}…")
-            is Load.Failed -> ErrorView(vm, ch.error) { vm.selectMode(vm.mode) }
+            is Load.Failed -> ErrorView(vm, ch.error) { vm.selectMode(mode) }
             is Load.Ready -> {
                 if (ch.value.isEmpty()) {
                     StatusView("该平台暂无可用频道")
                 } else {
-                    ChannelTabStrip(
-                        tabs = ch.value,
-                        selectedId = vm.channelId,
-                        onSelect = { vm.selectChannel(it) },
-                    )
+                    if (!shortVideoStyle) {
+                        PlatformChannelBar(
+                            mode = mode,
+                            tabs = ch.value,
+                            selectedId = vm.channelId,
+                            onSelect = { vm.selectChannel(it) },
+                        )
+                    }
                     val activeTab = vm.currentChannel() ?: ch.value.first()
-                    val feedKey = vm.feedKey(vm.mode, activeTab.id)
+                    val feedKey = vm.feedKey(mode, activeTab.id)
                     val isRefreshing = vm.feeds[feedKey]?.load is Load.Loading && activeTab.kind != ChannelKind.SOURCES
                     PullToRefreshBox(
                         isRefreshing = isRefreshing,
@@ -242,7 +168,7 @@ fun BrowseScreen(vm: MobileViewModel) {
                         when {
                             activeTab.kind == ChannelKind.SOURCES -> TvboxSourcesPane(vm)
                             activeTab.kind == ChannelKind.DISK -> TvboxDiskPane(vm)
-                            activeTab.kind == ChannelKind.LIVE && vm.mode == Mode.TVBOX -> TvboxLiveGroupsPane(vm)
+                            activeTab.kind == ChannelKind.LIVE && mode == Mode.TVBOX -> TvboxLiveGroupsPane(vm)
                             else -> FeedPane(vm, activeTab)
                         }
                     }
@@ -252,36 +178,214 @@ fun BrowseScreen(vm: MobileViewModel) {
     }
 }
 
-/** Compact Bilibili/Tencent-style channel pill strip with soft accent highlight. */
+/** Bilibili-style top bar (used by TVbox, Bilibili, Live, Renren, Ximalaya, Fanqie). */
 @Composable
-private fun ChannelTabStrip(
+private fun BilibiliStyleTopHeader(vm: MobileViewModel, info: ModeInfo) {
+    val accent = LocalAccent.current
+    val hint = when (vm.mode) {
+        Mode.TVBOX -> "搜索 TVbox 全源电影、电视剧、动漫…"
+        Mode.BILI -> "搜索哔哩哔哩视频、番剧、UP主…"
+        Mode.FANQIE -> "搜索小说书名、作者、主角…"
+        Mode.XIMALAYA -> "搜索有声书、相声、播客…"
+        Mode.LIVE -> "搜索主播、直播间…"
+        else -> "搜索 ${info.label} 热门内容…"
+    }
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .background(VersaColors.surface)
+            .padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        PlatformSwitchCornerChip(vm, showLabel = false)
+        Row(
+            modifier = Modifier
+                .weight(1f)
+                .height(36.dp)
+                .clip(RoundedCornerShape(18.dp))
+                .background(VersaColors.surfaceHigh)
+                .clickable { vm.openSearch() }
+                .padding(horizontal = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(7.dp),
+        ) {
+            Icon(Icons.Outlined.Search, contentDescription = null, tint = VersaColors.textDim, modifier = Modifier.size(17.dp))
+            Text(hint, style = MaterialTheme.typography.bodySmall, color = VersaColors.textFaint, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        CupertinoCircleButton(
+            icon = if (vm.cast.active) Icons.Outlined.CastConnected else Icons.Outlined.Cast,
+            contentDescription = "投屏到电视",
+            tint = if (vm.cast.active) accent else VersaColors.text,
+            containerColor = if (vm.cast.active) accent.copy(alpha = 0.2f) else VersaColors.surfaceHigh,
+            size = 34.dp,
+            onClick = { if (vm.cast.active) vm.openCastRemote() else vm.openCastPicker() },
+        )
+    }
+}
+
+/** YouTube native top bar: Left platform logo + bold YouTube wordmark, Right Cast + Search icons. */
+@Composable
+private fun YouTubeTopHeader(vm: MobileViewModel) {
+    val accent = LocalAccent.current
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .background(VersaColors.surface)
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        PlatformSwitchCornerChip(vm, showLabel = true)
+        Spacer(Modifier.weight(1f))
+        CupertinoCircleButton(
+            icon = if (vm.cast.active) Icons.Outlined.CastConnected else Icons.Outlined.Cast,
+            contentDescription = "投屏",
+            tint = if (vm.cast.active) accent else VersaColors.text,
+            containerColor = Color.Transparent,
+            size = 36.dp,
+            onClick = { if (vm.cast.active) vm.openCastRemote() else vm.openCastPicker() },
+        )
+        CupertinoCircleButton(
+            icon = Icons.Outlined.Search,
+            contentDescription = "搜索",
+            tint = VersaColors.text,
+            containerColor = Color.Transparent,
+            size = 36.dp,
+            onClick = { vm.openSearch() },
+        )
+    }
+}
+
+/** Douyin / TikTok / Hongguo native top bar: Left platform icon + Centered channel tabs + Right Search icon. */
+@Composable
+private fun ShortVideoTopHeader(vm: MobileViewModel, tabs: List<ChannelTab>) {
+    val accent = LocalAccent.current
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .background(VersaColors.surface)
+            .padding(horizontal = 12.dp, vertical = 7.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        PlatformSwitchCornerChip(vm, showLabel = false)
+        LazyRow(
+            modifier = Modifier.weight(1f),
+            horizontalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterHorizontally),
+            verticalAlignment = Alignment.CenterVertically,
+            contentPadding = PaddingValues(horizontal = 6.dp),
+        ) {
+            items(tabs, key = { it.id }) { tab ->
+                val selected = tab.id == vm.channelId
+                Column(
+                    modifier = Modifier.clickable { vm.selectChannel(tab) }.padding(vertical = 3.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Text(
+                        text = tab.title,
+                        style = if (selected) MaterialTheme.typography.titleMedium else MaterialTheme.typography.bodyMedium,
+                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+                        color = if (selected) VersaColors.text else VersaColors.textDim,
+                    )
+                    Spacer(Modifier.height(3.dp))
+                    Box(
+                        Modifier
+                            .width(if (selected) 18.dp else 0.dp)
+                            .height(2.5.dp)
+                            .clip(RoundedCornerShape(2.dp))
+                            .background(if (selected) accent else Color.Transparent),
+                    )
+                }
+            }
+        }
+        CupertinoCircleButton(
+            icon = Icons.Outlined.Search,
+            contentDescription = "搜索",
+            tint = VersaColors.text,
+            containerColor = Color.Transparent,
+            size = 34.dp,
+            onClick = { vm.openSearch() },
+        )
+    }
+    CupertinoHairline()
+}
+
+/** Platform-native channel tab strip: Bilibili underline tabs vs YouTube rounded-rect chips. */
+@Composable
+private fun PlatformChannelBar(
+    mode: Mode,
     tabs: List<ChannelTab>,
     selectedId: String?,
     onSelect: (ChannelTab) -> Unit,
 ) {
     val accent = LocalAccent.current
-    LazyRow(
-        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 7.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        items(tabs, key = { it.id }) { tab ->
-            val selected = tab.id == selectedId
-            Surface(
-                onClick = { onSelect(tab) },
-                shape = RoundedCornerShape(16.dp),
-                color = if (selected) accent.copy(alpha = 0.2f) else VersaColors.surfaceCard,
+    val useUnderline = mode == Mode.TVBOX || mode == Mode.BILI || mode == Mode.FANQIE || mode == Mode.XIMALAYA
+    if (useUnderline) {
+        Column(Modifier.fillMaxWidth().background(VersaColors.surface)) {
+            LazyRow(
+                contentPadding = PaddingValues(horizontal = 14.dp),
+                horizontalArrangement = Arrangement.spacedBy(20.dp),
+                modifier = Modifier.fillMaxWidth(),
             ) {
-                Text(
-                    text = tab.title,
-                    style = MaterialTheme.typography.labelLarge.copy(
-                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                    ),
-                    color = if (selected) accent else VersaColors.textDim,
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                )
+                items(tabs, key = { it.id }) { tab ->
+                    val selected = tab.id == selectedId
+                    Column(
+                        modifier = Modifier
+                            .clickable { onSelect(tab) }
+                            .padding(top = 8.dp, bottom = 5.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        Text(
+                            text = tab.title,
+                            style = if (selected) MaterialTheme.typography.titleSmall else MaterialTheme.typography.bodyMedium,
+                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+                            color = if (selected) accent else VersaColors.textDim,
+                        )
+                        Spacer(Modifier.height(5.dp))
+                        Box(
+                            Modifier
+                                .width(if (selected) 20.dp else 0.dp)
+                                .height(2.5.dp)
+                                .clip(RoundedCornerShape(2.dp))
+                                .background(if (selected) accent else Color.Transparent),
+                        )
+                    }
+                }
+            }
+            CupertinoHairline()
+        }
+    } else {
+        // YouTube / Live / Renren rounded-rectangle chip strip
+        LazyRow(
+            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 7.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.fillMaxWidth().background(VersaColors.surface),
+        ) {
+            items(tabs, key = { it.id }) { tab ->
+                val selected = tab.id == selectedId
+                val chipShape = if (mode == Mode.YOUTUBE) RoundedCornerShape(8.dp) else RoundedCornerShape(16.dp)
+                val bg = when {
+                    selected && mode == Mode.YOUTUBE -> VersaColors.text
+                    selected -> accent.copy(alpha = 0.2f)
+                    else -> VersaColors.surfaceHigh
+                }
+                val fg = when {
+                    selected && mode == Mode.YOUTUBE -> VersaColors.ground
+                    selected -> accent
+                    else -> VersaColors.textDim
+                }
+                Surface(onClick = { onSelect(tab) }, shape = chipShape, color = bg) {
+                    Text(
+                        text = tab.title,
+                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal),
+                        color = fg,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                    )
+                }
             }
         }
+        CupertinoHairline()
     }
 }
 
@@ -315,9 +419,10 @@ private fun ShelvesFeed(vm: MobileViewModel, key: String, page: FeedPage) {
         StatusView("这里还没有内容")
         return
     }
+    val localFavEnabled = isLoginFreeMode(vm.mode)
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(top = 4.dp, bottom = 24.dp),
+        contentPadding = PaddingValues(top = 8.dp, bottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(18.dp),
     ) {
         page.hero?.let { hero ->
@@ -327,7 +432,11 @@ private fun ShelvesFeed(vm: MobileViewModel, key: String, page: FeedPage) {
         }
         items(shelves, key = { it.id }) { shelf ->
             val aspect = if (vm.mode.vertical && shelf.aspect == Aspect.LANDSCAPE) Aspect.VERTICAL else shelf.aspect
-            val cardW = if (aspect == Aspect.LANDSCAPE) 196.dp else 112.dp
+            val cardW = when {
+                vm.mode == Mode.XIMALAYA -> 112.dp
+                aspect == Aspect.LANDSCAPE -> 196.dp
+                else -> 112.dp
+            }
             Column {
                 SectionHeader(shelf.title)
                 LazyRow(
@@ -335,12 +444,21 @@ private fun ShelvesFeed(vm: MobileViewModel, key: String, page: FeedPage) {
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     itemsIndexed(shelf.items, key = { i, c -> "${c.source.id}:${c.id}:$i" }) { _, card ->
-                        MediaPosterCard(
-                            card = card,
-                            aspect = aspect,
-                            width = cardW,
-                            onClick = { vm.openCard(card, shelf.items, if (shelf.id == "all") key else null) },
-                        )
+                        if (vm.mode == Mode.XIMALAYA) {
+                            XimalayaAlbumCard(
+                                card = card,
+                                width = cardW,
+                                onClick = { vm.openCard(card, shelf.items, if (shelf.id == "all") key else null) },
+                            )
+                        } else {
+                            MediaPosterCard(
+                                card = card,
+                                aspect = aspect,
+                                width = cardW,
+                                onClick = { vm.openCard(card, shelf.items, if (shelf.id == "all") key else null) },
+                                onLongClick = if (localFavEnabled) ({ vm.toggleLocalFavorite(card) }) else null,
+                            )
+                        }
                     }
                 }
             }
@@ -348,7 +466,6 @@ private fun ShelvesFeed(vm: MobileViewModel, key: String, page: FeedPage) {
     }
 }
 
-/** Compact Tencent Video style hero showcase banner (2:1 cinema aspect). */
 @Composable
 private fun HeroBannerCard(card: MediaCard, onClick: () -> Unit) {
     val accent = LocalAccent.current
@@ -357,7 +474,7 @@ private fun HeroBannerCard(card: MediaCard, onClick: () -> Unit) {
             .fillMaxWidth()
             .padding(horizontal = 12.dp)
             .aspectRatio(2.0f)
-            .clip(RoundedCornerShape(14.dp))
+            .clip(RoundedCornerShape(12.dp))
             .background(VersaColors.surfaceCard)
             .clickable(onClick = onClick),
     ) {
@@ -375,32 +492,19 @@ private fun HeroBannerCard(card: MediaCard, onClick: () -> Unit) {
             }
         }
         Row(
-            Modifier
-                .align(Alignment.BottomStart)
-                .fillMaxWidth()
-                .padding(12.dp),
+            Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(12.dp),
             verticalAlignment = Alignment.Bottom,
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                Text(
-                    card.title,
-                    style = MaterialTheme.typography.titleLarge,
-                    color = Color.White,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
+                Text(card.title, style = MaterialTheme.typography.titleLarge, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 val meta = listOf(card.score.takeIf { it.isNotEmpty() }?.let { "★ $it" }, card.author, card.subtitle)
                     .filter { !it.isNullOrEmpty() }.joinToString(" · ")
                 if (meta.isNotEmpty()) {
                     Text(meta, style = MaterialTheme.typography.bodySmall, color = Color(0xCCFFFFFF), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
-            Surface(
-                onClick = onClick,
-                shape = RoundedCornerShape(18.dp),
-                color = accent,
-            ) {
+            Surface(onClick = onClick, shape = RoundedCornerShape(18.dp), color = accent) {
                 Row(
                     Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -436,9 +540,11 @@ private fun GridFeed(vm: MobileViewModel, key: String, tab: ChannelTab, page: Fe
     }
     val mode = vm.mode
     val accent = LocalAccent.current
+    val localFavEnabled = isLoginFreeMode(mode)
+
     Column(Modifier.fillMaxSize()) {
         if (page.filters.isNotEmpty()) {
-            Column(Modifier.padding(bottom = 4.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+            Column(Modifier.padding(top = 6.dp, bottom = 4.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                 page.filters.forEach { group ->
                     LazyRow(
                         contentPadding = PaddingValues(horizontal = 12.dp),
@@ -482,7 +588,14 @@ private fun GridFeed(vm: MobileViewModel, key: String, tab: ChannelTab, page: Fe
             return@Column
         }
         BoxWithConstraints(Modifier.fillMaxSize()) {
-            val columns = phoneGridColumns(maxWidth, aspect)
+            val singleColYouTube = mode == Mode.YOUTUBE && maxWidth < 600.dp
+            val singleColFanqie = mode == Mode.FANQIE && maxWidth < 600.dp
+            val twoColShort = (mode == Mode.DOUYIN || mode == Mode.TIKTOK || mode == Mode.HONGGUO) && maxWidth < 600.dp
+            val columns = when {
+                singleColYouTube || singleColFanqie -> 1
+                twoColShort -> 2
+                else -> phoneGridColumns(maxWidth, aspect)
+            }
             val grid = rememberLazyGridState()
             if (page.hasMore) {
                 LaunchedEffect(grid, key, page.nextCursor, columns, items.size) {
@@ -499,19 +612,237 @@ private fun GridFeed(vm: MobileViewModel, key: String, tab: ChannelTab, page: Fe
                 columns = GridCells.Fixed(columns),
                 state = grid,
                 modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(start = 10.dp, end = 10.dp, top = 6.dp, bottom = 24.dp),
-                horizontalArrangement = Arrangement.spacedBy(9.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
+                contentPadding = PaddingValues(
+                    start = if (singleColYouTube) 0.dp else 10.dp,
+                    end = if (singleColYouTube) 0.dp else 10.dp,
+                    top = 8.dp,
+                    bottom = 24.dp,
+                ),
+                horizontalArrangement = Arrangement.spacedBy(if (singleColYouTube) 0.dp else 9.dp),
+                verticalArrangement = Arrangement.spacedBy(if (singleColYouTube) 14.dp else 11.dp),
             ) {
                 itemsIndexed(items, key = { i, c -> "${c.source.id}:${c.id}:$i" }) { _, card ->
-                    MediaPosterCard(
-                        card = card,
-                        aspect = aspect,
-                        onClick = { vm.openCard(card, items, key) },
-                    )
+                    when {
+                        singleColYouTube -> YouTubeFeedCard(card) { vm.openCard(card, items, key) }
+                        singleColFanqie -> FanqieBookRowCard(card) { vm.openCard(card, items, key) }
+                        twoColShort -> DouyinVerticalCard(card) { vm.openCard(card, items, key) }
+                        mode == Mode.XIMALAYA -> XimalayaAlbumCard(card) { vm.openCard(card, items, key) }
+                        else -> MediaPosterCard(
+                            card = card,
+                            aspect = aspect,
+                            onClick = { vm.openCard(card, items, key) },
+                            onLongClick = if (localFavEnabled) ({ vm.toggleLocalFavorite(card) }) else null,
+                        )
+                    }
                 }
             }
         }
+    }
+}
+
+/** Authentic YouTube 1-column full-width 16:9 card with channel avatar and metadata. */
+@Composable
+private fun YouTubeFeedCard(card: MediaCard, onClick: () -> Unit) {
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .background(VersaColors.ground),
+    ) {
+        Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).background(VersaColors.surfaceCard)) {
+            CoverImage(LocalCoverUrl.current(card), Modifier.fillMaxSize())
+            if (card.isLive) {
+                Box(
+                    Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(8.dp)
+                        .background(VersaColors.danger, RoundedCornerShape(4.dp))
+                        .padding(horizontal = 6.dp, vertical = 2.dp),
+                ) {
+                    Text("LIVE", style = MaterialTheme.typography.labelSmall, color = Color.White, fontWeight = FontWeight.Bold)
+                }
+            } else if (card.durationSec > 0) {
+                Box(
+                    Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(8.dp)
+                        .background(Color(0xCC000000), RoundedCornerShape(4.dp))
+                        .padding(horizontal = 6.dp, vertical = 2.dp),
+                ) {
+                    Text(formatTime(card.durationSec.toLong()), style = MaterialTheme.typography.labelSmall, color = Color.White)
+                }
+            }
+        }
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.Top,
+        ) {
+            Box(
+                Modifier
+                    .size(36.dp)
+                    .clip(CircleShape)
+                    .background(VersaColors.surfaceHigh),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    card.author.ifBlank { "Y" }.take(1).uppercase(),
+                    style = MaterialTheme.typography.titleSmall,
+                    color = VersaColors.text,
+                    fontWeight = FontWeight.Bold,
+                )
+            }
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Text(
+                    card.title.ifBlank { "未命名" },
+                    style = MaterialTheme.typography.titleMedium,
+                    color = VersaColors.text,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                val meta = listOf(card.author, card.subtitle, card.badge).filter { it.isNotBlank() }.joinToString(" · ")
+                if (meta.isNotEmpty()) {
+                    Text(meta, style = MaterialTheme.typography.bodySmall, color = VersaColors.textDim, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
+        }
+    }
+}
+
+/** Douyin / TikTok / Hongguo immersive 2-column vertical card with bottom-overlaid title & author. */
+@Composable
+private fun DouyinVerticalCard(card: MediaCard, onClick: () -> Unit) {
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .aspectRatio(9f / 14f)
+            .clip(RoundedCornerShape(10.dp))
+            .background(VersaColors.surfaceCard)
+            .clickable(onClick = onClick),
+    ) {
+        CoverImage(LocalCoverUrl.current(card), Modifier.fillMaxSize())
+        Box(Modifier.fillMaxSize().background(BottomScrim))
+        if (card.badge.isNotEmpty() || card.isLive) {
+            Box(
+                Modifier
+                    .align(Alignment.TopStart)
+                    .padding(7.dp)
+                    .background(if (card.isLive) VersaColors.danger else Color(0xAA000000), RoundedCornerShape(5.dp))
+                    .padding(horizontal = 6.dp, vertical = 2.dp),
+            ) {
+                Text(if (card.isLive) "● 直播" else card.badge, style = MaterialTheme.typography.labelSmall, color = Color.White)
+            }
+        }
+        Column(
+            Modifier
+                .align(Alignment.BottomStart)
+                .fillMaxWidth()
+                .padding(horizontal = 9.dp, vertical = 9.dp),
+            verticalArrangement = Arrangement.spacedBy(3.dp),
+        ) {
+            Text(
+                card.title.ifBlank { "未命名" },
+                style = MaterialTheme.typography.titleSmall,
+                color = Color.White,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            val sub = listOf(card.author, card.subtitle).filter { it.isNotBlank() }.joinToString(" · ")
+            if (sub.isNotEmpty()) {
+                Text(sub, style = MaterialTheme.typography.labelSmall, color = Color(0xCCFFFFFF), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        }
+    }
+}
+
+/** Fanqie Novel native bookstore horizontal card (left 3:4 book cover + right title, gold score, author, synopsis). */
+@Composable
+private fun FanqieBookRowCard(card: MediaCard, onClick: () -> Unit) {
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(10.dp),
+        color = VersaColors.surfaceCard,
+        modifier = Modifier
+            .fillMaxWidth()
+            .border(0.5.dp, VersaColors.glassBorder, RoundedCornerShape(10.dp)),
+    ) {
+        Row(
+            Modifier.padding(10.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            CoverImage(
+                LocalCoverUrl.current(card),
+                Modifier.size(width = 74.dp, height = 98.dp).clip(RoundedCornerShape(7.dp)),
+            )
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        card.title.ifBlank { "未命名" },
+                        style = MaterialTheme.typography.titleMedium,
+                        color = VersaColors.text,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
+                    if (card.score.isNotEmpty()) {
+                        Text("${card.score}分", style = MaterialTheme.typography.labelLarge, color = VersaColors.gold, fontWeight = FontWeight.Bold)
+                    }
+                }
+                if (card.subtitle.isNotEmpty()) {
+                    Text(
+                        card.subtitle,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = VersaColors.textDim,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    if (card.author.isNotEmpty()) {
+                        Text(card.author, style = MaterialTheme.typography.labelSmall, color = VersaColors.textFaint, maxLines = 1)
+                    }
+                    if (card.badge.isNotEmpty()) {
+                        Surface(shape = RoundedCornerShape(4.dp), color = LocalAccent.current.copy(alpha = 0.16f)) {
+                            Text(card.badge, style = MaterialTheme.typography.labelSmall, color = LocalAccent.current, modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp))
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** Ximalaya native square 1:1 podcast/audiobook album cover card. */
+@Composable
+private fun XimalayaAlbumCard(card: MediaCard, width: Dp? = null, onClick: () -> Unit) {
+    val mod = if (width != null) Modifier.width(width) else Modifier.fillMaxWidth()
+    Column(mod.clip(RoundedCornerShape(10.dp)).clickable(onClick = onClick)) {
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .aspectRatio(1f)
+                .clip(RoundedCornerShape(10.dp))
+                .background(VersaColors.surfaceCard),
+        ) {
+            CoverImage(LocalCoverUrl.current(card), Modifier.fillMaxSize())
+            Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(32.dp).background(CardBottomScrim))
+            Row(
+                Modifier.align(Alignment.BottomStart).padding(6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(3.dp),
+            ) {
+                Icon(Icons.Outlined.Headphones, contentDescription = null, tint = Color.White, modifier = Modifier.size(12.dp))
+                Text(
+                    card.badge.ifBlank { if (card.totalEpisodes > 0) "${card.totalEpisodes}集" else "有声书" },
+                    style = MaterialTheme.typography.labelSmall,
+                    color = Color.White,
+                    maxLines = 1,
+                )
+            }
+        }
+        Spacer(Modifier.height(5.dp))
+        Text(card.title.ifBlank { "未命名" }, style = MaterialTheme.typography.titleSmall, color = VersaColors.text, maxLines = 2, overflow = TextOverflow.Ellipsis)
     }
 }
 
@@ -543,7 +874,7 @@ fun PlatformPickerSheet(vm: MobileViewModel) {
                 .padding(bottom = 28.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            Text("全部内容平台", style = MaterialTheme.typography.headlineSmall, color = VersaColors.text)
+            Text("切换平台", style = MaterialTheme.typography.headlineSmall, color = VersaColors.text)
             groups.forEach { group ->
                 val visible = group.visibleModes(vm.hiddenModes)
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {

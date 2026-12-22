@@ -25,9 +25,11 @@ import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.AccountCircle
 import androidx.compose.material.icons.outlined.Cast
 import androidx.compose.material.icons.outlined.CastConnected
+import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material.icons.outlined.Devices
 import androidx.compose.material.icons.outlined.Language
+import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.PlayCircleOutline
 import androidx.compose.material.icons.outlined.Storage
 import androidx.compose.material.icons.outlined.Subtitles
@@ -63,6 +65,7 @@ import com.versa.mobile.core.Mode
 import com.versa.mobile.core.TvSettings
 import com.versa.mobile.core.TvUpdate
 import com.versa.mobile.core.WebLoginSite
+import com.versa.mobile.ui.theme.AppThemeStyle
 import com.versa.mobile.ui.theme.LocalAccent
 import com.versa.mobile.ui.theme.VersaColors
 
@@ -214,7 +217,15 @@ private fun SettingsMainMenu(vm: MobileViewModel) {
 
         // Collapsed Group 1: Preferences (each opens its own clean sub-page)
         item("group-pref") {
-            SettingsCardGroup("观影与偏好") {
+            SettingsCardGroup("外观与偏好") {
+                SettingsMenuRow(
+                    label = "外观与主题风格",
+                    value = vm.themeStyle.title,
+                    icon = Icons.Outlined.Palette,
+                    iconBg = VersaColors.systemPurple,
+                    onClick = { vm.openSettingsSubPage(SettingsSubPage.THEME) },
+                )
+                CupertinoHairline(insetStart = 54.dp)
                 SettingsMenuRow(
                     label = "播放与画面",
                     value = "${vm.modeInfo(effectiveDefault).label} · ${s.preferredQuality.ifEmpty { "自动画质" }}",
@@ -227,7 +238,7 @@ private fun SettingsMainMenu(vm: MobileViewModel) {
                     label = "弹幕与字幕",
                     value = if (s.danmakuEnabled) "弹幕已开启" else "弹幕已关闭",
                     icon = Icons.Outlined.Subtitles,
-                    iconBg = VersaColors.systemPurple,
+                    iconBg = VersaColors.systemIndigo,
                     onClick = { vm.openSettingsSubPage(SettingsSubPage.DANMAKU) },
                 )
                 CupertinoHairline(insetStart = 54.dp)
@@ -317,6 +328,7 @@ private fun SettingsSubPageContainer(vm: MobileViewModel, page: SettingsSubPage)
 
         Box(Modifier.weight(1f).fillMaxWidth()) {
             when (page) {
+                SettingsSubPage.THEME -> ThemeSubPage(vm)
                 SettingsSubPage.SOURCES -> TvboxSourcesPane(vm)
                 SettingsSubPage.ACCOUNTS -> AccountsSubPage(vm)
                 SettingsSubPage.PLAYBACK -> PlaybackSubPage(vm)
@@ -324,6 +336,80 @@ private fun SettingsSubPageContainer(vm: MobileViewModel, page: SettingsSubPage)
                 SettingsSubPage.PLATFORMS -> PlatformsSubPage(vm)
                 SettingsSubPage.NETWORK -> NetworkSubPage(vm)
                 SettingsSubPage.UPDATE -> UpdateSubPage(vm)
+            }
+        }
+    }
+}
+
+@Composable
+private fun ThemeSubPage(vm: MobileViewModel) {
+    val current = vm.themeStyle
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(14.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        item("hint") {
+            Text(
+                "选择你喜欢的界面风格，实时生效且自动记住（支持深色、纯黑 OLED 与日间瓷白模式）。",
+                style = MaterialTheme.typography.bodySmall,
+                color = VersaColors.textDim,
+                modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
+            )
+        }
+        AppThemeStyle.entries.forEach { style ->
+            item(style.id) {
+                val selected = style == current
+                Surface(
+                    onClick = { vm.setAppTheme(style) },
+                    shape = RoundedCornerShape(14.dp),
+                    color = VersaColors.surfaceCard,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .border(
+                            width = if (selected) 1.5.dp else 0.5.dp,
+                            color = if (selected) style.previewAccent else VersaColors.glassBorder,
+                            shape = RoundedCornerShape(14.dp),
+                        ),
+                ) {
+                    Row(
+                        Modifier.padding(14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        // Mini theme swatch preview (ground + card + accent dot)
+                        Box(
+                            Modifier
+                                .size(44.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(style.palette.ground)
+                                .border(0.8.dp, style.palette.outline, RoundedCornerShape(10.dp)),
+                        ) {
+                            Box(
+                                Modifier
+                                    .align(Alignment.BottomCenter)
+                                    .fillMaxWidth()
+                                    .height(20.dp)
+                                    .background(style.palette.surfaceCard),
+                            )
+                            Box(
+                                Modifier
+                                    .align(Alignment.TopEnd)
+                                    .padding(5.dp)
+                                    .size(12.dp)
+                                    .clip(CircleShape)
+                                    .background(style.previewAccent),
+                            )
+                        }
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(style.title, style = MaterialTheme.typography.titleMedium, color = VersaColors.text)
+                            Text(style.subtitle, style = MaterialTheme.typography.bodySmall, color = VersaColors.textDim)
+                        }
+                        if (selected) {
+                            Icon(Icons.Outlined.CheckCircle, contentDescription = "当前主题", tint = style.previewAccent, modifier = Modifier.size(22.dp))
+                        }
+                    }
+                }
             }
         }
     }

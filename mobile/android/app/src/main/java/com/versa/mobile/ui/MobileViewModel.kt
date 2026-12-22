@@ -71,6 +71,7 @@ import com.versa.mobile.core.WebLoginSite
 import com.versa.mobile.core.episodeIndex
 import com.versa.mobile.image.CoverImages
 import com.versa.mobile.player.PlaybackController
+import com.versa.mobile.ui.theme.AppThemeStyle
 import java.io.File
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -107,16 +108,17 @@ sealed interface CoreUi {
     data class Crashed(val report: String) : CoreUi
 }
 
-/** Bottom navigation tabs on phone. */
+/** Bottom navigation tabs on phone: 首页 / 关注(免登录平台显示为收藏) / 历史 / 我的. */
 enum class HomeTab(val label: String) {
     BROWSE("首页"),
-    SEARCH("搜索"),
+    FOLLOW("关注"),
     HISTORY("历史"),
     SETTINGS("我的"),
 }
 
 /** Layered Settings sub-pages so the main Settings screen stays compact and scannable. */
 enum class SettingsSubPage(val title: String) {
+    THEME("外观与主题风格"),
     SOURCES("片源与订阅管理"),
     ACCOUNTS("平台账号与登录"),
     PLAYBACK("播放与画面设置"),
@@ -136,6 +138,7 @@ data class BatchImportUi(
 
 /** Full-screen overlay routes pushed above the bottom navigation tabs. */
 sealed interface OverlayRoute {
+    data object Search : OverlayRoute
     data class Detail(val card: MediaCard) : OverlayRoute
     data class LongPlayer(val live: Boolean) : OverlayRoute
     data object ShortFeed : OverlayRoute
@@ -300,6 +303,16 @@ class MobileViewModel(app: Application) : AndroidViewModel(app) {
     var imageLoader by mutableStateOf<ImageLoader?>(null)
         private set
     private var bridge: NativeReverseBridge? = null
+
+    // --- theme & local favorites ---
+    private val themePrefs = app.getSharedPreferences("versa_theme", Context.MODE_PRIVATE)
+    var themeStyle by mutableStateOf(AppThemeStyle.fromId(themePrefs.getString("style", null)))
+        private set
+    private val favoritesStore = LocalFavoritesStore(app)
+    var localFavorites by mutableStateOf(favoritesStore.load())
+        private set
+    var followChannelId by mutableStateOf<String?>(null)
+        private set
 
     // --- navigation ---
     var tab by mutableStateOf(HomeTab.BROWSE)
@@ -518,7 +531,7 @@ class MobileViewModel(app: Application) : AndroidViewModel(app) {
         tab = next
         when (next) {
             HomeTab.HISTORY -> refreshHistory()
-            HomeTab.SEARCH -> if (search.suggest.hot.isEmpty()) loadSuggest()
+            HomeTab.FOLLOW -> prepareFollowTab()
             HomeTab.SETTINGS -> {
                 viewModelScope.launch { refreshAuth() }
                 viewModelScope.launch { refreshCompanion() }
@@ -526,6 +539,82 @@ class MobileViewModel(app: Application) : AndroidViewModel(app) {
                 if (presets.isEmpty()) viewModelScope.launch { loadPresets() }
             }
             HomeTab.BROWSE -> Unit
+        }
+    }
+
+    fun openSearch() {
+        if (topOverlay != OverlayRoute.Search) {
+            overlays.add(OverlayRoute.Search)
+        }
+        if (search.suggest.hot.isEmpty()) loadSuggest()
+    }
+
+    fun setAppTheme(style: AppThemeStyle) {
+        themeStyle = style
+        themePrefs.edit().putString("style", style.id).apply()
+        val wantOled = style == AppThemeStyle.OLED_BLACK
+        if (settings.oledPureBlack != wantOled) {
+            updateSettings { it.copy(oledPureBlack = wantOled) }
+        }
+    }
+
+    fun isLocalFavorite(source: Mode, id: String): Boolean =
+        localFavorites.any { it.card.source == source && it.card.id == id }
+
+    fun toggleLocalFavorite(card: MediaCard) {
+        val key = "${card.source.id}:${card.id}"
+        val exists = localFavorites.any { it.key == key }
+        localFavorites = if (exists) {
+            localFavorites.filterNot { it.key == key }
+        } else {
+            listOf(LocalFavoriteEntry(card = card, savedAtMs = System.currentTimeMillis())) + localFavorites
+        }
+        favoritesStore.save(localFavorites)
+        showToast(if (exists) "已移出本地收藏" else "已保存到本地收藏")
+    }
+
+    fun removeLocalFavorite(entry: LocalFavoriteEntry) {
+        localFavorites = localFavorites.filterNot { it.key == entry.key }
+        favoritesStore.save(localFavorites)
+        showToast("已删除收藏")
+    }
+
+    fun exportLocalFavoritesJson(): String = LocalFavoritesCodec.encodeBackup(localFavorites)
+
+    fun importLocalFavoritesJson(raw: String) {
+        LocalFavoritesCodec.decodeBackup(raw)
+            .onSuccess { incoming ->
+                val (merged, added) = LocalFavoritesCodec.merge(localFavorites, incoming)
+                localFavorites = merged
+                favoritesStore.save(merged)
+                showToast("已导入 $added 条新收藏（当前共 ${merged.size} 条）")
+            }
+            .onFailure {
+                showToast("导入失败：${it.message ?: "文件格式无效"}", ToastLevel.ERROR)
+            }
+    }
+
+    fun prepareFollowTab() {
+        if (isLoginFreeMode(mode)) return
+        val tabs = cloudFollowChannelsFor(mode)
+        val ch = followChannelId?.takeIf { id -> tabs.any { it.first == id } } ?: tabs.firstOrNull()?.first
+        followChannelId = ch
+        if (ch != null && isSignedIn(mode)) {
+            ensureFeed(mode, ch)
+        }
+    }
+
+    fun selectFollowChannel(chId: String) {
+        followChannelId = chId
+        if (isSignedIn(mode)) {
+            ensureFeed(mode, chId)
+        }
+    }
+
+    fun refreshFollowFeed() {
+        val ch = followChannelId ?: cloudFollowChannelsFor(mode).firstOrNull()?.first ?: return
+        if (isSignedIn(mode)) {
+            loadFeed(mode, ch, feeds[feedKey(mode, ch)]?.filter ?: emptyMap())
         }
     }
 
@@ -574,6 +663,7 @@ class MobileViewModel(app: Application) : AndroidViewModel(app) {
     fun popOverlay() {
         val top = overlays.removeLastOrNull() ?: return
         when (top) {
+            OverlayRoute.Search -> Unit
             is OverlayRoute.LongPlayer -> {
                 // Keep Ximalaya playing in background / mini bar when user navigates back.
                 if (!playback.isAudioSession) closePlayerInternal()
@@ -627,7 +717,7 @@ class MobileViewModel(app: Application) : AndroidViewModel(app) {
             is CoreEvent.RemoteSearch -> {
                 overlays.clear()
                 setSearchText(event.query.trim())
-                selectTab(HomeTab.SEARCH)
+                openSearch()
                 submitSearch(event.query, event.mode == "all")
             }
             is CoreEvent.RemoteOpen -> {
@@ -664,6 +754,9 @@ class MobileViewModel(app: Application) : AndroidViewModel(app) {
                 if (qrLogin?.mode == event.mode && event.signedIn) closeQrLogin()
                 viewModelScope.launch { refreshAuth() }
                 invalidateMode(event.mode)
+                if (event.signedIn && event.mode == mode && tab == HomeTab.FOLLOW) {
+                    prepareFollowTab()
+                }
             }
             is CoreEvent.Toast -> showToast(event.message, event.level)
             is CoreEvent.CastState -> onCastStateEvent(event.status)
@@ -697,7 +790,10 @@ class MobileViewModel(app: Application) : AndroidViewModel(app) {
 
     val hiddenModes: Set<Mode> get() = settings.hiddenModes.toSet()
 
-    fun modeInfo(m: Mode = mode): ModeInfo = modes.firstOrNull { it.id == m } ?: ModeInfo(m)
+    fun modeInfo(m: Mode = mode): ModeInfo {
+        val base = modes.firstOrNull { it.id == m } ?: ModeInfo(m)
+        return if (m == Mode.TVBOX) base.copy(label = "TVbox", accentColor = "") else base
+    }
 
     fun chooseMode(m: Mode) {
         if (modes.none { it.id == m } || m in hiddenModes) return
@@ -715,9 +811,14 @@ class MobileViewModel(app: Application) : AndroidViewModel(app) {
         if (m != mode || channels !is Load.Ready) {
             mode = m
             channelId = null
+            followChannelId = cloudFollowChannelsFor(m).firstOrNull()?.first
             loadChannels(m)
         }
-        tab = HomeTab.BROWSE
+        if (tab == HomeTab.FOLLOW) {
+            prepareFollowTab()
+        } else {
+            tab = HomeTab.BROWSE
+        }
     }
 
     private fun loadChannels(m: Mode) {

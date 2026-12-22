@@ -9,7 +9,7 @@
 统一聚合短视频、长视频、影视聚合、多屏直播、音乐舞台、小说与有声书，支持自定义平台扩展、跨平台全局搜索、内置代理分流与静默自动更新。
 
 [![Latest Release](https://img.shields.io/github/v/release/Liuyu0320/Versa?style=flat-square&label=%E6%9C%80%E6%96%B0%E7%89%88%E6%9C%AC&color=2563eb)](https://github.com/Liuyu0320/Versa/releases/latest)
-[![Android Phone APK](https://img.shields.io/badge/Android%20%E6%89%8B%E6%9C%BA%E7%89%88-v1.0.6%20APK-3ddc84?style=flat-square&logo=android&logoColor=white)](https://github.com/Liuyu0320/Versa/releases/tag/android-latest)
+[![Android Phone APK](https://img.shields.io/badge/Android%20%E6%89%8B%E6%9C%BA%E7%89%88-v1.0.7%20APK-3ddc84?style=flat-square&logo=android&logoColor=white)](https://github.com/Liuyu0320/Versa/releases/tag/android-latest)
 [![iOS Mobile IPA](https://img.shields.io/badge/iOS%20%E6%89%8B%E6%9C%BA%E7%89%88-IPA%20%E4%BE%A7%E8%BD%BD-111111?style=flat-square&logo=apple&logoColor=white)](https://github.com/Liuyu0320/Versa/releases/tag/ios-latest)
 ![Windows 10/11 x64](https://img.shields.io/badge/Windows-10%20%7C%2011%20x64-0078d4?style=flat-square)
 ![Go + MyGo](https://img.shields.io/badge/Go-MyGo%20Native-00add8?style=flat-square&logo=go&logoColor=white)
@@ -44,8 +44,8 @@
 
 | 平台 | 推荐安装包 | 说明 | 下载入口 |
 | --- | --- | --- | --- |
-| **Android 手机端（推荐 64 位）** | `versa-android-1.0.6-arm64-v8a.apk` | 适用于绝大多数现代安卓手机，体积更小；内置 B 站风格播放器、全平台后台 DLNA 投屏、片源自动/一键导入与固定签名 App 内远程一键更新 | **[直接下载 64 位 APK](https://github.com/Liuyu0320/Versa/releases/download/android-latest/versa-android-1.0.6-arm64-v8a.apk)** · [发布页](https://github.com/Liuyu0320/Versa/releases/tag/android-latest) |
-| **Android 手机端（全架构通用）** | `versa-android-1.0.6-universal.apk` | 兼容老机型（32 位 + 64 位通用） | **[直接下载通用版 APK](https://github.com/Liuyu0320/Versa/releases/download/android-latest/versa-android-1.0.6-universal.apk)** |
+| **Android 手机端（推荐 64 位）** | `versa-android-1.0.7-arm64-v8a.apk` | 适用于绝大多数现代安卓手机，体积更小；内置多套主题风格、各平台原生样式、B 站风格播放器、全平台后台 DLNA 投屏、本地收藏导出导入与固定签名 App 内远程一键更新 | **[直接下载 64 位 APK](https://github.com/Liuyu0320/Versa/releases/download/android-latest/versa-android-1.0.7-arm64-v8a.apk)** · [发布页](https://github.com/Liuyu0320/Versa/releases/tag/android-latest) |
+| **Android 手机端（全架构通用）** | `versa-android-1.0.7-universal.apk` | 兼容老机型（32 位 + 64 位通用） | **[直接下载通用版 APK](https://github.com/Liuyu0320/Versa/releases/download/android-latest/versa-android-1.0.7-universal.apk)** |
 | **Windows 桌面端** | `Versa.exe` | Windows 10 / 11 x64 单文件绿色运行，支持自动静默更新 | **[前往 Latest Release 下载](https://github.com/Liuyu0320/Versa/releases/latest)** |
 | **iOS / iPad 手机端** | `versa-ios-*-unsigned.ipa` | iOS 17.0+，支持 TrollStore / AltStore / SideStore / Sideloadly 侧载 | **[前往 iOS 发布页下载](https://github.com/Liuyu0320/Versa/releases/tag/ios-latest)** |
 
@@ -109,7 +109,7 @@ go build -ldflags "-H=windowsgui -X douyin/internal/app.BuildVersion=1.0.1" -o V
 
 ```bash
 # 本地或 GitHub Actions 一键编译 Go NDK 内核、运行单测并输出 arm64-v8a / armeabi-v7a / universal APK
-./scripts/build-android-mobile.sh --test --version 1.0.6 --out-dir dist-android debug
+./scripts/build-android-mobile.sh --test --version 1.0.7 --out-dir dist-android debug
 ```
 
 仓库已配置 [.github/workflows/build-android-mobile.yml](.github/workflows/build-android-mobile.yml)，每次推送 `main` 或打 `v*` 标签都会自动构建并同步到 GitHub Releases。
