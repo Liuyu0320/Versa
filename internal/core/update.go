@@ -77,8 +77,14 @@ func legacyBuild(appVersion string) bool { return strings.HasSuffix(appVersion, 
 // "-mobile" suffix on its version name (e.g. "1.0.2-mobile").
 func mobileBuild(appVersion string) bool { return strings.HasSuffix(appVersion, "-mobile") }
 
+// iosBuild is the dedicated Versa iOS package, identified by a "-ios" suffix
+// on its version name (e.g. "1.0.2-ios").
+func iosBuild(appVersion string) bool { return strings.HasSuffix(appVersion, "-ios") }
+
 func apkPrefix(appVersion string) string {
 	switch {
+	case iosBuild(appVersion):
+		return "versa-ios-"
 	case mobileBuild(appVersion):
 		return "versa-android-"
 	case legacyBuild(appVersion):
@@ -86,6 +92,13 @@ func apkPrefix(appVersion string) string {
 	default:
 		return "mydouyin-tv-"
 	}
+}
+
+func assetSuffix(appVersion string) string {
+	if iosBuild(appVersion) {
+		return ".ipa"
+	}
+	return ".apk"
 }
 
 func tvPrefix(legacy bool) string {
@@ -128,12 +141,12 @@ func compareVersions(a, b string) int {
 	return 0
 }
 
-// latestAPKVersion is the newest version among APK names sharing prefix.
-func latestAPKVersion(sums map[string]string, prefix string) string {
+// latestAssetVersion is the newest version among package names sharing prefix and ext.
+func latestAssetVersion(sums map[string]string, prefix, ext string) string {
 	latest := ""
 	for name := range sums {
 		rest, ok := strings.CutPrefix(name, prefix)
-		if !ok || !strings.HasSuffix(name, ".apk") {
+		if !ok || !strings.HasSuffix(name, ext) {
 			continue
 		}
 		ver, _, _ := strings.Cut(rest, "-")
@@ -144,10 +157,32 @@ func latestAPKVersion(sums map[string]string, prefix string) string {
 	return latest
 }
 
+// latestAPKVersion is the newest version among APK names sharing prefix.
+func latestAPKVersion(sums map[string]string, prefix string) string {
+	return latestAssetVersion(sums, prefix, ".apk")
+}
+
 // latestTVVersion is the newest version among the variant's APK names, as
 // mydouyin-tv-0.2.91-arm64-v8a.apk gives 0.2.91.
 func latestTVVersion(sums map[string]string, legacy bool) string {
 	return latestAPKVersion(sums, tvPrefix(legacy))
+}
+
+// pickReleaseAsset picks the matching iOS IPA or Android APK for version.
+func pickReleaseAsset(sums map[string]string, version, appVersion string, abis []string) string {
+	prefix := apkPrefix(appVersion)
+	if iosBuild(appVersion) {
+		for _, candidate := range []string{
+			prefix + version + "-unsigned.ipa",
+			prefix + version + ".ipa",
+		} {
+			if _, ok := sums[candidate]; ok {
+				return candidate
+			}
+		}
+		return ""
+	}
+	return pickAPKAsset(sums, version, prefix, abis)
 }
 
 // pickAPKAsset picks the APK for the device's ABIs under prefix, else universal.
@@ -216,13 +251,18 @@ func (c *Core) checkUpdate(r *http.Request) (any, error) {
 	resp.Body.Close()
 
 	prefix := apkPrefix(c.cfg.AppVersion)
+	ext := assetSuffix(c.cfg.AppVersion)
 	current, _, _ := strings.Cut(c.cfg.AppVersion, "-")
-	latest := latestAPKVersion(sums, prefix)
+	latest := latestAssetVersion(sums, prefix, ext)
 	if latest == "" {
-		if mobileBuild(c.cfg.AppVersion) {
+		switch {
+		case iosBuild(c.cfg.AppVersion):
+			return nil, ErrUpstream(errors.New("最新的发布里没有 iOS 版安装包"))
+		case mobileBuild(c.cfg.AppVersion):
 			return nil, ErrUpstream(errors.New("最新的发布里没有手机版安装包"))
+		default:
+			return nil, ErrUpstream(errors.New("最新的发布里没有电视版安装包"))
 		}
-		return nil, ErrUpstream(errors.New("最新的发布里没有电视版安装包"))
 	}
 	out := TVUpdate{Current: current, Latest: latest, Newer: compareVersions(latest, current) > 0}
 	if out.Newer {
@@ -232,7 +272,7 @@ func (c *Core) checkUpdate(r *http.Request) (any, error) {
 				abis = append(abis, a)
 			}
 		}
-		out.Asset = pickAPKAsset(sums, latest, prefix, abis)
+		out.Asset = pickReleaseAsset(sums, latest, c.cfg.AppVersion, abis)
 		out.Notes = releaseNotes(ctx, latest)
 	}
 	c.update.mu.Lock()

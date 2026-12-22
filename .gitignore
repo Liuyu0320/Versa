@@ -12,3 +12,5 @@ build.noindex/
 *.log
 dist-android/
 *.apk
+dist-ios/
+*.ipa

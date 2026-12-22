@@ -1,4 +1,4 @@
-//go:build !darwin && !windows
+//go:build ios || (!darwin && !windows)
 
 package netproxy
 

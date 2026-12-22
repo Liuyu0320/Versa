@@ -326,11 +326,12 @@ func (r *proxyRoute) dropHeadRest() {
 }
 
 type streamProxy struct {
-	listen string // listen address; "" is loopback only
-	once   sync.Once
-	addr   string
-	err    error
-	client *http.Client
+	listen  string // listen address; "" is loopback only
+	startMu sync.Mutex
+	addr    string
+	ln      net.Listener
+	srv     *http.Server
+	client  *http.Client
 
 	mu     sync.RWMutex
 	routes map[string]*proxyRoute
@@ -557,22 +558,133 @@ func normalizeLocalSource(source string) (string, bool, error) {
 }
 
 func (p *streamProxy) ensureStarted() error {
-	p.once.Do(func() {
-		listen := p.listen
-		if listen == "" {
-			listen = "127.0.0.1:0"
+	p.mu.RLock()
+	ready := p.addr != "" && p.ln != nil
+	p.mu.RUnlock()
+	if ready {
+		return nil
+	}
+	p.startMu.Lock()
+	defer p.startMu.Unlock()
+	p.mu.RLock()
+	ready = p.addr != "" && p.ln != nil
+	p.mu.RUnlock()
+	if ready {
+		return nil
+	}
+	listen := p.listen
+	if listen == "" {
+		listen = "127.0.0.1:0"
+	}
+	return p.bindAndServeLocked(listen)
+}
+
+func (p *streamProxy) bindAndServeLocked(listen string) error {
+	ln, err := net.Listen("tcp", listen)
+	if err != nil {
+		return err
+	}
+	srv := &http.Server{Handler: p, ConnState: func(c net.Conn, s http.ConnState) {
+		if s == http.StateNew {
+			VideoDiagf("proxy conn from %s", c.RemoteAddr())
 		}
-		ln, err := net.Listen("tcp", listen)
-		if err != nil {
-			p.err = err
-			return
+	}}
+	addr := ln.Addr().String()
+	p.mu.Lock()
+	p.ln = ln
+	p.srv = srv
+	p.addr = addr
+	if p.listen == "" {
+		for _, r := range p.routes {
+			r.addr = addr
 		}
-		p.mu.Lock()
-		p.addr = ln.Addr().String()
-		p.mu.Unlock()
-		go p.serve(ln)
-	})
-	return p.err
+	}
+	p.mu.Unlock()
+	go func() {
+		_ = srv.Serve(keepAccepting{ln})
+	}()
+	return nil
+}
+
+func (p *streamProxy) probeAlive(addr string, timeout time.Duration) bool {
+	if addr == "" {
+		return false
+	}
+	tr := &http.Transport{
+		Proxy:             nil,
+		DisableKeepAlives: true,
+		DialContext: (&net.Dialer{
+			Timeout: timeout,
+		}).DialContext,
+	}
+	defer tr.CloseIdleConnections()
+	req, err := http.NewRequest(http.MethodGet, "http://"+addr+"/_health", nil)
+	if err != nil {
+		return false
+	}
+	resp, err := (&http.Client{Transport: tr, Timeout: timeout}).Do(req)
+	if err != nil {
+		return false
+	}
+	_ = resp.Body.Close()
+	return resp.StatusCode == http.StatusOK
+}
+
+// SuspendLoopback prepares the loopback proxy for OS background suspension
+// (iOS): closes pooled idle upstream sockets and drops open preflight headRest
+// bodies while keeping registered routes intact for fresh Range requests on resume.
+func SuspendLoopback() {
+	localProxy.client.CloseIdleConnections()
+	localProxy.mu.RLock()
+	routes := make([]*proxyRoute, 0, len(localProxy.routes))
+	for _, r := range localProxy.routes {
+		routes = append(routes, r)
+	}
+	localProxy.mu.RUnlock()
+	for _, r := range routes {
+		r.dropHeadRest()
+	}
+}
+
+// EnsureLoopbackAlive verifies that the loopback proxy listener still accepts
+// connections (re-binding, preferring the previous port, if iOS reclaimed the
+// socket during background suspension) and returns its live host:port.
+func EnsureLoopbackAlive() (string, error) {
+	if err := localProxy.ensureStarted(); err != nil {
+		return "", err
+	}
+	localProxy.startMu.Lock()
+	defer localProxy.startMu.Unlock()
+
+	localProxy.mu.RLock()
+	prevAddr := localProxy.addr
+	localProxy.mu.RUnlock()
+	if localProxy.probeAlive(prevAddr, 250*time.Millisecond) {
+		return prevAddr, nil
+	}
+
+	localProxy.mu.Lock()
+	oldSrv := localProxy.srv
+	oldLn := localProxy.ln
+	localProxy.srv = nil
+	localProxy.ln = nil
+	localProxy.mu.Unlock()
+	if oldSrv != nil {
+		_ = oldSrv.Close()
+	}
+	if oldLn != nil {
+		_ = oldLn.Close()
+	}
+
+	if prevAddr != "" {
+		if err := localProxy.bindAndServeLocked(prevAddr); err == nil {
+			return localProxy.listenAddr(), nil
+		}
+	}
+	if err := localProxy.bindAndServeLocked("127.0.0.1:0"); err != nil {
+		return "", err
+	}
+	return localProxy.listenAddr(), nil
 }
 
 func (p *streamProxy) listenAddr() string {
@@ -1281,6 +1393,10 @@ func MKVSubtitleCuesForProxy(proxyURL string, trackNum uint64) []SubtitleCue {
 }
 
 func (p *streamProxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if r.URL.Path == "/_health" {
+		w.WriteHeader(http.StatusOK)
+		return
+	}
 	// Expected path: /s/<token>/<file>
 	trimmed := strings.TrimPrefix(r.URL.Path, "/s/")
 	slash := strings.IndexByte(trimmed, '/')
@@ -2163,10 +2279,10 @@ func (r *proxyRoute) rewriteM3U8(body string, base *url.URL, proxyAddr, token st
 }
 
 // LoopbackAddr starts the loopback proxy if it is not running and returns
-// the host:port it listens on, which the TV core reports as mediaBaseUrl.
+// the host:port it listens on, which the TV/mobile core reports as mediaBaseUrl.
 func LoopbackAddr() (string, error) {
 	if err := localProxy.ensureStarted(); err != nil {
 		return "", err
 	}
-	return localProxy.addr, nil
+	return localProxy.listenAddr(), nil
 }

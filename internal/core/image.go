@@ -33,6 +33,10 @@ var imageProxy netproxy.Resolver
 // the TV's overseas proxy for YouTube and TikTok.
 var imageClient = &http.Client{Timeout: 20 * time.Second, Transport: netproxy.NewTransport(imageProxy.Proxy)}
 
+func closeIdleImageConnections() {
+	imageClient.CloseIdleConnections()
+}
+
 // image is GET /api/v1/image: the mode fetches a cover it guards, else a
 // plain GET with its site's Referer. Bytes pass through as they are (HEIC
 // too: a box that decodes it says so in Accept); the TV's image loader

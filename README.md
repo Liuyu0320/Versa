@@ -4,7 +4,7 @@
 
 # Versa
 
-**跨平台原生全能音视频桌面客户端（Windows / macOS / Android TV）**
+**跨平台原生全能音视频客户端（Windows / macOS / Android / iOS / Android TV）**
 
 统一聚合短视频、长视频、影视聚合、多屏直播、音乐舞台、小说与有声书，支持自定义平台扩展、跨平台全局搜索、内置代理分流与静默自动更新。
 
@@ -83,6 +83,17 @@ go test -short ./internal/...
 # 编译 Windows 单文件可执行程序（自动链接根目录 rsrc_windows_amd64.syso 嵌入 Versa 图标）
 go build -ldflags "-H=windowsgui -X douyin/internal/app.BuildVersion=1.0.1" -o Versa.exe .
 ```
+
+### iOS 手机 / iPad 版构建与侧载
+
+iOS 端位于 `mobile/ios`（Swift 6 + SwiftUI + UIKit `AVPlayerLayer` / `WKWebView`，最低要求 **iOS 17.0+**），复用同一套 Go 核心（`cmd/ioscore` → `VersaCore.xcframework`），内置回环代理绕过（兼容 Shadowrocket / Surge / Clash）、DLNA 电视投屏 + AirPlay、画中画（PiP）、后台听视频/有声书以及桌面客厅伴侣同步。
+
+```bash
+# macOS 本地或 GitHub Actions (macos-15) 一键编译 Go 内核并打包未签名 .ipa
+./scripts/build-ios-ipa.sh --version 1.0.2 --out dist-ios
+```
+
+产出的 `versa-ios-<version>-unsigned.ipa` 可通过 TrollStore、SideStore、AltStore、Sideloadly 或自签证书安装至 iPhone / iPad；仓库同时配置了 [.github/workflows/build-ios-mobile.yml](.github/workflows/build-ios-mobile.yml) 支持云端自动单测与打包。
 
 ## 开源致谢与参考项目
 

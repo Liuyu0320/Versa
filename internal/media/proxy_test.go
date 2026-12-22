@@ -817,10 +817,11 @@ func TestStreamProxyServesAfterAFailedAccept(t *testing.T) {
 		t.Fatal(err)
 	}
 	p := &streamProxy{routes: make(map[string]*proxyRoute), client: srv.Client()}
-	p.once.Do(func() {
-		p.addr = ln.Addr().String()
-		go p.serve(&failFirstAccept{Listener: ln})
-	})
+	p.mu.Lock()
+	p.ln = ln
+	p.addr = ln.Addr().String()
+	p.mu.Unlock()
+	go p.serve(&failFirstAccept{Listener: ln})
 	defer ln.Close()
 
 	pu, release, err := p.register(context.Background(), srv.URL+"/clip.mp4", nil, true)

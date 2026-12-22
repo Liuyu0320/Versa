@@ -1,0 +1,121 @@
+name: Build Versa iOS IPA
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - 'mobile/ios/**'
+      - 'cmd/ioscore/**'
+      - 'internal/core/**'
+      - 'internal/media/**'
+      - 'scripts/build-ios-*.sh'
+      - '.github/workflows/build-ios-mobile.yml'
+  pull_request:
+    paths:
+      - 'mobile/ios/**'
+      - 'cmd/ioscore/**'
+      - 'internal/core/**'
+      - 'internal/media/**'
+      - 'scripts/build-ios-*.sh'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Version number (e.g. 1.0.2)'
+        required: false
+        default: '1.0.2'
+      publish_prerelease:
+        description: 'Publish IPA to rolling ios-latest prerelease for direct download'
+        required: false
+        default: true
+        type: boolean
+
+permissions:
+  contents: write
+
+jobs:
+  build-ios:
+    name: Build & Test Versa iOS (Unsigned IPA)
+    runs-on: macos-15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Run Go Core & iOS Contract Tests
+        run: |
+          go test -short ./internal/core/...
+          go test -short -run "Proxy|Loopback|Expose|Stream|FLV|DASH|SABR|HLS|CENC" ./internal/media
+
+      - name: Resolve Version
+        id: meta
+        shell: bash
+        run: |
+          if [[ "${GITHUB_REF_TYPE:-}" == "tag" && "${GITHUB_REF_NAME:-}" == v* ]]; then
+            VER="${GITHUB_REF_NAME#v}"
+          else
+            VER="${{ inputs.version }}"
+            VER="${VER:-1.0.2}"
+            VER="${VER#v}"
+          fi
+          echo "version=$VER" >> "$GITHUB_OUTPUT"
+
+      - name: Build Simulator XCFramework & Run iOS Unit Tests
+        run: |
+          chmod +x scripts/build-ios-core.sh scripts/build-ios-ipa.sh
+          ./scripts/build-ios-core.sh --slice simulator --copy-to mobile/ios/Frameworks
+          (cd mobile/ios && xcodegen generate --spec project.yml)
+          SIM_ID="$(xcrun simctl list devices available | grep -m1 -oE '[0-9A-F]{8}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{12}' || true)"
+          if [[ -n "$SIM_ID" ]]; then
+            xcodebuild \
+              -project mobile/ios/Versa.xcodeproj \
+              -scheme Versa \
+              -sdk iphonesimulator \
+              -destination "id=$SIM_ID" \
+              CODE_SIGNING_ALLOWED=NO \
+              test
+          else
+            xcodebuild \
+              -project mobile/ios/Versa.xcodeproj \
+              -scheme Versa \
+              -sdk iphonesimulator \
+              -destination "generic/platform=iOS Simulator" \
+              CODE_SIGNING_ALLOWED=NO \
+              build-for-testing
+          fi
+
+      - name: Build Device XCFramework & Unsigned IPA
+        env:
+          VERSA_VERSION: ${{ steps.meta.outputs.version }}
+        run: |
+          ./scripts/build-ios-ipa.sh --version "$VERSA_VERSION" --out dist-ios
+          ls -lh dist-ios/
+
+      - name: Upload Unsigned IPA Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: versa-ios-ipa-${{ steps.meta.outputs.version }}
+          path: dist-ios/*
+          retention-days: 30
+
+      - name: Publish Rolling ios-latest Prerelease (main / dispatch)
+        if: github.event_name != 'pull_request' && (github.event_name != 'workflow_dispatch' || inputs.publish_prerelease)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSA_VERSION: ${{ steps.meta.outputs.version }}
+        run: |
+          if gh release view ios-latest >/dev/null 2>&1; then
+            gh release upload ios-latest dist-ios/*.ipa dist-ios/SHA256SUMS --clobber
+          else
+            gh release create ios-latest dist-ios/*.ipa dist-ios/SHA256SUMS \
+              --prerelease \
+              --title "Versa iOS Dev (v${VERSA_VERSION})" \
+              --notes "Rolling unsigned iOS IPA build from main for sideloading (TrollStore / SideStore / AltStore / Sideloadly)."
+          fi

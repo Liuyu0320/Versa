@@ -1,0 +1,7 @@
+Frameworks/
+Versa.xcodeproj/
+DerivedData/
+build/
+.DS_Store
+*.ipa
+*.xcarchive

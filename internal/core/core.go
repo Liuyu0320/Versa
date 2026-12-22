@@ -12,6 +12,7 @@ import (
 	"net"
 	"net/http"
 	"net/netip"
+	"net/url"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -58,6 +59,7 @@ type Core struct {
 	profileMu sync.RWMutex
 
 	api    *http.Server
+	apiLn  net.Listener
 	remote *http.Server
 	// remotePort is the phone remote's port on every interface.
 	remotePort string
@@ -68,7 +70,9 @@ type Core struct {
 	update    tvUpdater
 	cast      *castManager
 
+	resumeMu     sync.Mutex
 	mu           sync.Mutex
+	stopped      bool
 	sessions     []*PlayScope // newest last; the oldest beyond keepSessions are released
 	sessionSpecs map[string]castSessionRecord
 	sessionOrder []string
@@ -95,7 +99,7 @@ func Start(dataDir, cacheDir string, cfg Config) (*Core, error) {
 	for k, v := range map[string]string{"HOME": dataDir, "XDG_CONFIG_HOME": dataDir, "XDG_CACHE_HOME": cacheDir} {
 		os.Setenv(k, v)
 	}
-	if runtime.GOOS == "android" { // its default, /data/local/tmp, is not the app's to write
+	if runtime.GOOS == "android" || runtime.GOOS == "ios" { // sandboxed mobile platforms cannot write /data/local/tmp or default system tmp
 		os.Setenv("TMPDIR", cacheDir)
 	}
 	if err := netproxy.SetRuntimeSystemProxy(cfg.SystemProxy); err != nil {
@@ -144,15 +148,22 @@ func (c *Core) listen() error {
 	if err != nil {
 		return err
 	}
-	c.env.apiBase = "http://" + ln.Addr().String()
-	c.api = &http.Server{Handler: c.routes(), ReadHeaderTimeout: 10 * time.Second}
-	go c.api.Serve(ln)
+	apiBase := "http://" + ln.Addr().String()
+	apiSrv := &http.Server{Handler: c.routes(), ReadHeaderTimeout: 10 * time.Second}
+	c.mu.Lock()
+	c.apiLn = ln
+	c.api = apiSrv
+	c.env.apiBase = apiBase
+	c.mu.Unlock()
+	go apiSrv.Serve(ln)
 
 	mediaAddr, err := media.LoopbackAddr()
 	if err != nil {
 		return err
 	}
-	c.info = Info{APIBaseURL: c.env.apiBase, MediaBaseURL: "http://" + mediaAddr, Token: c.env.token}
+	c.mu.Lock()
+	c.info = Info{APIBaseURL: apiBase, MediaBaseURL: "http://" + mediaAddr, Token: c.env.token}
+	c.mu.Unlock()
 
 	if c.cfg.EnableRemoteWeb {
 		rl, err := net.Listen("tcp", net.JoinHostPort("", strconv.Itoa(c.cfg.RemotePort)))
@@ -162,7 +173,9 @@ func (c *Core) listen() error {
 		_, c.remotePort, _ = net.SplitHostPort(rl.Addr().String())
 		c.remote = &http.Server{Handler: c.remoteRoutes(), ReadHeaderTimeout: 10 * time.Second}
 		go c.remote.Serve(rl)
+		c.mu.Lock()
 		c.info.RemoteWebURL = c.remoteWebURL()
+		c.mu.Unlock()
 	}
 	return nil
 }
@@ -274,27 +287,177 @@ func pickLANIP(routeIP net.IP, ifaces []lanIface) string {
 }
 
 // Info is the running core's addresses and token.
-func (c *Core) Info() Info { return c.info }
+func (c *Core) Info() Info {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.info
+}
+
+func closeDefaultIdleConnections() {
+	if tr, ok := http.DefaultTransport.(*http.Transport); ok && tr != nil {
+		tr.CloseIdleConnections()
+	}
+}
+
+func probeCoreAPIHealth(apiBase, token string, timeout time.Duration) bool {
+	tr := &http.Transport{
+		Proxy:             nil,
+		DisableKeepAlives: true,
+		DialContext: (&net.Dialer{
+			Timeout: timeout,
+		}).DialContext,
+	}
+	defer tr.CloseIdleConnections()
+	req, err := http.NewRequest(http.MethodGet, strings.TrimRight(apiBase, "/")+"/api/v1/health", nil)
+	if err != nil {
+		return false
+	}
+	if token != "" {
+		req.Header.Set("Authorization", "Bearer "+token)
+	}
+	resp, err := (&http.Client{Transport: tr, Timeout: timeout}).Do(req)
+	if err != nil {
+		return false
+	}
+	_ = resp.Body.Close()
+	return resp.StatusCode == http.StatusOK
+}
+
+// Suspend prepares the core for OS background suspension (iOS): closes pooled
+// idle upstream connections and drops open preflight media streams while
+// keeping registered routes intact for fresh Range requests on resume.
+func (c *Core) Suspend() {
+	media.SuspendLoopback()
+	closeDefaultIdleConnections()
+	closeIdleImageConnections()
+}
+
+// Resume recovers the core after OS background suspension or network changes:
+// drops stale idle connections, probes /api/v1/health and the loopback media
+// proxy, and rebinds any reclaimed listener (preferring the previous port).
+func (c *Core) Resume() Info {
+	c.resumeMu.Lock()
+	defer c.resumeMu.Unlock()
+
+	closeDefaultIdleConnections()
+	closeIdleImageConnections()
+	media.DropIdleConnections()
+
+	c.mu.Lock()
+	if c.stopped {
+		info := c.info
+		c.mu.Unlock()
+		return info
+	}
+	apiBase := c.env.apiBase
+	token := c.env.token
+	c.mu.Unlock()
+
+	if apiBase == "" || !probeCoreAPIHealth(apiBase, token, 250*time.Millisecond) {
+		c.rebindAPI(apiBase)
+	}
+
+	if mediaAddr, err := media.EnsureLoopbackAlive(); err == nil && mediaAddr != "" {
+		c.mu.Lock()
+		c.info.MediaBaseURL = "http://" + mediaAddr
+		c.mu.Unlock()
+	}
+
+	return c.Info()
+}
+
+func (c *Core) rebindAPI(prevAPIBase string) {
+	c.mu.Lock()
+	if c.stopped {
+		c.mu.Unlock()
+		return
+	}
+	oldSrv := c.api
+	oldLn := c.apiLn
+	c.api = nil
+	c.apiLn = nil
+	c.mu.Unlock()
+
+	if oldSrv != nil {
+		_ = oldSrv.Close()
+	}
+	if oldLn != nil {
+		_ = oldLn.Close()
+	}
+
+	var preferAddr string
+	if u, err := url.Parse(prevAPIBase); err == nil && u.Host != "" {
+		if h, port, err := net.SplitHostPort(u.Host); err == nil && port != "" && port != "0" {
+			if h == "" {
+				h = "127.0.0.1"
+			}
+			preferAddr = net.JoinHostPort(h, port)
+		}
+	} else if c.cfg.APIPort > 0 {
+		preferAddr = net.JoinHostPort("127.0.0.1", strconv.Itoa(c.cfg.APIPort))
+	}
+
+	var (
+		ln  net.Listener
+		err error
+	)
+	if preferAddr != "" {
+		ln, err = net.Listen("tcp", preferAddr)
+	}
+	if ln == nil || err != nil {
+		ln, err = net.Listen("tcp", "127.0.0.1:0")
+		if err != nil {
+			return
+		}
+	}
+
+	srv := &http.Server{Handler: c.routes(), ReadHeaderTimeout: 10 * time.Second}
+	newBase := "http://" + ln.Addr().String()
+	c.mu.Lock()
+	if c.stopped {
+		c.mu.Unlock()
+		_ = ln.Close()
+		return
+	}
+	c.apiLn = ln
+	c.api = srv
+	c.env.apiBase = newBase
+	c.info.APIBaseURL = newBase
+	c.mu.Unlock()
+
+	go srv.Serve(ln)
+}
 
 // Stop saves state and closes the listeners and every mode.
 func (c *Core) Stop() {
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
+	c.mu.Lock()
+	c.stopped = true
+	apiSrv := c.api
+	apiLn := c.apiLn
+	remoteSrv := c.remote
+	c.api = nil
+	c.apiLn = nil
+	c.remote = nil
+	sessions := c.sessions
+	c.sessions = nil
+	c.mu.Unlock()
+
 	if c.cast != nil {
 		c.cast.Close()
 	}
 	if c.comp != nil {
 		c.comp.close()
 	}
-	for _, s := range []*http.Server{c.api, c.remote} {
+	for _, s := range []*http.Server{apiSrv, remoteSrv} {
 		if s != nil {
 			_ = s.Shutdown(ctx)
 		}
 	}
-	c.mu.Lock()
-	sessions := c.sessions
-	c.sessions = nil
-	c.mu.Unlock()
+	if apiLn != nil {
+		_ = apiLn.Close()
+	}
 	for _, s := range sessions {
 		s.release()
 	}
