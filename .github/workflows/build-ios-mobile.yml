@@ -51,8 +51,14 @@ jobs:
 
       - name: Run Go Core & iOS Contract Tests
         run: |
-          go test -short ./internal/core/...
-          go test -short -run "Proxy|Loopback|Expose|Stream|FLV|DASH|SABR|HLS|CENC" ./internal/media
+          set -o pipefail
+          LOG="${RUNNER_TEMP:-/tmp}/go-test.log"
+          if ! (go test -short -run "TestIOS|TestCoreSuspend|TestLoopback|TestContract|TestMobile|TestUpdate" ./internal/core && go test -short -run "Proxy|Loopback|Expose|Stream|FLV|DASH|SABR|HLS|CENC" ./internal/media) 2>&1 | tee "$LOG"; then
+            grep -E '(FAIL:|--- FAIL|panic:|fatal error:|error:)' "$LOG" | tail -n 30 | while IFS= read -r line; do
+              echo "::error::${line}"
+            done
+            exit 1
+          fi
 
       - name: Resolve Version
         id: meta
