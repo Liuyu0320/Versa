@@ -1,7 +1,7 @@
 {
-  "version": "1.0.9",
+  "version": "1.0.10",
   "tag": "android-latest",
-  "notes": "Versa 安卓手机版 v1.0.9 已发布，支持国内免代理多镜像自动容灾更新、固定签名覆盖安装、6 套主题风格、各平台原生样式与全平台后台投屏。",
+  "notes": "Versa 安卓手机版 v1.0.10 已发布，支持国内免代理多镜像自动容灾更新、固定签名覆盖安装、6 套主题风格、各平台原生样式与全平台后台投屏。",
   "mirrors": [
     "https://hk.gh-proxy.com/",
     "https://gh-proxy.org/",
@@ -10,20 +10,20 @@
     "https://gh-proxy.com/"
   ],
   "assets": {
-    "versa-android-1.0.9-arm64-v8a.apk": {
-      "sha256": "965dd73dc910bee227e1ef998721123aa958511c3b917000441ebf61f0b8c827",
-      "size": 53159866,
-      "url": "https://github.com/Liuyu0320/Versa/releases/download/android-latest/versa-android-1.0.9-arm64-v8a.apk"
+    "versa-android-1.0.10-arm64-v8a.apk": {
+      "sha256": "7fcf04b208938a84996556c645ad60cb063e43c3b337e8eee46e61ad7fb237dc",
+      "size": 53214678,
+      "url": "https://github.com/Liuyu0320/Versa/releases/download/android-latest/versa-android-1.0.10-arm64-v8a.apk"
     },
-    "versa-android-1.0.9-armeabi-v7a.apk": {
-      "sha256": "75522129ad9cc60b3d8c702a539c66e55b87ffd54e483f7f6ca118b53fd4c917",
-      "size": 52974466,
-      "url": "https://github.com/Liuyu0320/Versa/releases/download/android-latest/versa-android-1.0.9-armeabi-v7a.apk"
+    "versa-android-1.0.10-armeabi-v7a.apk": {
+      "sha256": "68808cfac8b03e4157039a8013921887c8e2b4acf7c3c0901e1dbeef9749c864",
+      "size": 53031630,
+      "url": "https://github.com/Liuyu0320/Versa/releases/download/android-latest/versa-android-1.0.10-armeabi-v7a.apk"
     },
-    "versa-android-1.0.9-universal.apk": {
-      "sha256": "8358287d140cba818e7803eeae8672276b9573f1bb346dbea0edbde90785d1ef",
-      "size": 80497609,
-      "url": "https://github.com/Liuyu0320/Versa/releases/download/android-latest/versa-android-1.0.9-universal.apk"
+    "versa-android-1.0.10-universal.apk": {
+      "sha256": "46bebb212395c3e1a9c76d7dedd1d3a0135e325a44bc8961568e5d14d623c5de",
+      "size": 80563141,
+      "url": "https://github.com/Liuyu0320/Versa/releases/download/android-latest/versa-android-1.0.10-universal.apk"
     }
   }
 }
