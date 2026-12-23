@@ -104,6 +104,13 @@ fun FollowFavoritesScreen(vm: MobileViewModel) {
  * - 4 iconic shortcut tiles (新增粉丝 / 赞 / @我的 / 评论) that filter real notifications
  * - Real Douyin notice rows loaded from `channel = "notices"` (avatar, author, action, preview, time)
  */
+private data class DouyinMsgTile(
+    val key: String,
+    val label: String,
+    val bg: Color,
+    val icon: androidx.compose.ui.graphics.vector.ImageVector,
+)
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun DouyinMessagesPane(vm: MobileViewModel) {
@@ -112,7 +119,7 @@ private fun DouyinMessagesPane(vm: MobileViewModel) {
     var filterTag by remember { mutableStateOf("全部") }
 
     LaunchedEffect(signedIn) {
-        if (signedIn) vm.ensureFollowFeed(Mode.DOUYIN, "notices")
+        if (signedIn) vm.selectFollowChannel("notices")
     }
 
     Column(Modifier.fillMaxSize().background(VersaColors.ground)) {
@@ -132,7 +139,7 @@ private fun DouyinMessagesPane(vm: MobileViewModel) {
                 modifier = Modifier.weight(1f),
             )
             if (signedIn) {
-                IconButton(onClick = { vm.ensureFollowFeed(Mode.DOUYIN, "notices", force = true) }) {
+                IconButton(onClick = vm::refreshFollowFeed) {
                     Icon(Icons.Outlined.Refresh, contentDescription = "刷新消息", tint = VersaColors.textDim)
                 }
             }
@@ -180,12 +187,11 @@ private fun DouyinMessagesPane(vm: MobileViewModel) {
                 .padding(horizontal = 14.dp, vertical = 12.dp),
             horizontalArrangement = Arrangement.SpaceEvenly,
         ) {
-            data class MsgTile(val key: String, val label: String, val bg: Color, val icon: androidx.compose.ui.graphics.vector.ImageVector)
             val tiles = listOf(
-                MsgTile("关注", "新增粉丝", Color(0xFF4F8CFF), Icons.Outlined.PersonAdd),
-                MsgTile("赞", "赞", Color(0xFFFF4D6A), Icons.Outlined.FavoriteBorder),
-                MsgTile("回复", "@我的", Color(0xFFFF9F1C), Icons.Outlined.AlternateEmail),
-                MsgTile("评论", "评论", Color(0xFF2EC4B6), Icons.Outlined.ChatBubbleOutline),
+                DouyinMsgTile("关注", "新增粉丝", Color(0xFF4F8CFF), Icons.Outlined.PersonAdd),
+                DouyinMsgTile("赞", "赞", Color(0xFFFF4D6A), Icons.Outlined.FavoriteBorder),
+                DouyinMsgTile("回复", "@我的", Color(0xFFFF9F1C), Icons.Outlined.AlternateEmail),
+                DouyinMsgTile("评论", "评论", Color(0xFF2EC4B6), Icons.Outlined.ChatBubbleOutline),
             )
             tiles.forEach { t ->
                 val active = filterTag == t.key
@@ -223,12 +229,12 @@ private fun DouyinMessagesPane(vm: MobileViewModel) {
 
         PullToRefreshBox(
             isRefreshing = isRefreshing,
-            onRefresh = { vm.ensureFollowFeed(Mode.DOUYIN, "notices", force = true) },
+            onRefresh = vm::refreshFollowFeed,
             modifier = Modifier.weight(1f).fillMaxWidth(),
         ) {
             when (val load = state?.load) {
                 null, Load.Loading -> LoadingView("正在加载抖音消息…")
-                is Load.Failed -> ErrorView(vm, load.error) { vm.ensureFollowFeed(Mode.DOUYIN, "notices", force = true) }
+                is Load.Failed -> ErrorView(vm, load.error, retry = vm::refreshFollowFeed)
                 is Load.Ready -> {
                     val all = load.value.items
                     val shown = if (filterTag == "全部") all else all.filter {

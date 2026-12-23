@@ -943,7 +943,7 @@ private fun ShortSheetContent(
                         Text("开启弹幕", style = MaterialTheme.typography.bodyMedium, color = VersaColors.text)
                         Switch(
                             checked = st.danmakuEnabled,
-                            onCheckedChange = { vm.updateSettings(st.copy(danmakuEnabled = it)) },
+                            onCheckedChange = { enabled -> vm.updateSettings { it.copy(danmakuEnabled = enabled) } },
                         )
                     }
                     if (st.danmakuEnabled) {
@@ -952,7 +952,7 @@ private fun ShortSheetContent(
                             listOf(0.4f to "40%", 0.7f to "70%", 0.9f to "90%", 1f to "100%").forEach { (v, lbl) ->
                                 FilterChip(
                                     selected = kotlin.math.abs(st.danmakuOpacity - v) < 0.08f,
-                                    onClick = { vm.updateSettings(st.copy(danmakuOpacity = v)) },
+                                    onClick = { vm.updateSettings { it.copy(danmakuOpacity = v) } },
                                     label = { Text(lbl) },
                                 )
                             }
@@ -962,7 +962,7 @@ private fun ShortSheetContent(
                             listOf(0.85f to "小", 1.0f to "标准", 1.25f to "大").forEach { (v, lbl) ->
                                 FilterChip(
                                     selected = kotlin.math.abs(st.danmakuFontScale - v) < 0.08f,
-                                    onClick = { vm.updateSettings(st.copy(danmakuFontScale = v)) },
+                                    onClick = { vm.updateSettings { it.copy(danmakuFontScale = v) } },
                                     label = { Text(lbl) },
                                 )
                             }
@@ -972,7 +972,7 @@ private fun ShortSheetContent(
                         Text("开启字幕", style = MaterialTheme.typography.bodyMedium, color = VersaColors.text)
                         Switch(
                             checked = st.subtitlesEnabled,
-                            onCheckedChange = { vm.updateSettings(st.copy(subtitlesEnabled = it)) },
+                            onCheckedChange = { enabled -> vm.updateSettings { it.copy(subtitlesEnabled = enabled) } },
                         )
                     }
                 }

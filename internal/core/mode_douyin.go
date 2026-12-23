@@ -104,10 +104,10 @@ func dyErr(err error) error {
 }
 
 var dyChannels = []ChannelTab{
-	{ID: "nearby", Title: "同城", Kind: "short_feed"},
-	{ID: "follow", Title: "关注", Kind: "short_feed"},
 	{ID: "recommend", Title: "推荐", Kind: "short_feed"},
+	{ID: "follow", Title: "关注", Kind: "short_feed"},
 	{ID: "live", Title: "直播", Kind: "live"},
+	{ID: "nearby", Title: "同城", Kind: "short_feed"},
 }
 
 func (m *dyMode) Channels(context.Context) ([]ChannelTab, error) { return dyChannels, nil }
