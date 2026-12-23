@@ -1121,7 +1121,7 @@ class MobileViewModel(app: Application) : AndroidViewModel(app) {
                     runCatching { c.play(altReq) }.getOrNull()
                 }
                 ensureActive()
-                if (resolved != null && resolved.url.isNotBlank()) {
+                if (resolved != null && resolved.streamUrl.isNotBlank()) {
                     prefetched[k] = resolved
                     readyRouteIds = readyRouteIds + alt.id
                 }
