@@ -1186,6 +1186,9 @@ func (a *app) tvDiscoverView(c *ui.Context, t *tvApp) {
 						}
 					}
 				})
+				if refreshIconButton(c.Key("tv-disc-refresh"), 14, pal.muted, "刷新当前片单").Clicked() && !t.discLoading {
+					a.tvLoadDiscover(true)
+				}
 			})
 			ui.Box(c).FillWidth().Height(1).Margin(0, inset+barGutter, 0, inset).Background(pal.hairline)
 		})
@@ -1206,23 +1209,36 @@ func (a *app) tvDiscoverView(c *ui.Context, t *tvApp) {
 	}
 	items := t.discItems
 	cols := rrPosterCols(winW, inset)
-	nRows := (len(items) + cols - 1) / cols
+	totalRows := (len(items) + cols - 1) / cols
+	if t.discVisibleRows < 5 {
+		t.discVisibleRows = 5
+	}
+	nRows := min(totalRows, t.discVisibleRows)
+	hasBuffered := totalRows > nRows
 	t.discList.KeepOffset = true
 	ui.List(c.Key("tv-disc-grid:"+t.discCatID+":"+t.discMood), &t.discList, nRows+1, func(row int) {
-		if row >= nRows-2 && t.discHasMore && t.discLoaded && !t.discLoading && t.discErr == "" {
-			a.tvLoadDiscover(false)
+		if row == nRows && t.discLoaded && t.discErr == "" {
+			if hasBuffered {
+				t.discVisibleRows += 5
+				if totalRows-t.discVisibleRows < 5 && t.discHasMore && !t.discLoading {
+					a.tvLoadDiscover(false)
+				}
+			} else if t.discHasMore && !t.discLoading {
+				t.discVisibleRows += 5
+				a.tvLoadDiscover(false)
+			}
 		}
 		if row == nRows {
 			ui.Column(c.Key("tv-disc-foot")).Padding(18, inset, 32, inset).AlignItems(ui.Center).Children(func() {
 				switch {
 				case t.discErr != "":
 					a.rrErrorBanner(c, "tv-disc", t.discErr, func() { a.tvLoadDiscover(len(t.discItems) == 0) })
-				case t.discLoading:
-					ui.Text(c, tl("载入片单中…")).FontSize(12.5).TextColor(pal.faint)
+				case t.discLoading || hasBuffered:
+					ui.Text(c, tl("正在加载更多片单…")).FontSize(12.5).TextColor(pal.faint)
 				case t.discLoaded && len(items) == 0:
 					ui.Text(c, tl("这个片单暂时没有内容")).FontSize(12.5).TextColor(pal.faint)
 				case t.discLoaded && !t.discHasMore:
-					ui.Text(c, tl("没有更多了")).FontSize(12.5).TextColor(pal.faint)
+					ui.Text(c, tl("已加载全部推荐内容")).FontSize(12.5).TextColor(pal.faint)
 				}
 			})
 			return

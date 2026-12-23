@@ -464,6 +464,40 @@ var moodCuratedSeeds = map[string][]moodSeed{
 	},
 }
 
+// SearchMoodPage fetches page N (1-based) for a mood preset so 气氛 shelves
+// support smooth infinite scrolling beyond page 1.
+func SearchMoodPage(ctx context.Context, moodLabel string, page int) []DiscoverItem {
+	if page <= 1 {
+		return searchMoodMultiPlatform(ctx, ExpandMoodQuery(moodLabel))
+	}
+	txCh := "100173" // 电影
+	switch strings.TrimSpace(moodLabel) {
+	case "催泪", "治愈", "回南天", "夜宵":
+		txCh = "100113" // 电视剧
+	case "下饭", "背景音":
+		txCh = "100109" // 综艺
+	}
+	mgCh := 3
+	if txCh == "100113" {
+		mgCh = 2
+	} else if txCh == "100109" {
+		mgCh = 1
+	}
+	buckets := make([][]DiscoverItem, 2)
+	var wg sync.WaitGroup
+	wg.Add(2)
+	go func() {
+		defer wg.Done()
+		buckets[0] = fetchTencentDiscover(ctx, txCh, page+1, txCh != "100173")
+	}()
+	go func() {
+		defer wg.Done()
+		buckets[1] = fetchMGTVDiscover(ctx, mgCh, page+1, mgCh != 3)
+	}()
+	wg.Wait()
+	return interleaveDiscoverBuckets(buckets)
+}
+
 // searchMoodMultiPlatform concurrently resolves curated high-rated genre titles
 // (via MangoTV / Tencent / iQIYI search) AND blends live movies/shows from
 // Tencent Video, MangoTV, and Apple TV so 气氛 shelves (悬疑烧脑, 科幻, 喜剧解压,

@@ -240,8 +240,9 @@ type tvApp struct {
 	discMood     string
 	discItems    []tvbox.DiscoverItem
 	discSeen     map[string]bool
-	discPage     int
-	discHasMore  bool
+	discPage        int
+	discVisibleRows int
+	discHasMore     bool
 	discLoading  bool
 	discLoaded   bool
 	discErr      string
@@ -1473,7 +1474,7 @@ func (a *app) tvLoadDiscover(reset bool) {
 	if reset {
 		t.discGen++
 		t.discItems, t.discSeen = nil, map[string]bool{}
-		t.discPage, t.discHasMore = 1, true
+		t.discPage, t.discVisibleRows, t.discHasMore = 1, 5, true
 		t.discLoaded, t.discLoading, t.discErr = false, false, ""
 	}
 	if t.discLoading || !t.discHasMore {
@@ -1489,8 +1490,12 @@ func (a *app) tvLoadDiscover(reset bool) {
 		var err error
 		if mood == "" {
 			items, more, err = cine.Discover(ctx, cat, page, key)
-		} else { // the client expands a mood into its shelf and keywords
+		} else if page == 1 {
 			items, err = cine.SearchDiscover(ctx, mood, key)
+			more = len(items) > 0
+		} else {
+			items = tvbox.SearchMoodPage(ctx, mood, page)
+			more = len(items) > 0 && page < 12
 		}
 		a.post(func() {
 			if a.tv != t || t.discGen != gen {
