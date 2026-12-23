@@ -1,9 +1,21 @@
 package com.versa.mobile.ui
 
 import androidx.activity.compose.LocalActivity
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -59,7 +71,10 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -171,24 +186,61 @@ private fun MobileMainContent(vm: MobileViewModel) {
         },
     ) { innerPadding ->
         Box(Modifier.fillMaxSize().padding(innerPadding)) {
-            when (vm.tab) {
-                HomeTab.BROWSE -> BrowseScreen(vm)
-                HomeTab.FOLLOW -> FollowFavoritesScreen(vm)
-                HomeTab.HISTORY -> HistoryScreen(vm)
-                HomeTab.SETTINGS -> SettingsScreen(vm)
+            AnimatedContent(
+                targetState = vm.tab,
+                transitionSpec = {
+                    (fadeIn(tween(180, easing = FastOutSlowInEasing)) +
+                        slideInVertically(tween(200, easing = FastOutSlowInEasing)) { it / 48 })
+                        .togetherWith(fadeOut(tween(140, easing = FastOutSlowInEasing)))
+                },
+                label = "mainTab",
+            ) { currentTab ->
+                when (currentTab) {
+                    HomeTab.BROWSE -> BrowseScreen(vm)
+                    HomeTab.FOLLOW -> FollowFavoritesScreen(vm)
+                    HomeTab.HISTORY -> HistoryScreen(vm)
+                    HomeTab.SETTINGS -> SettingsScreen(vm)
+                }
             }
         }
     }
 
-    when (val top = vm.topOverlay) {
-        OverlayRoute.Search -> Box(Modifier.fillMaxSize().background(VersaColors.ground).safeDrawingPadding()) {
-            SearchScreen(vm)
+    AnimatedContent(
+        targetState = vm.topOverlay,
+        transitionSpec = {
+            val entering = targetState != null && initialState == null
+            val exiting = targetState == null && initialState != null
+            val horizontal = targetState is OverlayRoute.Detail || targetState == OverlayRoute.Search ||
+                (exiting && (initialState is OverlayRoute.Detail || initialState == OverlayRoute.Search))
+            when {
+                entering && horizontal ->
+                    (slideInHorizontally(AppleOffsetSpring) { it } + fadeIn(tween(160)))
+                        .togetherWith(fadeOut(tween(160)))
+                exiting && horizontal ->
+                    fadeIn(tween(140))
+                        .togetherWith(slideOutHorizontally(AppleOffsetSpring) { it } + fadeOut(tween(160)))
+                entering ->
+                    (slideInVertically(AppleOffsetSpring) { it / 10 } + fadeIn(tween(180)))
+                        .togetherWith(fadeOut(tween(140)))
+                exiting ->
+                    fadeIn(tween(140))
+                        .togetherWith(slideOutVertically(AppleOffsetSpring) { it / 10 } + fadeOut(tween(160)))
+                else ->
+                    fadeIn(tween(180)).togetherWith(fadeOut(tween(140)))
+            }
+        },
+        label = "overlayRoute",
+    ) { top ->
+        when (top) {
+            OverlayRoute.Search -> Box(Modifier.fillMaxSize().background(VersaColors.ground).safeDrawingPadding()) {
+                SearchScreen(vm)
+            }
+            is OverlayRoute.Detail -> DetailScreen(vm)
+            is OverlayRoute.LongPlayer -> LongPlayerScreen(vm, live = top.live)
+            OverlayRoute.ShortFeed -> ShortFeedScreen(vm)
+            OverlayRoute.Reader -> ReaderScreen(vm)
+            null -> Unit
         }
-        is OverlayRoute.Detail -> DetailScreen(vm)
-        is OverlayRoute.LongPlayer -> LongPlayerScreen(vm, live = top.live)
-        OverlayRoute.ShortFeed -> ShortFeedScreen(vm)
-        OverlayRoute.Reader -> ReaderScreen(vm)
-        null -> Unit
     }
 
     PlatformPickerSheet(vm)
@@ -214,33 +266,42 @@ private fun VideoAppBottomBar(
     onSelect: (HomeTab) -> Unit,
 ) {
     val accent = LocalAccent.current
-    val barBg = if (darkImmersive) Color(0xF50B0B0F) else VersaColors.glass
     Column(
         Modifier
             .fillMaxWidth()
-            .background(barBg)
+            .appleFrostedGlass(RectangleShape, darkOverride = darkImmersive)
             .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal)),
     ) {
-        if (darkImmersive) {
-            Box(Modifier.fillMaxWidth().height(0.5.dp).background(Color(0x22FFFFFF)))
-        } else {
-            CupertinoHairline()
-        }
         Row(
             Modifier
                 .fillMaxWidth()
-                .height(54.dp)
-                .padding(horizontal = 6.dp),
+                .height(56.dp)
+                .padding(horizontal = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             HomeTab.entries.forEach { t ->
                 val selected = selectedTab == t
-                val tint = when {
+                val targetTint = when {
                     darkImmersive && selected -> Color.White
                     darkImmersive -> Color(0x99FFFFFF)
                     selected -> accent
                     else -> VersaColors.textDim
                 }
+                val tint by animateColorAsState(targetTint, tween(180), label = "navTint")
+                val iconScale by animateFloatAsState(
+                    targetValue = if (selected) 1.08f else 1f,
+                    animationSpec = AppleFloatSpring,
+                    label = "navScale",
+                )
+                val pillBg by animateColorAsState(
+                    targetValue = when {
+                        !selected -> Color.Transparent
+                        darkImmersive -> Color(0x26FFFFFF)
+                        else -> accent.copy(alpha = 0.14f)
+                    },
+                    animationSpec = tween(200),
+                    label = "navPill",
+                )
                 val label = if (t == HomeTab.FOLLOW && loginFreeMode) "收藏" else t.label
                 val icon = when (t) {
                     HomeTab.BROWSE -> if (selected) Icons.Filled.Home else Icons.Outlined.Home
@@ -257,12 +318,15 @@ private fun VideoAppBottomBar(
                     modifier = Modifier
                         .weight(1f)
                         .clickable(interactionSource = interaction, indication = null) { onSelect(t) }
+                        .padding(vertical = 3.dp, horizontal = 4.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(pillBg)
                         .padding(vertical = 4.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Center,
                 ) {
-                    Box {
-                        Icon(icon, contentDescription = label, tint = tint, modifier = Modifier.size(23.dp))
+                    Box(Modifier.graphicsLayer { scaleX = iconScale; scaleY = iconScale }) {
+                        Icon(icon, contentDescription = label, tint = tint, modifier = Modifier.size(22.dp))
                         if (t == HomeTab.SETTINGS && hasUpdateBadge) {
                             Box(
                                 Modifier
@@ -292,12 +356,10 @@ private fun MiniAudioBar(vm: MobileViewModel) {
     val pb = vm.playback
     val s = pb.session ?: return
     val coverUrl = vm.sessionCoverUrl(s)
-    Surface(
-        color = VersaColors.surfaceCard,
-        shape = RoundedCornerShape(14.dp),
+    Box(
         modifier = Modifier
             .fillMaxWidth()
-            .border(0.5.dp, VersaColors.glassBorder, RoundedCornerShape(14.dp))
+            .appleFrostedGlass(RoundedCornerShape(16.dp))
             .clickable { vm.reopenAudioPlayer() },
     ) {
         Row(
@@ -346,26 +408,28 @@ private fun CoreProblemScreen(title: String, detail: String, onRetry: () -> Unit
 
 @Composable
 private fun ToastBanner(toast: ToastUi?, modifier: Modifier = Modifier) {
-    AnimatedVisibility(visible = toast != null, enter = fadeIn(), exit = fadeOut(), modifier = modifier) {
+    AnimatedVisibility(
+        visible = toast != null,
+        enter = fadeIn(tween(180)) + slideInVertically(AppleOffsetSpring) { it / 2 } + scaleIn(AppleFloatSpring, initialScale = 0.92f),
+        exit = fadeOut(tween(150)) + slideOutVertically(tween(150)) { it / 3 } + scaleOut(tween(150), targetScale = 0.94f),
+        modifier = modifier,
+    ) {
         val t = toast ?: return@AnimatedVisibility
         val fg = when (t.level) {
             ToastLevel.ERROR -> VersaColors.danger
             ToastLevel.WARN -> VersaColors.warn
             ToastLevel.INFO -> Color.White
         }
-        Surface(
-            color = Color(0xEB222530),
-            shape = RoundedCornerShape(22.dp),
-            shadowElevation = 10.dp,
+        Box(
             modifier = Modifier
                 .padding(horizontal = 24.dp)
-                .border(0.5.dp, Color(0x28FFFFFF), RoundedCornerShape(22.dp)),
+                .appleFrostedGlass(RoundedCornerShape(24.dp), darkOverride = true),
         ) {
             Text(
                 text = t.message,
                 style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
                 color = fg,
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp),
             )
         }
     }

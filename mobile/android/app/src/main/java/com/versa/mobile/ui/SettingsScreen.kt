@@ -1,6 +1,12 @@
 package com.versa.mobile.ui
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -89,7 +95,19 @@ internal fun nextDefaultMode(current: Mode, hiddenModes: Set<Mode>): Mode {
  */
 @Composable
 fun SettingsScreen(vm: MobileViewModel) {
-    AnimatedContent(targetState = vm.settingsSubPage, label = "settingsSubPage") { subPage ->
+    AnimatedContent(
+        targetState = vm.settingsSubPage,
+        transitionSpec = {
+            if (targetState != null) {
+                (slideInHorizontally(AppleOffsetSpring) { it } + fadeIn(tween(180)))
+                    .togetherWith(slideOutHorizontally(AppleOffsetSpring) { -it / 4 } + fadeOut(tween(150)))
+            } else {
+                (slideInHorizontally(AppleOffsetSpring) { -it / 4 } + fadeIn(tween(180)))
+                    .togetherWith(slideOutHorizontally(AppleOffsetSpring) { it } + fadeOut(tween(150)))
+            }
+        },
+        label = "settingsSubPage",
+    ) { subPage ->
         if (subPage == null) {
             SettingsMainMenu(vm)
         } else {

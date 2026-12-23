@@ -38,14 +38,14 @@ object CoverImages {
                 if (Build.VERSION.SDK_INT >= 28) add(HeifDecoder.Factory())
                 add(OkHttpNetworkFetcherFactory(callFactory = { http }))
             }
-            .memoryCache { MemoryCache.Builder().maxSizePercent(context, 0.20).build() }
+            .memoryCache { MemoryCache.Builder().maxSizePercent(context, 0.25).build() }
             .diskCache {
                 DiskCache.Builder()
                     .directory(context.cacheDir.resolve("covers").toOkioPath())
                     .maxSizeBytes(256L * 1024 * 1024)
                     .build()
             }
-            .crossfade(true)
+            .crossfade(160)
             .build()
     }
 

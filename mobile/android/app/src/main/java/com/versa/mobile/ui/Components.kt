@@ -56,6 +56,8 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -78,6 +80,44 @@ val LocalCoverUrl = staticCompositionLocalOf<(MediaCard) -> String> { { it.cover
 val BottomScrim = Brush.verticalGradient(listOf(Color.Transparent, Color(0x99000000), Color(0xEC000000)))
 val CardBottomScrim = Brush.verticalGradient(listOf(Color.Transparent, Color(0xCC000000)))
 val TopScrim = Brush.verticalGradient(listOf(Color(0xC0000000), Color(0x40000000), Color.Transparent))
+
+/** Apple iOS-inspired critically damped spring for smooth, non-bouncy transitions. */
+val AppleOffsetSpring = spring<IntOffset>(dampingRatio = 0.88f, stiffness = 420f)
+val AppleFloatSpring = spring<Float>(dampingRatio = 0.86f, stiffness = 420f)
+
+/**
+ * Zero-jank Apple-style frosted glass surface (毛玻璃质感):
+ * layered translucent glass gradient + subtle top specular highlight + crisp 0.5dp glass border.
+ * Avoids heavy per-frame RenderEffect passes on scrolling lists to stay locked at 60/120fps.
+ */
+@Composable
+fun Modifier.appleFrostedGlass(
+    shape: Shape,
+    darkOverride: Boolean = false,
+): Modifier {
+    val isDark = darkOverride || !VersaColors.isLight
+    val base = if (darkOverride) Color(0xFF0E0F14) else VersaColors.glass
+    val topAlpha = if (isDark) 0.82f else 0.86f
+    val bottomAlpha = if (isDark) 0.92f else 0.95f
+    val sheen = if (isDark) Color(0x16FFFFFF) else Color(0x55FFFFFF)
+    val borderColor = if (isDark) Color(0x24FFFFFF) else Color(0x22000000)
+    return this
+        .clip(shape)
+        .background(
+            Brush.verticalGradient(
+                listOf(
+                    base.copy(alpha = topAlpha),
+                    base.copy(alpha = bottomAlpha),
+                ),
+            ),
+        )
+        .background(
+            Brush.verticalGradient(
+                listOf(sheen, Color.Transparent),
+            ),
+        )
+        .border(0.5.dp, borderColor, shape)
+}
 
 @Composable
 fun CupertinoHairline(
@@ -222,31 +262,20 @@ fun MediaPosterCard(
     onLongClick: (() -> Unit)? = null,
 ) {
     val accent = LocalAccent.current
-    val interaction = remember { MutableInteractionSource() }
-    val pressed by interaction.collectIsPressedAsState()
-    val scale by animateFloatAsState(
-        targetValue = if (pressed) 0.97f else 1f,
-        animationSpec = spring(stiffness = Spring.StiffnessMedium),
-        label = "cardScale",
-    )
     val cardModifier = if (width != null) modifier.width(width) else modifier.fillMaxWidth()
 
     if (aspect == Aspect.LANDSCAPE) {
-        // Bilibili-style dark elevated 16:10 video card
-        Surface(
-            shape = RoundedCornerShape(10.dp),
-            color = VersaColors.surfaceCard,
+        // Lightweight elevated 16:10 video card (zero per-card animation allocations for silky 120fps scrolling)
+        Column(
             modifier = cardModifier
-                .graphicsLayer { scaleX = scale; scaleY = scale }
                 .clip(RoundedCornerShape(10.dp))
+                .background(VersaColors.surfaceCard)
+                .border(0.5.dp, VersaColors.glassBorder, RoundedCornerShape(10.dp))
                 .combinedClickable(
-                    interactionSource = interaction,
-                    indication = null,
                     onClick = onClick,
                     onLongClick = onLongClick,
                 ),
         ) {
-            Column(Modifier.fillMaxWidth()) {
                 Box(
                     Modifier
                         .fillMaxWidth()
@@ -361,19 +390,15 @@ fun MediaPosterCard(
                         }
                     }
                 }
-            }
         }
         return
     }
 
-    // Tencent Video / MyDouyin style crisp portrait poster card (3:4 or 9:16)
+    // Lightweight portrait poster card (3:4 or 9:16) with zero per-card animation allocations
     Column(
         modifier = cardModifier
-            .graphicsLayer { scaleX = scale; scaleY = scale }
             .clip(RoundedCornerShape(10.dp))
             .combinedClickable(
-                interactionSource = interaction,
-                indication = null,
                 onClick = onClick,
                 onLongClick = onLongClick,
             ),

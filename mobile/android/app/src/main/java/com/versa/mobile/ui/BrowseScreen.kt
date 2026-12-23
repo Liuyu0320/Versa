@@ -60,6 +60,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
@@ -346,7 +347,7 @@ private fun BilibiliStyleTopHeader(vm: MobileViewModel, info: ModeInfo) {
     Row(
         Modifier
             .fillMaxWidth()
-            .background(VersaColors.surface)
+            .appleFrostedGlass(RectangleShape)
             .padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -384,7 +385,7 @@ private fun YouTubeTopHeader(vm: MobileViewModel) {
     Row(
         Modifier
             .fillMaxWidth()
-            .background(VersaColors.surface)
+            .appleFrostedGlass(RectangleShape)
             .padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -408,60 +409,6 @@ private fun YouTubeTopHeader(vm: MobileViewModel) {
             onClick = { vm.openSearch() },
         )
     }
-}
-
-/** Douyin / TikTok / Hongguo native top bar: Left platform icon + Centered channel tabs + Right Search icon. */
-@Composable
-private fun ShortVideoTopHeader(vm: MobileViewModel, tabs: List<ChannelTab>) {
-    val accent = LocalAccent.current
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .background(VersaColors.surface)
-            .padding(horizontal = 12.dp, vertical = 7.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        PlatformSwitchCornerChip(vm, showLabel = false)
-        LazyRow(
-            modifier = Modifier.weight(1f),
-            horizontalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterHorizontally),
-            verticalAlignment = Alignment.CenterVertically,
-            contentPadding = PaddingValues(horizontal = 6.dp),
-        ) {
-            items(tabs, key = { it.id }) { tab ->
-                val selected = tab.id == vm.channelId
-                Column(
-                    modifier = Modifier.clickable { vm.selectChannel(tab) }.padding(vertical = 3.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                ) {
-                    Text(
-                        text = tab.title,
-                        style = if (selected) MaterialTheme.typography.titleMedium else MaterialTheme.typography.bodyMedium,
-                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
-                        color = if (selected) VersaColors.text else VersaColors.textDim,
-                    )
-                    Spacer(Modifier.height(3.dp))
-                    Box(
-                        Modifier
-                            .width(if (selected) 18.dp else 0.dp)
-                            .height(2.5.dp)
-                            .clip(RoundedCornerShape(2.dp))
-                            .background(if (selected) accent else Color.Transparent),
-                    )
-                }
-            }
-        }
-        CupertinoCircleButton(
-            icon = Icons.Outlined.Search,
-            contentDescription = "搜索",
-            tint = VersaColors.text,
-            containerColor = Color.Transparent,
-            size = 34.dp,
-            onClick = { vm.openSearch() },
-        )
-    }
-    CupertinoHairline()
 }
 
 /** Platform-native channel tab strip: Bilibili underline tabs vs YouTube rounded-rect chips. */
@@ -777,7 +724,11 @@ private fun GridFeed(vm: MobileViewModel, key: String, tab: ChannelTab, page: Fe
                 horizontalArrangement = Arrangement.spacedBy(if (singleColYouTube) 0.dp else 9.dp),
                 verticalArrangement = Arrangement.spacedBy(if (singleColYouTube) 14.dp else 11.dp),
             ) {
-                itemsIndexed(items, key = { i, c -> "${c.source.id}:${c.id}:$i" }) { _, card ->
+                itemsIndexed(
+                    items = items,
+                    key = { i, c -> "${c.source.id}:${c.id}:$i" },
+                    contentType = { _, _ -> mode.id },
+                ) { _, card ->
                     when {
                         singleColYouTube -> YouTubeFeedCard(card) { vm.openCard(card, items, key) }
                         singleColFanqie -> FanqieBookRowCard(card) { vm.openCard(card, items, key) }
