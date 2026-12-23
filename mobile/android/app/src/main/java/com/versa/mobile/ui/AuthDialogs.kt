@@ -139,7 +139,25 @@ fun LoginHubSheet(vm: MobileViewModel) {
                 color = VersaColors.textDim,
             )
 
-            // Path 1: Phone + SMS verification login (explicit entry for all web-capable platforms)
+            // Path 1: One-tap Official App login (kept prominently at the top for ALL QR-capable platforms!)
+            if (hasQr) {
+                val isYouTube = mode == Mode.YOUTUBE
+                LoginPathCard(
+                    icon = if (isYouTube) Icons.Outlined.OpenInNew else Icons.Outlined.QrCode2,
+                    tint = accent,
+                    badge = "推荐",
+                    title = if (isYouTube) "Google 账号 / Chrome 一键授权" else "一键打开 ${info.label} App 登录",
+                    subtitle = when {
+                        isYouTube -> "自动复制 8 位授权码并拉起 Chrome 标签页，直接用手机已登录的 Google 账号授权"
+                        mode == Mode.BILI -> "免扫屏幕：直接拉起哔哩哔哩 App 确认页，点确认后自动返回"
+                        mode == Mode.DOUYIN -> "自动保存官方二维码到相册并直达抖音「扫一扫」，点相册选中即可确认登录"
+                        else -> "自动保存官方二维码并一键打开 ${info.label} App，在扫一扫选相册或直接确认登录"
+                    },
+                    onClick = { vm.startQrLogin(mode) },
+                )
+            }
+
+            // Path 2 & 3: Explicit Phone SMS login + Account/Password login (mobile-adapted full-screen UI)
             if (hasWeb) {
                 Surface(
                     shape = RoundedCornerShape(14.dp),
@@ -152,9 +170,6 @@ fun LoginHubSheet(vm: MobileViewModel) {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             Icon(Icons.Outlined.PhoneAndroid, contentDescription = null, tint = VersaColors.systemBlue, modifier = Modifier.size(20.dp))
                             Text("手机号验证码登录", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold), color = VersaColors.text)
-                            Surface(shape = RoundedCornerShape(6.dp), color = accent.copy(alpha = 0.18f)) {
-                                Text("推荐", style = MaterialTheme.typography.labelSmall, color = accent, modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp))
-                            }
                         }
                         Row(
                             Modifier.fillMaxWidth(),
@@ -179,47 +194,20 @@ fun LoginHubSheet(vm: MobileViewModel) {
                             }
                         }
                         Text(
-                            "支持手机号短信验证码快速登录，验证通过后自动同步并关闭窗口。",
+                            "已深度适配手机端输入与认证弹窗，验证通过后自动同步并关闭。",
                             style = MaterialTheme.typography.labelSmall,
                             color = VersaColors.textDim,
                         )
                     }
                 }
 
-                // Path 2: Explicit Account + Password login entry
                 LoginPathCard(
                     icon = Icons.Outlined.Language,
                     tint = VersaColors.systemIndigo,
                     badge = "账号密码",
                     title = "账号密码登录",
-                    subtitle = "使用 ${info.label} 账号/邮箱与密码在全屏登录页直接登录，支持自动填充与电脑版切换",
+                    subtitle = "使用 ${info.label} 账号/邮箱与密码登录，已适配手机端输入框大小与键盘滚动",
                     onClick = { vm.openWebLogin(mode, prefillPhone = "", smsFirst = false) },
-                )
-            }
-
-            // Path 3: Official App QR / Direct Auth / YouTube Chrome Custom Tab
-            if (hasQr) {
-                val isYouTube = mode == Mode.YOUTUBE
-                val supportsDirectConfirm = mode == Mode.BILI
-                LoginPathCard(
-                    icon = if (isYouTube) Icons.Outlined.OpenInNew else Icons.Outlined.QrCode2,
-                    tint = accent,
-                    badge = when {
-                        isYouTube -> "推荐"
-                        supportsDirectConfirm -> "一键确认"
-                        else -> "扫码"
-                    },
-                    title = when {
-                        isYouTube -> "Google 账号密码 / Chrome 浏览器授权"
-                        supportsDirectConfirm -> "一键唤起 ${info.label} App 确认登录"
-                        else -> "${info.label} App 扫码登录（支持存相册扫）"
-                    },
-                    subtitle = when {
-                        isYouTube -> "自动复制 8 位授权码并拉起 Chrome 标签页，直接使用手机已登录的 Google 账号授权"
-                        supportsDirectConfirm -> "免扫屏幕：直接跳转官方 App 确认页，点确认后自动返回"
-                        else -> "生成官方登录二维码，可一键保存到相册后在 ${info.label} 扫一扫中选相册识别，或用另一台手机直接扫"
-                    },
-                    onClick = { vm.startQrLogin(mode) },
                 )
             }
 
@@ -352,10 +340,13 @@ fun WebLoginDialog(vm: MobileViewModel) {
                         desktopUa = !desktopUa
                         webViewRef?.let { wv ->
                             wv.settings.userAgentString = if (desktopUa) DESKTOP_CHROME_USER_AGENT else MOBILE_CHROME_USER_AGENT
-                            wv.loadUrl(site.loginUrl)
+                            wv.settings.useWideViewPort = desktopUa
+                            wv.settings.loadWithOverviewMode = desktopUa
+                            wv.settings.textZoom = if (desktopUa) 100 else 108
+                            wv.loadUrl(if (desktopUa) site.loginUrl else site.mobileLoginUrl)
                         }
                     }) {
-                        Text(if (desktopUa) "手机版" else "电脑版")
+                        Text(if (desktopUa) "手机适配" else "电脑版")
                     }
                     TextButton(onClick = { vm.openCookieImport(site.mode) }) {
                         Text("Cookie")
@@ -374,8 +365,13 @@ fun WebLoginDialog(vm: MobileViewModel) {
                             settings.javaScriptEnabled = true
                             settings.domStorageEnabled = true
                             settings.userAgentString = MOBILE_CHROME_USER_AGENT
-                            settings.useWideViewPort = true
-                            settings.loadWithOverviewMode = true
+                            // Mobile-first viewport: keep inputs large & touch-friendly instead of zooming out a 1280px desktop page.
+                            settings.useWideViewPort = false
+                            settings.loadWithOverviewMode = false
+                            settings.setSupportZoom(true)
+                            settings.builtInZoomControls = true
+                            settings.displayZoomControls = false
+                            settings.textZoom = 108
                             settings.allowFileAccess = false
                             settings.allowContentAccess = false
                             settings.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
@@ -395,7 +391,9 @@ fun WebLoginDialog(vm: MobileViewModel) {
                                     }
                                 }
                                 override fun onPageFinished(view: WebView, url: String) {
-                                    injectMobileLoginHelperJs(view, login.prefillPhone)
+                                    if (!desktopUa) {
+                                        injectMobileLoginHelperJs(view, login.prefillPhone, login.smsFirst)
+                                    }
                                     if (!autoTriggered && !login.importing) {
                                         val raw = runCatching { CookieManager.getInstance().getCookie(site.cookieUrl) }.getOrNull()
                                         if (!raw.isNullOrBlank() && site.cookiesForImport(raw) != null) {
@@ -405,10 +403,10 @@ fun WebLoginDialog(vm: MobileViewModel) {
                                     }
                                 }
                                 override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
-                                    if (request.isForMainFrame) pageError = "登录页加载失败，请检查网络或右上角切换手机/电脑版重试。"
+                                    if (request.isForMainFrame) pageError = "登录页加载失败，请检查网络或右上角切换手机适配/电脑版重试。"
                                 }
                             }
-                            loadUrl(site.loginUrl)
+                            loadUrl(site.mobileLoginUrl)
                         } ?: View(context)
                     },
                     modifier = Modifier.fillMaxWidth().weight(1f),
@@ -454,34 +452,82 @@ fun WebLoginDialog(vm: MobileViewModel) {
 }
 
 /**
- * Strips common "Open / Download App" overlay banners and optionally prefills
- * the user's phone number into visible tel/phone inputs for faster SMS login.
+ * Adapts desktop/hybrid web login pages & verification modals cleanly to phone screens:
+ *  - Ensures responsive mobile viewport meta tag so forms never overflow horizontally
+ *  - Enlarges input fields (16px font, >= 44px touch height) and buttons for easy thumb typing
+ *  - Constrains login/captcha modals within 100vw and centers them
+ *  - Smoothly scrolls focused inputs into the visible area when the Android keyboard opens
+ *  - Strips "Open / Download App" banners, selects SMS/Password tab when detectable, and prefills phone
  */
-private fun injectMobileLoginHelperJs(view: WebView, prefillPhone: String) {
+private fun injectMobileLoginHelperJs(view: WebView, prefillPhone: String, smsFirst: Boolean) {
     val safePhone = prefillPhone.filter { it.isDigit() || it == '+' }
+    val wantSms = if (smsFirst) "true" else "false"
     val js = """
         (function() {
           try {
+            var vp = document.querySelector('meta[name="viewport"]');
+            if (!vp) {
+              vp = document.createElement('meta');
+              vp.name = 'viewport';
+              document.head && document.head.appendChild(vp);
+            }
+            vp.content = 'width=device-width, initial-scale=1.0, maximum-scale=3.0, user-scalable=yes';
+
             var style = document.getElementById('versa-login-helper-css');
             if (!style) {
               style = document.createElement('style');
               style.id = 'versa-login-helper-css';
-              style.innerHTML = '[class*="open-app"],[class*="openApp"],[class*="download-app"],[class*="downloadBanner"],[class*="launch-app"]{display:none !important;}';
+              style.innerHTML = [
+                'html, body { max-width: 100vw !important; overflow-x: hidden !important; -webkit-text-size-adjust: 100% !important; }',
+                '[class*="open-app"],[class*="openApp"],[class*="download-app"],[class*="downloadBanner"],[class*="launch-app"],[class*="guide-download"]{display:none !important;}',
+                '[class*="login"],[class*="Login"],[class*="passport"],[class*="modal"],[class*="Modal"],[class*="dialog"],[class*="Dialog"],[class*="captcha"],[class*="verify"]{max-width: 96vw !important; box-sizing: border-box !important;}',
+                'form { max-width: 100% !important; box-sizing: border-box !important; }',
+                'input[type="text"], input[type="tel"], input[type="password"], input[type="email"], input[type="number"], input:not([type]) { font-size: 16px !important; min-height: 44px !important; line-height: 1.4 !important; box-sizing: border-box !important; }',
+                'button, [role="button"] { min-height: 40px; touch-action: manipulation; }'
+              ].join('\n');
               document.head && document.head.appendChild(style);
             }
+
+            if (!window.__versaFocusHooked) {
+              window.__versaFocusHooked = true;
+              document.addEventListener('focusin', function(e) {
+                if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA')) {
+                  setTimeout(function() {
+                    try { e.target.scrollIntoView({ behavior: 'smooth', block: 'center' }); } catch (_) {}
+                  }, 260);
+                }
+              }, true);
+            }
+
+            var wantSms = $wantSms;
+            var targets = wantSms ? ['验证码登录', '短信登录', '手机登录'] : ['密码登录', '账号密码', '账密登录'];
+            var tabs = document.querySelectorAll('a, button, span, div, li');
+            for (var t = 0; t < tabs.length; t++) {
+              var txt = (tabs[t].innerText || '').trim();
+              if (txt.length > 0 && txt.length <= 8 && targets.indexOf(txt) >= 0) {
+                if (!tabs[t].dataset.versaClicked) {
+                  tabs[t].dataset.versaClicked = '1';
+                  tabs[t].click();
+                }
+                break;
+              }
+            }
+
             var phone = "$safePhone";
             if (phone.length >= 6) {
-              var inputs = document.querySelectorAll('input[type="tel"], input[name*="phone"], input[name*="mobile"], input[placeholder*="手机"], input[placeholder*="号"]');
-              for (var i = 0; i < inputs.length; i++) {
-                var el = inputs[i];
-                if (!el.value) {
-                  var setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;
-                  setter.call(el, phone);
-                  el.dispatchEvent(new Event('input', { bubbles: true }));
-                  el.dispatchEvent(new Event('change', { bubbles: true }));
-                  break;
+              setTimeout(function() {
+                var inputs = document.querySelectorAll('input[type="tel"], input[name*="phone"], input[name*="mobile"], input[placeholder*="手机"], input[placeholder*="号"]');
+                for (var i = 0; i < inputs.length; i++) {
+                  var el = inputs[i];
+                  if (!el.value) {
+                    var setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;
+                    setter.call(el, phone);
+                    el.dispatchEvent(new Event('input', { bubbles: true }));
+                    el.dispatchEvent(new Event('change', { bubbles: true }));
+                    break;
+                  }
                 }
-              }
+              }, 300);
             }
           } catch (e) {}
         })();
@@ -541,29 +587,38 @@ fun QrLoginSheet(vm: MobileViewModel) {
                         }
                     }
 
-                    // Path 1: Official App confirmation (direct DeepLink only for platforms that genuinely support it, e.g. Bilibili;
-                    // for Douyin / Hongguo / Ximalaya whose official apps require scanning from Gallery, save real QR PNG + open App!)
+                    // Path 1: One-tap Official App login (kept for ALL QR-capable platforms!)
+                    // - Bilibili: jumps directly into Bilibili's confirmation screen via bilibili://
+                    // - Douyin / Hongguo / Ximalaya / Renren: saves decoded real QR PNG to gallery AND launches
+                    //   the official App (Douyin tries snssdk1128://scan scanner directly!) in one tap.
                     if (link.isEmpty() && !isDeviceCodeFlow && !login.retry) {
                         Text("正在生成 $modeLabel 官方二维码，请稍候…", style = MaterialTheme.typography.bodyMedium, color = VersaColors.textDim)
                     }
                     if (link.isNotEmpty() && !login.retry) {
-                        val canDirectDeepLink = !isDeviceCodeFlow &&
-                            login.mode == Mode.BILI &&
-                            link.startsWith("https://", ignoreCase = true)
-                        if (canDirectDeepLink) {
+                        if (!isDeviceCodeFlow) {
                             Button(
                                 onClick = {
-                                    val launched = launchOfficialAppAuth(context, login.mode, link)
-                                    if (launched) {
-                                        vm.showToast("正在跳转 $modeLabel App，点击确认后切回 Versa 即可")
+                                    if (login.mode == Mode.BILI && link.startsWith("https://", ignoreCase = true)) {
+                                        val launched = launchOfficialAppAuth(context, login.mode, link)
+                                        if (launched) {
+                                            vm.showToast("已打开 $modeLabel App，点击确认后切回 Versa 即可")
+                                        } else {
+                                            val saved = saveQrToGallery(context, link, "versa_login_${login.mode.id}.png")
+                                            val opened = launchOfficialAppScannerOrHome(context, login.mode)
+                                            vm.showToast(
+                                                if (saved && opened) "二维码已存相册并打开 $modeLabel，在扫一扫选相册即可"
+                                                else "已保存二维码到相册，打开 $modeLabel 扫一扫选相册即可",
+                                            )
+                                        }
                                     } else {
                                         val saved = saveQrToGallery(context, link, "versa_login_${login.mode.id}.png")
-                                        val openedApp = launchOfficialAppHome(context, login.mode)
+                                        val opened = launchOfficialAppScannerOrHome(context, login.mode)
                                         vm.showToast(
                                             when {
-                                                saved && openedApp -> "已保存二维码并打开 $modeLabel，在扫一扫选相册即可"
-                                                saved -> "已保存二维码到相册，打开 $modeLabel 扫一扫选相册即可"
-                                                else -> "请截图后用 $modeLabel App 扫一扫识别"
+                                                saved && opened -> "已保存二维码并打开 $modeLabel，点「相册」选中刚保存的二维码即可登录"
+                                                saved -> "已保存二维码到相册，打开 $modeLabel「扫一扫 → 相册」识别即可"
+                                                opened -> "已打开 $modeLabel，请扫码或截图识别登录"
+                                                else -> "未检测到本机安装 $modeLabel App，请用另一台设备扫码或改用手机号/密码登录"
                                             },
                                         )
                                     }
@@ -572,40 +627,16 @@ fun QrLoginSheet(vm: MobileViewModel) {
                                 shape = RoundedCornerShape(14.dp),
                                 modifier = Modifier.fillMaxWidth().height(48.dp),
                             ) {
-                                Text("打开 $modeLabel App 一键确认登录", fontWeight = FontWeight.SemiBold)
+                                Text("一键打开 $modeLabel App 登录", fontWeight = FontWeight.SemiBold)
                             }
                         }
                         QrCodeImage(link, 200.dp)
-                        if (!isDeviceCodeFlow) {
-                            Button(
-                                onClick = {
-                                    val saved = saveQrToGallery(context, link, "versa_login_${login.mode.id}.png")
-                                    val opened = launchOfficialAppHome(context, login.mode)
-                                    vm.showToast(
-                                        when {
-                                            saved && opened -> "二维码已存相册！请在 $modeLabel 点「扫一扫 → 相册」选中最新图片确认"
-                                            saved -> "二维码已存相册！请打开 $modeLabel「扫一扫 → 相册」识别"
-                                            else -> "保存失败，请直接截图后用 $modeLabel 扫一扫识别"
-                                        },
-                                    )
-                                },
-                                colors = if (canDirectDeepLink) {
-                                    ButtonDefaults.buttonColors(containerColor = VersaColors.surfaceHigh, contentColor = VersaColors.text)
-                                } else {
-                                    ButtonDefaults.buttonColors(containerColor = LocalAccent.current, contentColor = Color.White)
-                                },
-                                shape = RoundedCornerShape(14.dp),
-                                modifier = Modifier.fillMaxWidth().height(46.dp),
-                            ) {
-                                Text("保存二维码到相册并打开 $modeLabel 扫一扫", fontWeight = FontWeight.SemiBold)
-                            }
-                        }
                     }
                     Text(
                         when {
                             isDeviceCodeFlow -> "点上方按钮会自动复制授权码并打开 Chrome，用 Google 账号确认后自动返回"
-                            login.mode == Mode.BILI -> "优先点上方按钮直达 B站 App 确认；也可保存二维码后用 B站扫一扫相册识别"
-                            else -> "单手机用户点上方按钮保存二维码到相册，在 $modeLabel 点「扫一扫 → 相册」选中刚保存的图片确认即可"
+                            login.mode == Mode.BILI -> "点击「一键打开」直达哔哩哔哩确认页，确认后自动返回登录"
+                            else -> "点击「一键打开」会自动保存官方二维码并拉起 $modeLabel，在扫一扫选相册第一张即可确认"
                         },
                         style = MaterialTheme.typography.bodySmall,
                         color = VersaColors.textDim,
@@ -696,6 +727,33 @@ private fun launchOfficialAppAuth(context: Context, mode: Mode, qrUrl: String): 
         }
     }
     return false
+}
+
+/**
+ * Tries to open the official App's QR scanner screen directly (e.g. Douyin `snssdk1128://scan`),
+ * falling back cleanly to launching the official App home screen.
+ */
+private fun launchOfficialAppScannerOrHome(context: Context, mode: Mode): Boolean {
+    val scanSchemes = when (mode) {
+        Mode.DOUYIN -> listOf("snssdk1128://scan", "snssdk1128://qrcode/scan")
+        Mode.BILI -> listOf("bilibili://qrcode")
+        else -> emptyList()
+    }
+    val pkgs = officialPackagesFor(mode)
+    for (pkg in pkgs) {
+        for (scheme in scanSchemes) {
+            val ok = runCatching {
+                val intent = Intent(Intent.ACTION_VIEW, Uri.parse(scheme)).apply {
+                    `package` = pkg
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                context.startActivity(intent)
+                true
+            }.getOrDefault(false)
+            if (ok) return true
+        }
+    }
+    return launchOfficialAppHome(context, mode)
 }
 
 private fun launchOfficialAppHome(context: Context, mode: Mode): Boolean {

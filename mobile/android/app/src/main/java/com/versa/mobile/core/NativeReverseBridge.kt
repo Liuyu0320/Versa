@@ -50,6 +50,7 @@ internal enum class WebLoginSite(
     private val sessionCookies: Set<String>,
     val cookieUrl: String = "https://www.$domain/",
     val useCookieHeaderObject: Boolean = false,
+    val mobileLoginUrl: String = loginUrl,
 ) {
     BILI(
         Mode.BILI,
@@ -58,9 +59,22 @@ internal enum class WebLoginSite(
         setOf("SESSDATA"),
         cookieUrl = "https://www.bilibili.com/",
         useCookieHeaderObject = true,
+        mobileLoginUrl = "https://passport.bilibili.com/h5-app/passport/login",
     ),
-    DOUYIN(Mode.DOUYIN, "douyin.com", "https://www.douyin.com/user/self", setOf("sessionid")),
-    TIKTOK(Mode.TIKTOK, "tiktok.com", "https://www.tiktok.com/login", setOf("sessionid", "sessionid_ss", "sid_tt")),
+    DOUYIN(
+        Mode.DOUYIN,
+        "douyin.com",
+        "https://www.douyin.com/user/self",
+        setOf("sessionid"),
+        mobileLoginUrl = "https://www.douyin.com/user/self",
+    ),
+    TIKTOK(
+        Mode.TIKTOK,
+        "tiktok.com",
+        "https://www.tiktok.com/login",
+        setOf("sessionid", "sessionid_ss", "sid_tt"),
+        mobileLoginUrl = "https://www.tiktok.com/login/phone-or-email",
+    ),
     FANQIE(
         Mode.FANQIE,
         "fanqienovel.com",
@@ -77,8 +91,15 @@ internal enum class WebLoginSite(
             "uid_tt_ss",
         ),
         cookieUrl = "https://fanqienovel.com/",
+        mobileLoginUrl = "https://fanqienovel.com/main/writer/login",
     ),
-    XIMALAYA(Mode.XIMALAYA, "ximalaya.com", "https://passport.ximalaya.com/page/web/login", setOf("1&_token", "1%26_token", "_token"));
+    XIMALAYA(
+        Mode.XIMALAYA,
+        "ximalaya.com",
+        "https://passport.ximalaya.com/page/web/login",
+        setOf("1&_token", "1%26_token", "_token"),
+        mobileLoginUrl = "https://m.ximalaya.com/login",
+    );
 
     fun allowsNavigation(url: String): Boolean {
         val target = url.toHttpUrlOrNull() ?: return false

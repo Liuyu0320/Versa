@@ -9,7 +9,7 @@
 统一聚合短视频、长视频、影视聚合、多屏直播、音乐舞台、小说与有声书，支持自定义平台扩展、跨平台全局搜索、内置代理分流与静默自动更新。
 
 [![Latest Release](https://img.shields.io/github/v/release/Liuyu0320/Versa?style=flat-square&label=%E6%9C%80%E6%96%B0%E7%89%88%E6%9C%AC&color=2563eb)](https://github.com/Liuyu0320/Versa/releases/latest)
-[![Android Phone APK](https://img.shields.io/badge/Android%20%E6%89%8B%E6%9C%BA%E7%89%88-v1.0.11%20APK-3ddc84?style=flat-square&logo=android&logoColor=white)](https://github.com/Liuyu0320/Versa/releases/tag/android-latest)
+[![Android Phone APK](https://img.shields.io/badge/Android%20%E6%89%8B%E6%9C%BA%E7%89%88-v1.0.12%20APK-3ddc84?style=flat-square&logo=android&logoColor=white)](https://github.com/Liuyu0320/Versa/releases/tag/android-latest)
 [![iOS Mobile IPA](https://img.shields.io/badge/iOS%20%E6%89%8B%E6%9C%BA%E7%89%88-IPA%20%E4%BE%A7%E8%BD%BD-111111?style=flat-square&logo=apple&logoColor=white)](https://github.com/Liuyu0320/Versa/releases/tag/ios-latest)
 ![Windows 10/11 x64](https://img.shields.io/badge/Windows-10%20%7C%2011%20x64-0078d4?style=flat-square)
 ![Go + MyGo](https://img.shields.io/badge/Go-MyGo%20Native-00add8?style=flat-square&logo=go&logoColor=white)
