@@ -294,6 +294,80 @@ fun TouchSeekBar(
     }
 }
 
+/**
+ * Native Douyin-style ultra-subtle bottom scrub bar:
+ * - Idle: razor-thin 1.5dp translucent white track with zero chunky dot (unobtrusive).
+ * - Dragging: expands smoothly to 4dp track + 6dp white thumb + centered time preview pill.
+ */
+@Composable
+fun DouyinSlimSeekBar(
+    positionMs: Long,
+    durationMs: Long,
+    onSeek: (Long) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    var previewMs by remember { mutableStateOf<Long?>(null) }
+    val dragging = previewMs != null
+    val displayMs = previewMs ?: positionMs
+    val fraction = (displayMs.toFloat() / durationMs.coerceAtLeast(1)).coerceIn(0f, 1f)
+    val seekLatest by rememberUpdatedState(onSeek)
+
+    Column(modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+        if (dragging) {
+            Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = Color(0x99000000),
+                modifier = Modifier.padding(bottom = 8.dp),
+            ) {
+                Text(
+                    text = "${formatTime(displayMs / 1000)}  /  ${formatTime(durationMs / 1000)}",
+                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                    color = Color.White,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+                )
+            }
+        }
+        Canvas(
+            Modifier
+                .fillMaxWidth()
+                .height(20.dp)
+                .pointerInput(durationMs) {
+                    awaitEachGesture {
+                        val down = awaitFirstDown()
+                        down.consume()
+                        if (durationMs <= 0) return@awaitEachGesture
+                        val insetPx = 4.dp.toPx()
+                        fun posAt(x: Float) = seekBarPosition(x, size.width.toFloat(), insetPx, durationMs)
+                        var at = posAt(down.position.x)
+                        previewMs = at
+                        try {
+                            if (horizontalDrag(down.id) { change ->
+                                    at = posAt(change.position.x)
+                                    previewMs = at
+                                    change.consume()
+                                }
+                            ) seekLatest(at)
+                        } finally {
+                            previewMs = null
+                        }
+                    }
+                },
+        ) {
+            val inset = 4.dp.toPx()
+            val y = size.height - 4.dp.toPx()
+            val start = Offset(inset, y)
+            val end = Offset(size.width - inset, y)
+            val thumb = Offset(inset + (end.x - inset) * fraction, y)
+            val stroke = if (dragging) 4.dp.toPx() else 1.5.dp.toPx()
+            drawLine(if (dragging) Color(0x55FFFFFF) else Color(0x2EFFFFFF), start, end, stroke, StrokeCap.Round)
+            drawLine(if (dragging) Color.White else Color(0xB8FFFFFF), start, thumb, stroke, StrokeCap.Round)
+            if (dragging) {
+                drawCircle(Color.White, 6.dp.toPx(), thumb)
+            }
+        }
+    }
+}
+
 enum class TouchLock {
     OPEN, LOCKED, LOCKED_ICON;
 

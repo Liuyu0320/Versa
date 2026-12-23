@@ -104,19 +104,31 @@ func dyErr(err error) error {
 }
 
 var dyChannels = []ChannelTab{
+	{ID: "nearby", Title: "同城", Kind: "short_feed"},
+	{ID: "follow", Title: "关注", Kind: "short_feed"},
 	{ID: "recommend", Title: "推荐", Kind: "short_feed"},
-	{ID: "follow", Title: "关注", Kind: "grid"},
 	{ID: "live", Title: "直播", Kind: "live"},
-	{ID: "history", Title: "历史", Kind: "grid"},
 }
 
 func (m *dyMode) Channels(context.Context) ([]ChannelTab, error) { return dyChannels, nil }
 
 func (m *dyMode) Feed(ctx context.Context, q FeedQuery) (FeedPage, error) {
+	if q.Channel == "notices" {
+		if !m.signedIn() {
+			return FeedPage{}, ErrNeedLogin("登录抖音后查看消息通知")
+		}
+		ns, next, err := m.fetchNotices(ctx, q.Cursor)
+		if err != nil {
+			return FeedPage{}, dyErr(err)
+		}
+		return FeedPage{Items: ns, NextCursor: next, HasMore: next != ""}, nil
+	}
 	var start func() dy.Pager[dy.Video]
 	switch q.Channel {
 	case "", "recommend":
 		start = func() dy.Pager[dy.Video] { return m.c.Feed }
+	case "nearby":
+		start = func() dy.Pager[dy.Video] { return m.c.SearchGeneralElseVideos("同城热点") }
 	case "follow", "history":
 		if !m.signedIn() {
 			return FeedPage{}, ErrNeedLogin("登录抖音后查看" + map[string]string{"follow": "关注", "history": "观看历史"}[q.Channel])
@@ -141,8 +153,47 @@ func (m *dyMode) Feed(ctx context.Context, q FeedQuery) (FeedPage, error) {
 			vs[i].AuthorFollow = max(vs[i].AuthorFollow, 1)
 		}
 	}
-	skipLive := q.Channel != "live" && m.e.settings.Get().SkipLive
-	return FeedPage{Items: shortCards(m.e, ModeDouyin, m.videos, vs, skipLive), NextCursor: next, HasMore: next != ""}, nil
+	// Recommend & Nearby feeds always filter out live rooms and paid ads cleanly.
+	isRecommendLike := q.Channel == "" || q.Channel == "recommend" || q.Channel == "nearby"
+	skipLive := isRecommendLike || (q.Channel != "live" && m.e.settings.Get().SkipLive)
+	skipAds := isRecommendLike
+	return FeedPage{Items: shortCardsFiltered(m.e, ModeDouyin, m.videos, vs, skipLive, skipAds), NextCursor: next, HasMore: next != ""}, nil
+}
+
+func (m *dyMode) fetchNotices(_ context.Context, _ string) ([]MediaCard, string, error) {
+	pager := m.c.Notices()
+	items, err := pager()
+	if err != nil {
+		return nil, "", err
+	}
+	out := make([]MediaCard, 0, len(items))
+	for i, n := range items {
+		tStr := ""
+		if !n.Time.IsZero() {
+			tStr = n.Time.Format("01-02 15:04")
+		}
+		id := n.VideoID
+		if id == "" {
+			id = fmt.Sprintf("notice-%d-%d", n.Time.Unix(), i)
+		}
+		out = append(out, MediaCard{
+			Source:   ModeDouyin,
+			ID:       id,
+			Title:    firstNonEmptyString(n.User.Name, "抖音用户"),
+			Subtitle: n.Text,
+			Author:   n.User.Name,
+			AuthorID: n.User.ID,
+			Cover:    m.e.ImageURL(ModeDouyin, n.User.Avatar),
+			Aspect:   Aspect9x16,
+			Badge:    n.Action,
+			Extra: map[string]any{
+				"noticeTime": tStr,
+				"action":     n.Action,
+				"hasVideo":   n.VideoID != "",
+			},
+		})
+	}
+	return out, "", nil
 }
 
 func (m *dyMode) Search(ctx context.Context, q, cursor string) (SearchSection, error) {
@@ -633,9 +684,13 @@ func firstNonEmptyString(ss ...string) string {
 // shortCards turns a list into cards, keeping each video for its play; a
 // 图文 post, which the TV cannot play, is left out.
 func shortCards(e *env, mode Mode, cache *videoCache, vs []dy.Video, skipLive bool) []MediaCard {
+	return shortCardsFiltered(e, mode, cache, vs, skipLive, false)
+}
+
+func shortCardsFiltered(e *env, mode Mode, cache *videoCache, vs []dy.Video, skipLive, skipAds bool) []MediaCard {
 	out := make([]MediaCard, 0, len(vs))
 	for _, v := range vs {
-		if v.IsAlbum() || (skipLive && v.Live != nil) || cardID(v) == "" || cardID(v) == "live:" {
+		if v.IsAlbum() || (skipLive && v.Live != nil) || (skipAds && v.Ad) || cardID(v) == "" || cardID(v) == "live:" {
 			continue
 		}
 		cache.put(cardID(v), v)
@@ -645,11 +700,23 @@ func shortCards(e *env, mode Mode, cache *videoCache, vs []dy.Video, skipLive bo
 }
 
 func shortCard(e *env, mode Mode, v dy.Video) MediaCard {
+	extra := map[string]any{
+		"likes":    v.Likes,
+		"comments": v.Comments,
+		"collects": v.Collects,
+		"shares":   v.Shares,
+	}
+	if av := e.ImageURL(mode, v.Avatar); av != "" {
+		extra["avatar"] = av
+	}
+	if mode == ModeDouyin && v.ID != "" && v.Live == nil {
+		extra["shareUrl"] = "https://www.douyin.com/video/" + v.ID
+	}
 	c := MediaCard{
 		Source: mode, ID: cardID(v), Title: v.Desc, Author: v.Author, AuthorID: v.AuthorID,
 		Cover: e.ImageURL(mode, firstNonEmptyString(v.Cover, v.Poster)), CoverFormat: "auto",
 		Aspect: Aspect9x16, IsVertical: v.W == 0 || v.H >= v.W, DurationSec: int(v.Duration.Seconds()),
-		Extra: map[string]any{"likes": v.Likes, "comments": v.Comments},
+		Extra: extra,
 	}
 	if !c.IsVertical {
 		c.Aspect = Aspect16x9

@@ -15,8 +15,11 @@
     kotlinx.serialization.KSerializer serializer(...);
 }
 
-# Preserve local JSON favorites & settings data classes if serialized.
+# Preserve local JSON favorites, collection folders & settings data classes if serialized.
 -keep class com.versa.mobile.ui.LocalFavoriteEntry { *; }
+-keep class com.versa.mobile.ui.LocalFavoritesBackup { *; }
+-keep class com.versa.mobile.ui.CollectionFolder { *; }
+-keep class com.versa.mobile.ui.CollectionFoldersPayload { *; }
 
 # Keep Android services & broadcast receivers cleanly.
 -keep class com.versa.mobile.cast.CastForegroundService { *; }

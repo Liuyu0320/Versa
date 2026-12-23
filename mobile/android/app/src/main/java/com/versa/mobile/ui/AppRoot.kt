@@ -42,11 +42,13 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Bookmark
+import androidx.compose.material.icons.filled.ChatBubble
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.outlined.BookmarkBorder
+import androidx.compose.material.icons.outlined.ChatBubbleOutline
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.History
@@ -179,6 +181,7 @@ private fun MobileMainContent(vm: MobileViewModel) {
                 VideoAppBottomBar(
                     selectedTab = vm.tab,
                     loginFreeMode = loginFree,
+                    isDouyin = vm.mode == Mode.DOUYIN,
                     hasUpdateBadge = vm.hasAvailableUpdate,
                     darkImmersive = immersiveShortHome,
                     onSelect = vm::selectTab,
@@ -262,6 +265,7 @@ private fun MobileMainContent(vm: MobileViewModel) {
 private fun VideoAppBottomBar(
     selectedTab: HomeTab,
     loginFreeMode: Boolean,
+    isDouyin: Boolean = false,
     hasUpdateBadge: Boolean,
     darkImmersive: Boolean = false,
     onSelect: (HomeTab) -> Unit,
@@ -303,13 +307,17 @@ private fun VideoAppBottomBar(
                     animationSpec = tween(200),
                     label = "navPill",
                 )
-                val label = if (t == HomeTab.FOLLOW && loginFreeMode) "收藏" else t.label
+                val label = when {
+                    t == HomeTab.FOLLOW && loginFreeMode -> "收藏"
+                    t == HomeTab.FOLLOW && isDouyin -> "消息"
+                    else -> t.label
+                }
                 val icon = when (t) {
                     HomeTab.BROWSE -> if (selected) Icons.Filled.Home else Icons.Outlined.Home
-                    HomeTab.FOLLOW -> if (loginFreeMode) {
-                        if (selected) Icons.Filled.Bookmark else Icons.Outlined.BookmarkBorder
-                    } else {
-                        if (selected) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder
+                    HomeTab.FOLLOW -> when {
+                        loginFreeMode -> if (selected) Icons.Filled.Bookmark else Icons.Outlined.BookmarkBorder
+                        isDouyin -> if (selected) Icons.Filled.ChatBubble else Icons.Outlined.ChatBubbleOutline
+                        else -> if (selected) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder
                     }
                     HomeTab.HISTORY -> if (selected) Icons.Filled.History else Icons.Outlined.History
                     HomeTab.SETTINGS -> if (selected) Icons.Filled.Person else Icons.Outlined.Person

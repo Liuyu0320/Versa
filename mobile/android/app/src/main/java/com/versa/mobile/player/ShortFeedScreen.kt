@@ -1,15 +1,18 @@
 package com.versa.mobile.player
 
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.content.Intent
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -31,29 +34,38 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
-import androidx.compose.material.icons.automirrored.outlined.Comment
 import androidx.compose.material.icons.automirrored.outlined.FormatListBulleted
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
-import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.Favorite
-import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.outlined.Add
-import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.Cast
 import androidx.compose.material.icons.outlined.CastConnected
+import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.ContentCopy
+import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.FavoriteBorder
+import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.MovieFilter
-import androidx.compose.material.icons.outlined.MusicNote
 import androidx.compose.material.icons.outlined.PlayArrow
-import androidx.compose.material.icons.outlined.StarBorder
+import androidx.compose.material.icons.outlined.Send
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.outlined.VisibilityOff
+import androidx.compose.material.icons.rounded.Cast
+import androidx.compose.material.icons.rounded.CastConnected
+import androidx.compose.material.icons.rounded.ChatBubble
+import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.rounded.Star
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
@@ -61,35 +73,44 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.versa.mobile.core.Aspect
 import com.versa.mobile.core.InteractAction
+import com.versa.mobile.core.MediaCard
 import com.versa.mobile.core.Mode
 import com.versa.mobile.core.PlaySession
 import com.versa.mobile.ui.BottomScrim
 import com.versa.mobile.ui.CoverImage
+import com.versa.mobile.ui.CupertinoHairline
 import com.versa.mobile.ui.InPlayerCastBanner
 import com.versa.mobile.ui.Load
 import com.versa.mobile.ui.LoadingView
@@ -101,8 +122,11 @@ import com.versa.mobile.ui.TopScrim
 import com.versa.mobile.ui.formatCount
 import com.versa.mobile.ui.theme.LocalAccent
 import com.versa.mobile.ui.theme.VersaColors
+import kotlinx.coroutines.launch
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonPrimitive
 
-private enum class ShortSheet { EPISODES, COMMENTS, RELATED, OPTIONS }
+private enum class ShortSheet { EPISODES, COMMENTS, RELATED, OPTIONS, SHARE, COLLECT_FOLDERS }
 
 /**
  * Full-screen overlay vertical short-video player (Douyin / TikTok / Hongguo).
@@ -113,17 +137,14 @@ fun ShortFeedScreen(vm: MobileViewModel) {
 }
 
 /**
- * Shared native-style vertical short-video player used BOTH:
+ * Native-style vertical short-video player used BOTH:
  * - Embedded directly inside the Douyin / TikTok Browse homepage (`embedded = true`)
  * - Full-screen overlay when tapped from search/history/Hongguo (`embedded = false`)
  *
- * Adapts its chrome faithfully per platform:
- * - Douyin / TikTok: floating transparent top tabs, right action column (48dp white-bordered
- *   avatar + red '+' follow badge, heart, comment, star, cast, rotating vinyl disc), bottom-left
- *   bold @author + expandable caption + music ticker, and ultra-slim 2dp bottom scrub bar.
- * - Hongguo Short Drama: top drama title + episode + quick speed toggle, right action column
- *   (追剧/收藏, 点赞, 评论, 选集, 相关), and signature full-width bottom frosted episode bar
- *   (`选集 · 第 X/Y 集` + `下一集 ›`).
+ * Includes real circular author avatars, finger-tracking vertical swipe physics,
+ * native rounded filled right-rail icons, Share sheet (send/copy/download),
+ * Collection Folders picker, in-player Settings (quality + speed + danmaku + subtitles),
+ * native Douyin Comments sheet, and ultra-subtle bottom scrub bar.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -138,6 +159,7 @@ fun ShortFeedPlayerContent(
     val activeMode = session?.source ?: card?.source ?: vm.mode
     val isHongguo = activeMode == Mode.HONGGUO
     val coverUrl = card?.let { LocalCoverUrl.current(it) } ?: session?.cover.orEmpty()
+    val avatarUrl = card?.extra?.get("avatar")?.jsonPrimitive?.contentOrNull.orEmpty()
 
     var clean by rememberSaveable { mutableStateOf(false) }
     var captionExpanded by remember(session?.sessionId) { mutableStateOf(false) }
@@ -147,23 +169,45 @@ fun ShortFeedPlayerContent(
     val showHud = !vm.inPictureInPicture && !lock.locked && !clean
     val textShadow = remember { Shadow(Color(0xB3000000), Offset(0f, 1.5f), 4f) }
 
+    // Smooth finger-tracking vertical swipe physics (like native Douyin)
+    val swipeOffsetY = remember { Animatable(0f) }
+    val scope = rememberCoroutineScope()
+    val density = LocalDensity.current
+
+    // Gently settle incoming video whenever the active card/session switches
+    LaunchedEffect(card?.id, session?.sessionId) {
+        if (swipeOffsetY.value != 0f) {
+            swipeOffsetY.animateTo(0f, spring(dampingRatio = 0.88f, stiffness = 460f))
+        }
+    }
+
     BoxWithConstraints(Modifier.fillMaxSize().background(Color.Black)) {
         val portrait = maxHeight >= maxWidth
-        if (!portrait && !vm.settings.oledPureBlack && coverUrl.isNotEmpty()) {
-            CoverImage(coverUrl, Modifier.matchParentSize().blur(48.dp), alpha = 0.3f)
-        }
+        val stageHeightPx = with(density) { maxHeight.toPx().coerceAtLeast(1f) }
+        val swipeThresholdPx = with(density) { 88.dp.toPx() }
         val touchScale = if (portrait) touchShortVideoScale(maxWidth, maxHeight, pb.videoAspect) else VideoScale.FIT
 
-        MobilePlayerSurface(pb, Modifier.matchParentSize(), scale = touchScale)
+        // Video stage moves smoothly with user's finger during vertical swipe
+        Box(
+            Modifier
+                .matchParentSize()
+                .graphicsLayer {
+                    translationY = swipeOffsetY.value
+                },
+        ) {
+            if (!portrait && !vm.settings.oledPureBlack && coverUrl.isNotEmpty()) {
+                CoverImage(coverUrl, Modifier.matchParentSize().blur(48.dp), alpha = 0.3f)
+            }
+            MobilePlayerSurface(pb, Modifier.matchParentSize(), scale = touchScale)
 
-        // Cover before first frame renders (prevents black flash while swiping between videos)
-        val waitingFirstFrame = pb.switching || session == null || !pb.renderedFirstFrame
-        if (waitingFirstFrame && coverUrl.isNotEmpty()) {
-            CoverImage(
-                coverUrl,
-                Modifier.matchParentSize(),
-                contentScale = if (touchScale == VideoScale.ZOOM) ContentScale.Crop else ContentScale.Fit,
-            )
+            val waitingFirstFrame = pb.switching || session == null || !pb.renderedFirstFrame
+            if (waitingFirstFrame && coverUrl.isNotEmpty()) {
+                CoverImage(
+                    coverUrl,
+                    Modifier.matchParentSize(),
+                    contentScale = if (touchScale == VideoScale.ZOOM) ContentScale.Crop else ContentScale.Fit,
+                )
+            }
         }
 
         DanmakuOverlay(
@@ -184,15 +228,48 @@ fun ShortFeedPlayerContent(
                     if (embedded) Modifier
                     else Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal)),
                 )
-                .padding(bottom = if (showHud) 136.dp else 28.dp),
+                .padding(bottom = if (showHud) 120.dp else 28.dp),
         )
 
-        // Touch gesture layer: vertical swipe step, tap pause/play, double-tap like, long-press 2×
+        // Interactive vertical drag + tap/double-tap/long-press gesture layer
         if (!vm.inPictureInPicture && !lock.locked) {
             Box(
                 Modifier
                     .matchParentSize()
-                    .verticalSwipeSteps(session?.sessionId) { step -> vm.shortStep(step) }
+                    .pointerInput(session?.sessionId, card?.id, stageHeightPx) {
+                        detectVerticalDragGestures(
+                            onDragEnd = {
+                                val current = swipeOffsetY.value
+                                val step = when {
+                                    current <= -swipeThresholdPx -> +1
+                                    current >= swipeThresholdPx -> -1
+                                    else -> 0
+                                }
+                                scope.launch {
+                                    if (step != 0) {
+                                        val exitTarget = if (step > 0) -stageHeightPx * 0.42f else stageHeightPx * 0.42f
+                                        swipeOffsetY.animateTo(exitTarget, tween(130, easing = FastOutSlowInEasing))
+                                        vm.shortStep(step)
+                                        swipeOffsetY.snapTo(if (step > 0) stageHeightPx * 0.24f else -stageHeightPx * 0.24f)
+                                        swipeOffsetY.animateTo(0f, spring(dampingRatio = 0.88f, stiffness = 460f))
+                                    } else {
+                                        swipeOffsetY.animateTo(0f, spring(dampingRatio = 0.84f, stiffness = 420f))
+                                    }
+                                }
+                            },
+                            onDragCancel = {
+                                scope.launch {
+                                    swipeOffsetY.animateTo(0f, spring(dampingRatio = 0.84f, stiffness = 420f))
+                                }
+                            },
+                        ) { _, dragAmount ->
+                            scope.launch {
+                                val next = (swipeOffsetY.value + dragAmount * 0.92f)
+                                    .coerceIn(-stageHeightPx * 0.65f, stageHeightPx * 0.65f)
+                                swipeOffsetY.snapTo(next)
+                            }
+                        }
+                    }
                     .pointerInput(pb, session?.sessionId) {
                         var boosted = false
                         detectTapGestures(
@@ -229,6 +306,7 @@ fun ShortFeedPlayerContent(
         if (pb.boosted) {
             GestureHudPill("2.0× 倍速播放中", Modifier.align(Alignment.TopCenter).padding(top = 84.dp))
         }
+        val waitingFirstFrame = pb.switching || session == null || !pb.renderedFirstFrame
         if (waitingFirstFrame || pb.buffering) {
             CircularProgressIndicator(
                 color = if (isHongguo) Color(0xFFFF3B30) else Color.White,
@@ -239,9 +317,9 @@ fun ShortFeedPlayerContent(
             Box(
                 Modifier
                     .align(Alignment.Center)
-                    .size(68.dp)
+                    .size(66.dp)
                     .clip(CircleShape)
-                    .background(Color(0x55000000))
+                    .background(Color(0x4D000000))
                     .clickable { pb.togglePlayPause() },
                 contentAlignment = Alignment.Center,
             ) {
@@ -255,7 +333,7 @@ fun ShortFeedPlayerContent(
             }
         }
 
-        // Top bar: custom transparent homepage tabs when embedded, or native back/title bar in overlay mode
+        // Top bar
         if (!vm.inPictureInPicture && !lock.locked) {
             if (embedded && topOverlay != null) {
                 Box(
@@ -301,7 +379,6 @@ fun ShortFeedPlayerContent(
                                 )
                             }
                         }
-                        // Quick speed cycle pill (1.0× -> 1.25× -> 1.5× -> 2.0×) just like native Hongguo
                         Surface(
                             onClick = {
                                 val nextSpeed = when {
@@ -337,7 +414,7 @@ fun ShortFeedPlayerContent(
                             )
                         }
                         IconButton(onClick = { sheet = ShortSheet.OPTIONS }) {
-                            Icon(Icons.Outlined.Tune, contentDescription = "画质与倍速", tint = Color.White)
+                            Icon(Icons.Outlined.Tune, contentDescription = "设置", tint = Color.White)
                         }
                     }
                     IconButton(onClick = { clean = !clean }) {
@@ -352,12 +429,13 @@ fun ShortFeedPlayerContent(
         }
 
         // Right-side native Douyin / TikTok / Hongguo vertical interaction column
+        // (Rounded filled native icons, real circular author avatar, Share above Cast, Settings at bottom, NO vinyl disc!)
         if (showHud && session != null) {
             val actions = session.actions
             val authorName = session.author.ifBlank { card?.author.orEmpty() }
             val railBottomPad = when {
                 isHongguo && session.episodes.size > 1 -> 92.dp
-                embedded -> 26.dp
+                embedded -> 28.dp
                 else -> 64.dp
             }
             Column(
@@ -371,8 +449,8 @@ fun ShortFeedPlayerContent(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(15.dp),
             ) {
-                // Iconic Douyin / TikTok circular author avatar + red '+' follow button
-                if (!isHongguo && authorName.isNotEmpty()) {
+                // Real circular author avatar + red '+' follow badge
+                if (!isHongguo && (authorName.isNotEmpty() || avatarUrl.isNotEmpty())) {
                     Box(Modifier.size(width = 50.dp, height = 58.dp), contentAlignment = Alignment.TopCenter) {
                         Box(
                             Modifier
@@ -382,12 +460,16 @@ fun ShortFeedPlayerContent(
                                 .border(2.dp, Color.White, CircleShape),
                             contentAlignment = Alignment.Center,
                         ) {
-                            Text(
-                                authorName.take(1).uppercase(),
-                                style = MaterialTheme.typography.titleMedium,
-                                color = Color.White,
-                                fontWeight = FontWeight.Bold,
-                            )
+                            if (avatarUrl.isNotEmpty()) {
+                                CoverImage(avatarUrl, Modifier.fillMaxSize())
+                            } else {
+                                Text(
+                                    authorName.take(1).uppercase(),
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = Color.White,
+                                    fontWeight = FontWeight.Bold,
+                                )
+                            }
                         }
                         if (actions.canFollow) {
                             Box(
@@ -410,43 +492,63 @@ fun ShortFeedPlayerContent(
                     }
                 }
 
-                // Hongguo places 追剧/收藏 prominently at the top of the rail
-                if (isHongguo && actions.canCollect) {
+                // Hongguo places 追剧/收藏 at the top of the rail
+                if (isHongguo) {
                     ShortActionIcon(
-                        icon = if (actions.collected) Icons.Filled.Star else Icons.Outlined.StarBorder,
+                        icon = Icons.Rounded.Star,
                         label = if (actions.collected) "已追剧" else "追剧",
-                        tint = if (actions.collected) Color(0xFFFFD166) else Color.White,
-                    ) { vm.interact(InteractAction.COLLECT) }
+                        tint = if (actions.collected) Color(0xFFFFD166) else Color(0xF2FFFFFF),
+                        iconSize = 33.dp,
+                    ) { sheet = ShortSheet.COLLECT_FOLDERS }
                 }
 
-                if (actions.canLike) {
-                    ShortActionIcon(
-                        icon = if (actions.liked) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
-                        label = if (actions.likeCount > 0) formatCount(actions.likeCount) else "赞",
-                        tint = if (actions.liked) Color(0xFFFE2C55) else Color.White,
-                        iconSize = 33.dp,
-                    ) { vm.interact(InteractAction.LIKE) }
-                }
+                // Native rounded filled Heart
                 ShortActionIcon(
-                    icon = Icons.AutoMirrored.Outlined.Comment,
+                    icon = Icons.Rounded.Favorite,
+                    label = if (actions.likeCount > 0) formatCount(actions.likeCount) else "赞",
+                    tint = if (actions.liked) Color(0xFFFE2C55) else Color(0xF5FFFFFF),
+                    iconSize = 35.dp,
+                ) {
+                    if (actions.canLike) vm.interact(InteractAction.LIKE)
+                    else vm.showToast("登录后可点赞")
+                }
+
+                // Native rounded filled Comment bubble
+                ShortActionIcon(
+                    icon = Icons.Rounded.ChatBubble,
                     label = if (actions.commentCount > 0) formatCount(actions.commentCount) else "评论",
+                    tint = Color(0xF5FFFFFF),
                     iconSize = 31.dp,
                 ) {
                     vm.loadComments()
                     sheet = ShortSheet.COMMENTS
                 }
-                if (!isHongguo && actions.canCollect) {
+
+                // Native rounded filled Star -> opens Collection Folders picker!
+                if (!isHongguo) {
+                    val inAnyFolder = card != null && vm.collectionFolders.any { f -> f.items.any { it.id == card.id && it.source == card.source } }
+                    val collectedVisual = actions.collected || inAnyFolder
                     ShortActionIcon(
-                        icon = if (actions.collected) Icons.Filled.Star else Icons.Outlined.StarBorder,
-                        label = if (actions.collected) "已收藏" else "收藏",
-                        tint = if (actions.collected) Color(0xFFFACE15) else Color.White,
-                        iconSize = 32.dp,
-                    ) { vm.interact(InteractAction.COLLECT) }
+                        icon = Icons.Rounded.Star,
+                        label = if (collectedVisual) "已收藏" else "收藏",
+                        tint = if (collectedVisual) Color(0xFFFACE15) else Color(0xF5FFFFFF),
+                        iconSize = 35.dp,
+                    ) { sheet = ShortSheet.COLLECT_FOLDERS }
                 }
+
+                // Share button right ABOVE Cast (send to friends/groups, copy link, download video!)
+                ShortActionIcon(
+                    icon = Icons.Rounded.Share,
+                    label = "分享",
+                    tint = Color(0xF5FFFFFF),
+                    iconSize = 30.dp,
+                ) { sheet = ShortSheet.SHARE }
+
                 if (session.episodes.size > 1) {
                     ShortActionIcon(
                         icon = Icons.AutoMirrored.Outlined.FormatListBulleted,
                         label = "选集",
+                        tint = Color(0xF5FFFFFF),
                         iconSize = 30.dp,
                     ) { sheet = ShortSheet.EPISODES }
                 }
@@ -454,32 +556,30 @@ fun ShortFeedPlayerContent(
                     ShortActionIcon(
                         icon = Icons.Outlined.MovieFilter,
                         label = "相关",
+                        tint = Color(0xF5FFFFFF),
                         iconSize = 28.dp,
                     ) {
                         vm.loadRelatedWorks()
                         sheet = ShortSheet.RELATED
                     }
                 }
-                // Only show Cast on the right rail when embedded (Douyin/TikTok homepage has no top-right Cast button);
-                // overlay players (e.g. Hongguo Short Drama) already have Cast in the top-right bar to avoid duplicates.
+
+                // Cast + Settings (embedded homepage only for Cast so overlay players like Hongguo don't duplicate top-right Cast)
                 if (embedded) {
                     ShortActionIcon(
-                        icon = if (vm.cast.active) Icons.Outlined.CastConnected else Icons.Outlined.Cast,
+                        icon = if (vm.cast.active) Icons.Rounded.CastConnected else Icons.Rounded.Cast,
                         label = if (vm.cast.active) "投屏中" else "投屏",
-                        tint = if (vm.cast.active) LocalAccent.current else Color.White,
-                        iconSize = 27.dp,
+                        tint = if (vm.cast.active) LocalAccent.current else Color(0xF5FFFFFF),
+                        iconSize = 28.dp,
                     ) {
                         if (vm.cast.active) vm.openCastRemote() else vm.openCastPicker(fromReader = false)
                     }
                     ShortActionIcon(
-                        icon = Icons.Outlined.Tune,
-                        label = "倍速",
-                        iconSize = 26.dp,
+                        icon = Icons.Rounded.Settings,
+                        label = "设置",
+                        tint = Color(0xF5FFFFFF),
+                        iconSize = 28.dp,
                     ) { sheet = ShortSheet.OPTIONS }
-                }
-                // Classic rotating Douyin / TikTok vinyl music disc at the bottom of the right rail
-                if (!isHongguo) {
-                    SpinningVinylDisc(spinning = pb.isPlaying)
                 }
             }
         }
@@ -494,7 +594,7 @@ fun ShortFeedPlayerContent(
             )
         }
 
-        // Bottom caption stack + ultra-slim scrub bar + Hongguo full-width episode bar
+        // Bottom caption stack + ultra-subtle Douyin scrub bar + Hongguo episode bar
         if (showHud) {
             Column(
                 Modifier
@@ -542,32 +642,14 @@ fun ShortFeedPlayerContent(
                             modifier = Modifier.clickable { captionExpanded = !captionExpanded },
                         )
                     }
-                    if (!isHongguo && author.isNotEmpty()) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(5.dp),
-                        ) {
-                            Icon(Icons.Outlined.MusicNote, contentDescription = null, tint = Color(0xDDFFFFFF), modifier = Modifier.size(14.dp))
-                            Text(
-                                text = "原声 · @$author",
-                                style = MaterialTheme.typography.labelSmall.copy(shadow = textShadow),
-                                color = Color(0xDDFFFFFF),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                    }
                 }
 
                 if (session != null && pb.totalDurationMs > 0) {
-                    Box(Modifier.fillMaxWidth().padding(horizontal = 10.dp)) {
-                        TouchSeekBar(
-                            positionMs = pb.currentPositionMs,
-                            durationMs = pb.totalDurationMs,
-                            onSeek = pb::seekTo,
-                            showTimes = false,
-                        )
-                    }
+                    DouyinSlimSeekBar(
+                        positionMs = pb.currentPositionMs,
+                        durationMs = pb.totalDurationMs,
+                        onSeek = pb::seekTo,
+                    )
                 }
 
                 // Signature Hongguo Short Drama full-width bottom frosted episode bar
@@ -616,8 +698,6 @@ fun ShortFeedPlayerContent(
                             }
                         }
                     }
-                } else {
-                    Spacer(Modifier.height(4.dp))
                 }
             }
         }
@@ -630,40 +710,7 @@ fun ShortFeedPlayerContent(
     val activeSheet = sheet
     if (activeSheet != null && session != null) {
         ModalBottomSheet(onDismissRequest = { sheet = null }, containerColor = VersaColors.surface) {
-            ShortSheetContent(vm, session, activeSheet, onDismiss = { sheet = null })
-        }
-    }
-}
-
-@Composable
-private fun SpinningVinylDisc(spinning: Boolean) {
-    val transition = rememberInfiniteTransition(label = "vinyl")
-    val angle by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = 360f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 6000, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart,
-        ),
-        label = "vinylAngle",
-    )
-    Box(
-        Modifier
-            .size(44.dp)
-            .rotate(if (spinning) angle else 0f)
-            .clip(CircleShape)
-            .background(Color(0xFF141418))
-            .border(7.dp, Color(0xFF2B2B32), CircleShape),
-        contentAlignment = Alignment.Center,
-    ) {
-        Box(
-            Modifier
-                .size(18.dp)
-                .clip(CircleShape)
-                .background(Color(0xFFFE2C55)),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(Icons.Outlined.MusicNote, contentDescription = null, tint = Color.White, modifier = Modifier.size(11.dp))
+            ShortSheetContent(vm, session, card, activeSheet, onDismiss = { sheet = null })
         }
     }
 }
@@ -673,19 +720,33 @@ private fun ShortActionIcon(
     icon: ImageVector,
     label: String,
     tint: Color = Color.White,
-    iconSize: androidx.compose.ui.unit.Dp = 30.dp,
+    iconSize: Dp = 30.dp,
     onClick: () -> Unit,
 ) {
-    val shadow = remember { Shadow(Color(0xB3000000), Offset(0f, 1.5f), 4f) }
+    val shadow = remember { Shadow(Color(0xC0000000), Offset(0f, 1.5f), 4f) }
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
-        modifier = Modifier.clip(RoundedCornerShape(12.dp)).clickable(onClick = onClick).padding(horizontal = 4.dp, vertical = 2.dp),
+        modifier = Modifier
+            .clip(RoundedCornerShape(12.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 4.dp, vertical = 1.dp),
     ) {
-        Icon(icon, contentDescription = label, tint = tint, modifier = Modifier.size(iconSize))
+        Box(contentAlignment = Alignment.Center) {
+            // Subtle dark silhouette offset behind filled icon for native Douyin depth over bright video
+            Icon(
+                icon,
+                contentDescription = null,
+                tint = Color(0x4D000000),
+                modifier = Modifier.size(iconSize).graphicsLayer { translationY = 2.5f },
+            )
+            Icon(icon, contentDescription = label, tint = tint, modifier = Modifier.size(iconSize))
+        }
+        Spacer(Modifier.height(2.dp))
         Text(
             text = label,
             style = MaterialTheme.typography.labelSmall.copy(
-                fontWeight = FontWeight.Medium,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.SemiBold,
                 shadow = shadow,
             ),
             color = Color.White,
@@ -697,12 +758,16 @@ private fun ShortActionIcon(
 private fun ShortSheetContent(
     vm: MobileViewModel,
     s: PlaySession,
+    card: MediaCard?,
     kind: ShortSheet,
     onDismiss: () -> Unit,
 ) {
     val pb = vm.playback
+    val context = LocalContext.current
+    val accent = LocalAccent.current
+
     Column(
-        Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 28.dp),
+        Modifier.fillMaxWidth().padding(horizontal = 18.dp).padding(bottom = 26.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         when (kind) {
@@ -716,7 +781,7 @@ private fun ShortSheetContent(
                                 Surface(
                                     onClick = { vm.playEpisode(ep.index); onDismiss() },
                                     shape = RoundedCornerShape(10.dp),
-                                    color = if (active) LocalAccent.current else VersaColors.surfaceCard,
+                                    color = if (active) accent else VersaColors.surfaceCard,
                                     modifier = Modifier.weight(1f),
                                 ) {
                                     Box(Modifier.padding(vertical = 11.dp, horizontal = 4.dp), contentAlignment = Alignment.Center) {
@@ -735,28 +800,84 @@ private fun ShortSheetContent(
                     }
                 }
             }
+
+            // Native Douyin-style Comments Bottom Sheet
             ShortSheet.COMMENTS -> {
-                Text("评论区", style = MaterialTheme.typography.titleLarge, color = VersaColors.text)
-                Box(Modifier.fillMaxWidth().height(360.dp)) {
+                val totalCount = s.actions.commentCount
+                Box(Modifier.fillMaxWidth()) {
+                    Text(
+                        text = if (totalCount > 0) "${formatCount(totalCount)} 条评论" else "评论区",
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                        color = VersaColors.text,
+                        modifier = Modifier.align(Alignment.Center),
+                    )
+                    IconButton(onClick = onDismiss, modifier = Modifier.align(Alignment.CenterEnd).size(32.dp)) {
+                        Icon(Icons.Outlined.Close, contentDescription = "关闭", tint = VersaColors.textDim, modifier = Modifier.size(20.dp))
+                    }
+                }
+                CupertinoHairline()
+                Box(Modifier.fillMaxWidth().height(400.dp)) {
                     when (val c = vm.comments) {
                         null, Load.Loading -> LoadingView("正在加载评论…")
                         is Load.Failed -> StatusView(c.error.message, actionLabel = "重试", onAction = vm::loadComments)
                         is Load.Ready -> if (c.value.isEmpty()) {
-                            StatusView("暂时还没有评论")
+                            StatusView("暂时还没有评论，快来抢沙发")
                         } else {
-                            LazyColumn(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            LazyColumn(verticalArrangement = Arrangement.spacedBy(14.dp), contentPadding = PaddingValues(vertical = 6.dp)) {
                                 items(c.value, key = { it.id }) { cm ->
-                                    Column(
-                                        Modifier.fillMaxWidth().background(VersaColors.surfaceCard, RoundedCornerShape(12.dp)).padding(12.dp),
-                                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                                    Row(
+                                        Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                        verticalAlignment = Alignment.Top,
                                     ) {
-                                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                            Text(cm.author, style = MaterialTheme.typography.labelLarge, color = VersaColors.textDim)
-                                            if (cm.timeText.isNotEmpty()) Text(cm.timeText, style = MaterialTheme.typography.labelSmall, color = VersaColors.textFaint)
+                                        // 36dp circular commenter avatar
+                                        Box(
+                                            Modifier
+                                                .size(36.dp)
+                                                .clip(CircleShape)
+                                                .background(VersaColors.surfaceHigh),
+                                            contentAlignment = Alignment.Center,
+                                        ) {
+                                            if (cm.avatar.isNotEmpty()) {
+                                                CoverImage(cm.avatar, Modifier.fillMaxSize())
+                                            } else {
+                                                Text(cm.author.take(1).uppercase(), style = MaterialTheme.typography.labelLarge, color = VersaColors.textDim, fontWeight = FontWeight.Bold)
+                                            }
                                         }
-                                        Text(cm.text, style = MaterialTheme.typography.bodyMedium, color = VersaColors.text)
-                                        if (cm.likeCount > 0) {
-                                            Text("♥ ${formatCount(cm.likeCount)}", style = MaterialTheme.typography.labelSmall, color = VersaColors.textFaint)
+                                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                            Text(
+                                                cm.author.ifBlank { "抖音用户" },
+                                                style = MaterialTheme.typography.labelMedium,
+                                                color = VersaColors.textDim,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                            Text(
+                                                cm.text,
+                                                style = MaterialTheme.typography.bodyMedium.copy(lineHeight = 20.sp),
+                                                color = VersaColors.text,
+                                            )
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                            ) {
+                                                if (cm.timeText.isNotEmpty()) {
+                                                    Text(cm.timeText, style = MaterialTheme.typography.labelSmall, color = VersaColors.textFaint)
+                                                }
+                                                if (cm.replyCount > 0) {
+                                                    Text(
+                                                        "── 展开 ${formatCount(cm.replyCount)} 条回复 ›",
+                                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
+                                                        color = VersaColors.textDim,
+                                                    )
+                                                }
+                                            }
+                                        }
+                                        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                            Icon(Icons.Outlined.FavoriteBorder, contentDescription = null, tint = VersaColors.textFaint, modifier = Modifier.size(18.dp))
+                                            if (cm.likeCount > 0) {
+                                                Text(formatCount(cm.likeCount), fontSize = 10.sp, color = VersaColors.textFaint)
+                                            }
                                         }
                                     }
                                 }
@@ -764,7 +885,20 @@ private fun ShortSheetContent(
                         }
                     }
                 }
+                Surface(
+                    shape = RoundedCornerShape(20.dp),
+                    color = VersaColors.surfaceHigh,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(
+                        "善语结善缘，恶言伤人心",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = VersaColors.textFaint,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                    )
+                }
             }
+
             ShortSheet.RELATED -> {
                 Text("相关作品", style = MaterialTheme.typography.titleLarge, color = VersaColors.text)
                 Box(Modifier.fillMaxWidth().height(300.dp)) {
@@ -783,23 +917,215 @@ private fun ShortSheetContent(
                     }
                 }
             }
+
+            // In-player Settings sheet: Quality + Speed + Danmaku & Subtitle settings
             ShortSheet.OPTIONS -> {
-                Text("播放选项", style = MaterialTheme.typography.titleLarge, color = VersaColors.text)
-                if (s.qualities.isNotEmpty()) {
-                    Text("画质", style = MaterialTheme.typography.labelLarge, color = VersaColors.textDim)
+                val st = vm.settings
+                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text("播放设置", style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold), color = VersaColors.text)
+                    if (s.qualities.isNotEmpty()) {
+                        Text("画质清晰度", style = MaterialTheme.typography.labelLarge, color = VersaColors.textDim)
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            items(s.qualities, key = { it.id }) { q ->
+                                FilterChip(selected = q.active, onClick = { vm.switchQuality(q.id); onDismiss() }, label = { Text(q.label) })
+                            }
+                        }
+                    }
+                    Text("播放倍速", style = MaterialTheme.typography.labelLarge, color = VersaColors.textDim)
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        items(s.qualities, key = { it.id }) { q ->
-                            FilterChip(selected = q.active, onClick = { vm.switchQuality(q.id); onDismiss() }, label = { Text(q.label) })
+                        items(PlaybackController.SPEEDS) { sp ->
+                            FilterChip(selected = pb.speed == sp, onClick = { pb.setPlaybackSpeed(sp) }, label = { Text("${sp}×") })
+                        }
+                    }
+                    CupertinoHairline()
+                    Text("弹幕与字幕", style = MaterialTheme.typography.labelLarge, color = VersaColors.textDim)
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text("开启弹幕", style = MaterialTheme.typography.bodyMedium, color = VersaColors.text)
+                        Switch(
+                            checked = st.danmakuEnabled,
+                            onCheckedChange = { vm.updateSettings(st.copy(danmakuEnabled = it)) },
+                        )
+                    }
+                    if (st.danmakuEnabled) {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text("透明度", style = MaterialTheme.typography.labelMedium, color = VersaColors.textDim)
+                            listOf(0.4f to "40%", 0.7f to "70%", 0.9f to "90%", 1f to "100%").forEach { (v, lbl) ->
+                                FilterChip(
+                                    selected = kotlin.math.abs(st.danmakuOpacity - v) < 0.08f,
+                                    onClick = { vm.updateSettings(st.copy(danmakuOpacity = v)) },
+                                    label = { Text(lbl) },
+                                )
+                            }
+                        }
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text("字号", style = MaterialTheme.typography.labelMedium, color = VersaColors.textDim)
+                            listOf(0.85f to "小", 1.0f to "标准", 1.25f to "大").forEach { (v, lbl) ->
+                                FilterChip(
+                                    selected = kotlin.math.abs(st.danmakuFontScale - v) < 0.08f,
+                                    onClick = { vm.updateSettings(st.copy(danmakuFontScale = v)) },
+                                    label = { Text(lbl) },
+                                )
+                            }
+                        }
+                    }
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text("开启字幕", style = MaterialTheme.typography.bodyMedium, color = VersaColors.text)
+                        Switch(
+                            checked = st.subtitlesEnabled,
+                            onCheckedChange = { vm.updateSettings(st.copy(subtitlesEnabled = it)) },
+                        )
+                    }
+                }
+            }
+
+            // Native Douyin Share Sheet: Share to Friends/Groups, Copy Video Link, Download Video
+            ShortSheet.SHARE -> {
+                val shareUrl = card?.extra?.get("shareUrl")?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }
+                    ?: when (s.source) {
+                        Mode.DOUYIN -> "https://www.douyin.com/video/${s.id}"
+                        Mode.TIKTOK -> "https://www.tiktok.com/video/${s.id}"
+                        else -> s.streamUrl
+                    }
+                val shareText = buildString {
+                    if (s.title.isNotBlank()) append(s.title).append("\n")
+                    append(shareUrl)
+                }
+                Text("分享与下载", style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold), color = VersaColors.text)
+                Row(
+                    Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                    horizontalArrangement = Arrangement.SpaceEvenly,
+                ) {
+                    ShareActionTile(
+                        icon = Icons.Outlined.Send,
+                        label = "分享给朋友/群",
+                        tint = Color(0xFF07C160),
+                    ) {
+                        runCatching {
+                            val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                                type = "text/plain"
+                                putExtra(Intent.EXTRA_SUBJECT, s.title)
+                                putExtra(Intent.EXTRA_TEXT, shareText)
+                                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            }
+                            context.startActivity(Intent.createChooser(sendIntent, "分享视频到…"))
+                        }
+                        onDismiss()
+                    }
+                    ShareActionTile(
+                        icon = Icons.Outlined.ContentCopy,
+                        label = "复制链接",
+                        tint = VersaColors.systemBlue,
+                    ) {
+                        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                        cm?.setPrimaryClip(ClipData.newPlainText("Video Link", shareUrl))
+                        vm.showToast("已复制视频链接")
+                        onDismiss()
+                    }
+                    ShareActionTile(
+                        icon = Icons.Outlined.Download,
+                        label = if (vm.videoDownloading) "下载中…" else "下载视频",
+                        tint = Color(0xFFFE2C55),
+                    ) {
+                        vm.downloadCurrentVideo()
+                        onDismiss()
+                    }
+                }
+            }
+
+            // Collection Folders Picker Sheet: choose folder(s) or create a new folder!
+            ShortSheet.COLLECT_FOLDERS -> {
+                var newFolderName by remember { mutableStateOf("") }
+                val targetCard = card ?: MediaCard(
+                    source = s.source,
+                    id = s.id,
+                    title = s.title,
+                    author = s.author,
+                    cover = s.cover,
+                    durationSec = s.durationSec,
+                    isVertical = s.isVertical,
+                )
+                Text("选择收藏夹", style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold), color = VersaColors.text)
+                LazyColumn(Modifier.height(220.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(vm.collectionFolders, key = { it.id }) { folder ->
+                        val saved = vm.isCardInFolder(folder.id, targetCard)
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(VersaColors.surfaceCard)
+                                .border(0.5.dp, if (saved) accent else VersaColors.glassBorder, RoundedCornerShape(12.dp))
+                                .clickable { vm.toggleCardInFolder(folder.id, targetCard) }
+                                .padding(horizontal = 14.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            Icon(Icons.Outlined.Folder, contentDescription = null, tint = if (saved) accent else VersaColors.textDim)
+                            Column(Modifier.weight(1f)) {
+                                Text(folder.name, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold), color = VersaColors.text)
+                                Text("${folder.items.size} 个作品", style = MaterialTheme.typography.labelSmall, color = VersaColors.textDim)
+                            }
+                            if (saved) {
+                                Icon(Icons.Filled.Check, contentDescription = "已收藏", tint = accent)
+                            }
                         }
                     }
                 }
-                Text("倍速", style = MaterialTheme.typography.labelLarge, color = VersaColors.textDim)
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    items(PlaybackController.SPEEDS) { sp ->
-                        FilterChip(selected = pb.speed == sp, onClick = { pb.setPlaybackSpeed(sp); onDismiss() }, label = { Text("${sp}×") })
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    OutlinedTextField(
+                        value = newFolderName,
+                        onValueChange = { newFolderName = it.take(20) },
+                        placeholder = { Text("新建收藏夹名称…") },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Button(
+                        onClick = {
+                            if (newFolderName.isNotBlank()) {
+                                vm.createCollectionFolder(newFolderName)
+                                newFolderName = ""
+                            }
+                        },
+                        enabled = newFolderName.isNotBlank(),
+                        colors = ButtonDefaults.buttonColors(containerColor = accent, contentColor = Color.White),
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.height(52.dp),
+                    ) {
+                        Text("新建")
                     }
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun ShareActionTile(
+    icon: ImageVector,
+    label: String,
+    tint: Color,
+    onClick: () -> Unit,
+) {
+    Column(
+        modifier = Modifier
+            .clip(RoundedCornerShape(14.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Box(
+            Modifier
+                .size(54.dp)
+                .clip(CircleShape)
+                .background(tint.copy(alpha = 0.16f)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(icon, contentDescription = label, tint = tint, modifier = Modifier.size(26.dp))
+        }
+        Text(label, style = MaterialTheme.typography.labelMedium, color = VersaColors.text)
     }
 }

@@ -253,14 +253,6 @@ private fun SettingsMainMenu(vm: MobileViewModel) {
                 )
                 CupertinoHairline(insetStart = 54.dp)
                 SettingsMenuRow(
-                    label = "弹幕与字幕",
-                    value = if (s.danmakuEnabled) "弹幕已开启" else "弹幕已关闭",
-                    icon = Icons.Outlined.Subtitles,
-                    iconBg = VersaColors.systemIndigo,
-                    onClick = { vm.openSettingsSubPage(SettingsSubPage.DANMAKU) },
-                )
-                CupertinoHairline(insetStart = 54.dp)
-                SettingsMenuRow(
                     label = "平台显隐管理",
                     value = "已启用 ${Mode.entries.size - hidden.size}/${Mode.entries.size}",
                     icon = Icons.Outlined.Tune,

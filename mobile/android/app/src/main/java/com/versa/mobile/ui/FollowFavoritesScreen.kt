@@ -29,13 +29,20 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.AlternateEmail
 import androidx.compose.material.icons.outlined.BookmarkBorder
+import androidx.compose.material.icons.outlined.ChatBubbleOutline
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Download
+import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.KeyboardArrowDown
 import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.PersonAdd
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Upload
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonPrimitive
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -84,10 +91,213 @@ import java.util.Locale
 @Composable
 fun FollowFavoritesScreen(vm: MobileViewModel) {
     val loginFree = isLoginFreeMode(vm.mode)
-    if (loginFree) {
-        LocalFavoritesPane(vm)
-    } else {
-        CloudFollowPane(vm)
+    when {
+        loginFree -> LocalFavoritesPane(vm)
+        vm.mode == Mode.DOUYIN -> DouyinMessagesPane(vm)
+        else -> CloudFollowPane(vm)
+    }
+}
+
+/**
+ * Native Douyin-style "消息" screen for Tab #2 on Mode.DOUYIN:
+ * - Top bar with platform switcher + "消息" title + refresh button
+ * - 4 iconic shortcut tiles (新增粉丝 / 赞 / @我的 / 评论) that filter real notifications
+ * - Real Douyin notice rows loaded from `channel = "notices"` (avatar, author, action, preview, time)
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun DouyinMessagesPane(vm: MobileViewModel) {
+    val signedIn = vm.isSignedIn(Mode.DOUYIN)
+    val accent = LocalAccent.current
+    var filterTag by remember { mutableStateOf("全部") }
+
+    LaunchedEffect(signedIn) {
+        if (signedIn) vm.ensureFollowFeed(Mode.DOUYIN, "notices")
+    }
+
+    Column(Modifier.fillMaxSize().background(VersaColors.ground)) {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .background(VersaColors.surface)
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            PlatformSwitchCornerChip(vm, showLabel = false)
+            Text(
+                "消息",
+                style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                color = VersaColors.text,
+                modifier = Modifier.weight(1f),
+            )
+            if (signedIn) {
+                IconButton(onClick = { vm.ensureFollowFeed(Mode.DOUYIN, "notices", force = true) }) {
+                    Icon(Icons.Outlined.Refresh, contentDescription = "刷新消息", tint = VersaColors.textDim)
+                }
+            }
+        }
+        CupertinoHairline()
+
+        if (!signedIn) {
+            Column(
+                Modifier.fillMaxSize().padding(32.dp),
+                verticalArrangement = Arrangement.Center,
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Box(
+                    Modifier.size(64.dp).clip(CircleShape).background(accent.copy(alpha = 0.14f)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(Icons.Outlined.ChatBubbleOutline, contentDescription = null, tint = accent, modifier = Modifier.size(30.dp))
+                }
+                Spacer(Modifier.height(14.dp))
+                Text("登录抖音查看互动消息", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold), color = VersaColors.text)
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    "登录后可同步查看新增粉丝、点赞、@我的、评论回复等真实通知。",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = VersaColors.textDim,
+                    textAlign = TextAlign.Center,
+                )
+                Spacer(Modifier.height(18.dp))
+                Button(
+                    onClick = { vm.startLogin(Mode.DOUYIN) },
+                    colors = ButtonDefaults.buttonColors(containerColor = accent, contentColor = Color.White),
+                    shape = RoundedCornerShape(22.dp),
+                ) {
+                    Text("立即登录抖音", fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 12.dp))
+                }
+            }
+            return
+        }
+
+        // 4 iconic Douyin Message category tiles
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .background(VersaColors.surface)
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+            horizontalArrangement = Arrangement.SpaceEvenly,
+        ) {
+            data class MsgTile(val key: String, val label: String, val bg: Color, val icon: androidx.compose.ui.graphics.vector.ImageVector)
+            val tiles = listOf(
+                MsgTile("关注", "新增粉丝", Color(0xFF4F8CFF), Icons.Outlined.PersonAdd),
+                MsgTile("赞", "赞", Color(0xFFFF4D6A), Icons.Outlined.FavoriteBorder),
+                MsgTile("回复", "@我的", Color(0xFFFF9F1C), Icons.Outlined.AlternateEmail),
+                MsgTile("评论", "评论", Color(0xFF2EC4B6), Icons.Outlined.ChatBubbleOutline),
+            )
+            tiles.forEach { t ->
+                val active = filterTag == t.key
+                Column(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(12.dp))
+                        .clickable { filterTag = if (active) "全部" else t.key }
+                        .padding(horizontal = 10.dp, vertical = 4.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Box(
+                        Modifier
+                            .size(48.dp)
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(if (active) t.bg else t.bg.copy(alpha = 0.88f))
+                            .then(if (active) Modifier.border(2.dp, VersaColors.text, RoundedCornerShape(16.dp)) else Modifier),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(t.icon, contentDescription = t.label, tint = Color.White, modifier = Modifier.size(24.dp))
+                    }
+                    Text(
+                        t.label,
+                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = if (active) FontWeight.Bold else FontWeight.Medium),
+                        color = if (active) accent else VersaColors.text,
+                    )
+                }
+            }
+        }
+        CupertinoHairline()
+
+        val feedKey = vm.feedKey(Mode.DOUYIN, "notices")
+        val state = vm.feeds[feedKey]
+        val isRefreshing = state?.load is Load.Loading
+
+        PullToRefreshBox(
+            isRefreshing = isRefreshing,
+            onRefresh = { vm.ensureFollowFeed(Mode.DOUYIN, "notices", force = true) },
+            modifier = Modifier.weight(1f).fillMaxWidth(),
+        ) {
+            when (val load = state?.load) {
+                null, Load.Loading -> LoadingView("正在加载抖音消息…")
+                is Load.Failed -> ErrorView(vm, load.error) { vm.ensureFollowFeed(Mode.DOUYIN, "notices", force = true) }
+                is Load.Ready -> {
+                    val all = load.value.items
+                    val shown = if (filterTag == "全部") all else all.filter {
+                        it.badge.contains(filterTag) || it.subtitle.contains(filterTag)
+                    }
+                    if (shown.isEmpty()) {
+                        StatusView(if (filterTag == "全部") "暂时还没有新消息" else "暂无「$filterTag」类消息")
+                    } else {
+                        LazyColumn(
+                            modifier = Modifier.fillMaxSize(),
+                            contentPadding = PaddingValues(vertical = 8.dp),
+                        ) {
+                            itemsIndexed(shown, key = { i, c -> "${c.id}:$i" }) { _, item ->
+                                val noticeTime = item.extra["noticeTime"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                                val hasVideo = item.extra["hasVideo"]?.jsonPrimitive?.booleanOrNull == true
+                                Row(
+                                    Modifier
+                                        .fillMaxWidth()
+                                        .clickable {
+                                            if (hasVideo) vm.openCard(item, listOf(item))
+                                        }
+                                        .padding(horizontal = 16.dp, vertical = 11.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                ) {
+                                    Box(
+                                        Modifier
+                                            .size(48.dp)
+                                            .clip(CircleShape)
+                                            .background(VersaColors.surfaceHigh),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        if (item.cover.isNotEmpty()) {
+                                            CoverImage(item.cover, Modifier.fillMaxSize())
+                                        } else {
+                                            Text(item.title.take(1).uppercase(), style = MaterialTheme.typography.titleMedium, color = VersaColors.text, fontWeight = FontWeight.Bold)
+                                        }
+                                    }
+                                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                            Text(
+                                                item.title.ifBlank { "抖音用户" },
+                                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                                                color = VersaColors.text,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier.weight(1f),
+                                            )
+                                            if (noticeTime.isNotEmpty()) {
+                                                Text(noticeTime, style = MaterialTheme.typography.labelSmall, color = VersaColors.textFaint)
+                                            }
+                                        }
+                                        val msgLine = listOf(item.badge, item.subtitle).filter { it.isNotBlank() }.joinToString("：")
+                                        Text(
+                                            msgLine.ifBlank { "与你进行了互动" },
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = VersaColors.textDim,
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                }
+                                CupertinoHairline(insetStart = 76.dp)
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 

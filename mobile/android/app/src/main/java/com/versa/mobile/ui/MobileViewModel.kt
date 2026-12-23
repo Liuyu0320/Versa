@@ -2,10 +2,13 @@ package com.versa.mobile.ui
 
 import android.app.Application
 import android.content.ComponentCallbacks2
+import android.content.ContentValues
 import android.content.Context
 import android.net.wifi.WifiManager
 import android.os.Build
+import android.os.Environment
 import android.os.SystemClock
+import android.provider.MediaStore
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -317,6 +320,11 @@ class MobileViewModel(app: Application) : AndroidViewModel(app) {
     private val favoritesStore = LocalFavoritesStore(app)
     var localFavorites by mutableStateOf(favoritesStore.load())
         private set
+    private val foldersStore = CollectionFoldersStore(app)
+    var collectionFolders by mutableStateOf(foldersStore.load())
+        private set
+    var videoDownloading by mutableStateOf(false)
+        private set
     var followChannelId by mutableStateOf<String?>(null)
         private set
 
@@ -541,6 +549,111 @@ class MobileViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     // ---------------------------------------------------------------- back & tabs
+
+    fun isCardInFolder(folderId: String, card: MediaCard): Boolean =
+        collectionFolders.firstOrNull { it.id == folderId }?.items?.any { it.source == card.source && it.id == card.id } == true
+
+    fun createCollectionFolder(rawName: String) {
+        val name = rawName.trim()
+        if (name.isEmpty()) return
+        if (collectionFolders.any { it.name == name }) {
+            showToast("已有同名收藏夹")
+            return
+        }
+        val next = collectionFolders + CollectionFolder(id = "f_${System.currentTimeMillis()}", name = name)
+        collectionFolders = next
+        foldersStore.save(next)
+        showToast("已新建收藏夹「$name」")
+    }
+
+    fun toggleCardInFolder(folderId: String, card: MediaCard) {
+        val folder = collectionFolders.firstOrNull { it.id == folderId } ?: return
+        val exists = folder.items.any { it.source == card.source && it.id == card.id }
+        val updatedItems = if (exists) {
+            folder.items.filterNot { it.source == card.source && it.id == card.id }
+        } else {
+            listOf(card) + folder.items
+        }
+        val next = collectionFolders.map { if (it.id == folderId) it.copy(items = updatedItems) else it }
+        collectionFolders = next
+        foldersStore.save(next)
+        if (!exists) {
+            showToast("已收藏到「${folder.name}」")
+            val s = playback.session
+            if (s != null && s.actions.canCollect && !s.actions.collected) {
+                interact(InteractAction.COLLECT)
+            }
+        } else {
+            showToast("已从「${folder.name}」移除")
+        }
+    }
+
+    /** Downloads the currently playing video stream directly into Android Movies/Versa gallery. */
+    fun downloadCurrentVideo() {
+        val s = playback.session
+        val c = client
+        if (s == null || c == null || s.streamUrl.isBlank()) {
+            showToast("当前没有可下载的视频流", ToastLevel.WARN)
+            return
+        }
+        if (s.isLive) {
+            showToast("直播不支持下载", ToastLevel.WARN)
+            return
+        }
+        if (videoDownloading) {
+            showToast("正在下载视频，请稍候…")
+            return
+        }
+        videoDownloading = true
+        showToast("开始下载视频到相册…")
+        val app = getApplication<Application>()
+        val safeTitle = s.title.ifBlank { s.id }
+            .replace(Regex("[\\\\/:*?\"<>|\\s]+"), "_")
+            .take(36)
+        val fileName = "Versa_${safeTitle}_${System.currentTimeMillis() % 10000}.mp4"
+        viewModelScope.launch {
+            val res = withContext(Dispatchers.IO) {
+                runCatching {
+                    val req = okhttp3.Request.Builder().url(s.streamUrl).get().build()
+                    c.http.newCall(req).execute().use { resp ->
+                        if (!resp.isSuccessful) error("HTTP ${resp.code}")
+                        val body = resp.body ?: error("视频流为空")
+                        val values = ContentValues().apply {
+                            put(MediaStore.Video.Media.DISPLAY_NAME, fileName)
+                            put(MediaStore.Video.Media.MIME_TYPE, "video/mp4")
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                                put(MediaStore.Video.Media.RELATIVE_PATH, Environment.DIRECTORY_MOVIES + "/Versa")
+                                put(MediaStore.Video.Media.IS_PENDING, 1)
+                            }
+                        }
+                        val resolver = app.contentResolver
+                        val uri = resolver.insert(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, values)
+                            ?: error("无法创建相册视频文件")
+                        try {
+                            resolver.openOutputStream(uri)?.use { out ->
+                                body.byteStream().copyTo(out, bufferSize = 32 * 1024)
+                            } ?: error("无法写入视频文件")
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                                values.clear()
+                                values.put(MediaStore.Video.Media.IS_PENDING, 0)
+                                resolver.update(uri, values, null, null)
+                            }
+                        } catch (t: Throwable) {
+                            runCatching { resolver.delete(uri, null, null) }
+                            throw t
+                        }
+                    }
+                    fileName
+                }
+            }
+            videoDownloading = false
+            res.onSuccess {
+                showToast("视频已保存到相册 Movies/Versa")
+            }.onFailure { e ->
+                showToast("下载失败：${e.message ?: "请重试"}", ToastLevel.ERROR)
+            }
+        }
+    }
 
     fun selectTab(next: HomeTab) {
         if (next == HomeTab.SETTINGS && tab == HomeTab.SETTINGS) {
@@ -855,12 +968,13 @@ class MobileViewModel(app: Application) : AndroidViewModel(app) {
             channels = result.fold({ Load.Ready(it) }, { Load.Failed(errorOf(it)) })
             val list = channels.valueOrNull.orEmpty()
             if (channelId == null || list.none { it.id == channelId }) {
-                val initial = if (m == Mode.LIVE) {
-                    list.firstOrNull { it.id == "rec_bili" }
+                val initial = when (m) {
+                    Mode.LIVE -> list.firstOrNull { it.id == "rec_bili" }
                         ?: list.firstOrNull { it.id == "rec_dy" }
                         ?: list.firstOrNull()
-                } else {
-                    list.firstOrNull()
+                    Mode.DOUYIN -> list.firstOrNull { it.id == "recommend" }
+                        ?: list.firstOrNull()
+                    else -> list.firstOrNull()
                 }
                 initial?.let { selectChannel(it, showFeed = false) }
             }
