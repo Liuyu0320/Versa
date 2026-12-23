@@ -227,7 +227,13 @@ data class SearchSubmission(
 )
 
 data class QrLoginUi(val mode: Mode, val start: Load<QrStart> = Load.Loading, val message: String = "", val retry: Boolean = false)
-internal data class WebLoginUi(val site: WebLoginSite, val importing: Boolean = false, val error: String = "")
+internal data class WebLoginUi(
+    val site: WebLoginSite,
+    val importing: Boolean = false,
+    val error: String = "",
+    val prefillPhone: String = "",
+    val smsFirst: Boolean = false,
+)
 data class CookieImportUi(val mode: Mode, val busy: Boolean = false, val error: String = "")
 data class PairUi(val peer: CompanionPeer, val code: String = "", val busy: Boolean = false, val error: String = "")
 data class ToastUi(val message: String, val level: ToastLevel, val id: Long)
@@ -396,6 +402,8 @@ class MobileViewModel(app: Application) : AndroidViewModel(app) {
         private set
     private var qrLoginJob: Job? = null
     internal var webLogin by mutableStateOf<WebLoginUi?>(null)
+        private set
+    var loginHubMode by mutableStateOf<Mode?>(null)
         private set
     var cookieImport by mutableStateOf<CookieImportUi?>(null)
         private set
@@ -966,6 +974,34 @@ class MobileViewModel(app: Application) : AndroidViewModel(app) {
                 if (topOverlay != OverlayRoute.ShortFeed) overlays.add(OverlayRoute.ShortFeed)
                 playQueuedCard()
             }
+        }
+    }
+
+    /**
+     * Powers native Douyin / TikTok immersive homepage playback right inside the Browse tab
+     * without pushing a separate overlay. Reuses the existing playbackQueue if already active
+     * for this feedKey, and starts playing the first playable card automatically.
+     */
+    fun ensureInlineShortFeed(items: List<MediaCard>, feedKey: String) {
+        val playable = items.filterNot { it.reservationOnly() || it.isLive }
+        if (playable.isEmpty()) return
+        val existing = playbackQueue
+        if (existing != null && existing.feedKey == feedKey) {
+            if (playback.session == null && !playback.switching) {
+                playQueuedCard()
+            } else if (!playback.isPlaying && topOverlay == null) {
+                playback.playWhenReady(true)
+            }
+            return
+        }
+        playbackQueue = PlaybackQueue(playable, 0, feedKey)
+        playQueuedCard()
+    }
+
+    /** Pauses embedded homepage short-video playback when user navigates to another tab or mode. */
+    fun pauseInlineShortFeed() {
+        if (topOverlay == null && !playback.isAudioSession) {
+            playback.playWhenReady(false)
         }
     }
 
@@ -1565,24 +1601,35 @@ class MobileViewModel(app: Application) : AndroidViewModel(app) {
     fun accountName(m: Mode = mode): String = auth.modes[m.id]?.account.orEmpty()
 
     fun startLogin(m: Mode = mode, preferWeb: Boolean = true) {
-        val site = if (preferWeb) WebLoginSite.forMode(m) else null
-        if (site != null) {
-            closeQrLogin()
-            closeCookieImport()
-            webLogin = WebLoginUi(site)
-            return
-        }
-        if (m == Mode.LIVE || !modeSupportsQrLogin(m)) {
-            closeQrLogin()
-            closeWebLogin()
+        closeQrLogin()
+        closeWebLogin()
+        closeCookieImport()
+        if (m == Mode.LIVE) {
             cookieImport = CookieImportUi(m)
             return
         }
-        startQrLogin(m)
+        loginHubMode = m
+    }
+
+    fun closeLoginHub() {
+        loginHubMode = null
+    }
+
+    fun openWebLogin(m: Mode, prefillPhone: String = "", smsFirst: Boolean = false) {
+        val site = WebLoginSite.forMode(m)
+        if (site == null) {
+            startQrLogin(m)
+            return
+        }
+        loginHubMode = null
+        closeQrLogin()
+        closeCookieImport()
+        webLogin = WebLoginUi(site = site, prefillPhone = prefillPhone.trim(), smsFirst = smsFirst)
     }
 
     fun startQrLogin(m: Mode) {
         val c = client ?: return
+        loginHubMode = null
         closeWebLogin()
         closeCookieImport()
         closeQrLogin()
@@ -1678,6 +1725,7 @@ class MobileViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun openCookieImport(m: Mode) {
+        loginHubMode = null
         closeQrLogin()
         closeWebLogin()
         cookieImport = CookieImportUi(m)

@@ -1,5 +1,11 @@
 package com.versa.mobile.player
 
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -31,19 +37,20 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.Comment
 import androidx.compose.material.icons.automirrored.outlined.FormatListBulleted
+import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Bookmark
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.outlined.Add
-import androidx.compose.material.icons.outlined.Bookmark
 import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.Cast
 import androidx.compose.material.icons.outlined.CastConnected
-import androidx.compose.material.icons.outlined.Favorite
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.MovieFilter
 import androidx.compose.material.icons.outlined.MusicNote
-import androidx.compose.material.icons.outlined.Pause
 import androidx.compose.material.icons.outlined.PlayArrow
+import androidx.compose.material.icons.outlined.StarBorder
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.outlined.VisibilityOff
@@ -66,13 +73,17 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.versa.mobile.core.Aspect
 import com.versa.mobile.core.InteractAction
 import com.versa.mobile.core.Mode
@@ -90,20 +101,42 @@ import com.versa.mobile.ui.TopScrim
 import com.versa.mobile.ui.formatCount
 import com.versa.mobile.ui.theme.LocalAccent
 import com.versa.mobile.ui.theme.VersaColors
-import com.versa.mobile.ui.valueOrNull
 
 private enum class ShortSheet { EPISODES, COMMENTS, RELATED, OPTIONS }
 
 /**
- * Full-screen vertical short-video player (Douyin / TikTok / Hongguo) built for portrait phones:
- * edge-to-edge video, vertical swipe step, long-press 2× boost, right-side action rail, and bottom sheets.
+ * Full-screen overlay vertical short-video player (Douyin / TikTok / Hongguo).
+ */
+@Composable
+fun ShortFeedScreen(vm: MobileViewModel) {
+    ShortFeedPlayerContent(vm = vm, embedded = false, topOverlay = null)
+}
+
+/**
+ * Shared native-style vertical short-video player used BOTH:
+ * - Embedded directly inside the Douyin / TikTok Browse homepage (`embedded = true`)
+ * - Full-screen overlay when tapped from search/history/Hongguo (`embedded = false`)
+ *
+ * Adapts its chrome faithfully per platform:
+ * - Douyin / TikTok: floating transparent top tabs, right action column (48dp white-bordered
+ *   avatar + red '+' follow badge, heart, comment, star, cast, rotating vinyl disc), bottom-left
+ *   bold @author + expandable caption + music ticker, and ultra-slim 2dp bottom scrub bar.
+ * - Hongguo Short Drama: top drama title + episode + quick speed toggle, right action column
+ *   (追剧/收藏, 点赞, 评论, 选集, 相关), and signature full-width bottom frosted episode bar
+ *   (`选集 · 第 X/Y 集` + `下一集 ›`).
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ShortFeedScreen(vm: MobileViewModel) {
+fun ShortFeedPlayerContent(
+    vm: MobileViewModel,
+    embedded: Boolean,
+    topOverlay: (@Composable () -> Unit)? = null,
+) {
     val pb = vm.playback
     val session = pb.session
     val card = vm.playbackQueue?.current
+    val activeMode = session?.source ?: card?.source ?: vm.mode
+    val isHongguo = activeMode == Mode.HONGGUO
     val coverUrl = card?.let { LocalCoverUrl.current(it) } ?: session?.cover.orEmpty()
 
     var clean by rememberSaveable { mutableStateOf(false) }
@@ -112,6 +145,7 @@ fun ShortFeedScreen(vm: MobileViewModel) {
     var sheet by remember { mutableStateOf<ShortSheet?>(null) }
 
     val showHud = !vm.inPictureInPicture && !lock.locked && !clean
+    val textShadow = remember { Shadow(Color(0xB3000000), Offset(0f, 1.5f), 4f) }
 
     BoxWithConstraints(Modifier.fillMaxSize().background(Color.Black)) {
         val portrait = maxHeight >= maxWidth
@@ -122,7 +156,7 @@ fun ShortFeedScreen(vm: MobileViewModel) {
 
         MobilePlayerSurface(pb, Modifier.matchParentSize(), scale = touchScale)
 
-        // Cover before first frame renders (prevents black flash while switching)
+        // Cover before first frame renders (prevents black flash while swiping between videos)
         val waitingFirstFrame = pb.switching || session == null || !pb.renderedFirstFrame
         if (waitingFirstFrame && coverUrl.isNotEmpty()) {
             CoverImage(
@@ -146,8 +180,11 @@ fun ShortFeedScreen(vm: MobileViewModel) {
             settings = vm.settings,
             modifier = Modifier
                 .align(Alignment.BottomCenter)
-                .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal))
-                .padding(bottom = if (showHud) 128.dp else 28.dp),
+                .then(
+                    if (embedded) Modifier
+                    else Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal)),
+                )
+                .padding(bottom = if (showHud) 136.dp else 28.dp),
         )
 
         // Touch gesture layer: vertical swipe step, tap pause/play, double-tap like, long-press 2×
@@ -188,27 +225,27 @@ fun ShortFeedScreen(vm: MobileViewModel) {
             )
         }
 
-        // Center pause/buffering/boost indicators
+        // Center pause / buffering / 2× boost indicators
         if (pb.boosted) {
-            GestureHudPill("2.0× 倍速播放中", Modifier.align(Alignment.TopCenter).padding(top = 78.dp))
+            GestureHudPill("2.0× 倍速播放中", Modifier.align(Alignment.TopCenter).padding(top = 84.dp))
         }
         if (waitingFirstFrame || pb.buffering) {
             CircularProgressIndicator(
-                color = LocalAccent.current,
-                strokeWidth = 3.dp,
-                modifier = Modifier.align(Alignment.Center).size(36.dp),
+                color = if (isHongguo) Color(0xFFFF3B30) else Color.White,
+                strokeWidth = 2.5.dp,
+                modifier = Modifier.align(Alignment.Center).size(34.dp),
             )
         } else if (!pb.isPlaying && session != null && !lock.locked) {
             Box(
                 Modifier
                     .align(Alignment.Center)
-                    .size(64.dp)
+                    .size(68.dp)
                     .clip(CircleShape)
-                    .background(Color(0x77000000))
+                    .background(Color(0x55000000))
                     .clickable { pb.togglePlayPause() },
                 contentAlignment = Alignment.Center,
             ) {
-                Icon(Icons.Outlined.PlayArrow, contentDescription = "继续播放", tint = Color.White, modifier = Modifier.size(38.dp))
+                Icon(Icons.Outlined.PlayArrow, contentDescription = "继续播放", tint = Color(0xEEFFFFFF), modifier = Modifier.size(44.dp))
             }
         }
 
@@ -218,41 +255,98 @@ fun ShortFeedScreen(vm: MobileViewModel) {
             }
         }
 
-        // Top bar (minimal translucent overlay)
+        // Top bar: custom transparent homepage tabs when embedded, or native back/title bar in overlay mode
         if (!vm.inPictureInPicture && !lock.locked) {
-            Row(
-                Modifier
-                    .align(Alignment.TopCenter)
-                    .fillMaxWidth()
-                    .background(TopScrim)
-                    .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
-                    .padding(horizontal = 8.dp, vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                IconButton(onClick = vm::popOverlay) {
-                    Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "返回", tint = Color.White)
+            if (embedded && topOverlay != null) {
+                Box(
+                    Modifier
+                        .align(Alignment.TopCenter)
+                        .fillMaxWidth()
+                        .background(TopScrim),
+                ) {
+                    topOverlay()
                 }
-                Spacer(Modifier.weight(1f))
-                if (session != null && showHud) {
-                    IconButton(onClick = {
-                        if (vm.cast.active) vm.openCastRemote() else vm.openCastPicker(fromReader = false)
-                    }) {
+            } else {
+                Row(
+                    Modifier
+                        .align(Alignment.TopCenter)
+                        .fillMaxWidth()
+                        .background(TopScrim)
+                        .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
+                        .padding(horizontal = 8.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    IconButton(onClick = vm::popOverlay) {
+                        Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "返回", tint = Color.White)
+                    }
+                    if (isHongguo && session != null && showHud) {
+                        val curEp = session.episodes.firstOrNull { it.index == session.currentEpisodeIndex }
+                        val epLabel = curEp?.title?.ifBlank { "第${session.currentEpisodeIndex + 1}集" }
+                            ?: if (session.episodes.size > 1) "第${session.currentEpisodeIndex + 1}集" else ""
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                session.title.ifBlank { card?.title.orEmpty() },
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold, shadow = textShadow),
+                                color = Color.White,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            if (epLabel.isNotEmpty()) {
+                                Text(
+                                    "$epLabel / 共${session.episodes.size}集",
+                                    style = MaterialTheme.typography.labelSmall.copy(shadow = textShadow),
+                                    color = Color(0xCCFFFFFF),
+                                    maxLines = 1,
+                                )
+                            }
+                        }
+                        // Quick speed cycle pill (1.0× -> 1.25× -> 1.5× -> 2.0×) just like native Hongguo
+                        Surface(
+                            onClick = {
+                                val nextSpeed = when {
+                                    pb.speed < 1.2f -> 1.25f
+                                    pb.speed < 1.45f -> 1.5f
+                                    pb.speed < 1.9f -> 2.0f
+                                    else -> 1.0f
+                                }
+                                pb.setPlaybackSpeed(nextSpeed)
+                            },
+                            shape = RoundedCornerShape(14.dp),
+                            color = Color(0x55000000),
+                            modifier = Modifier.border(0.5.dp, Color(0x44FFFFFF), RoundedCornerShape(14.dp)),
+                        ) {
+                            Text(
+                                "${if (pb.speed == pb.speed.toInt().toFloat()) "${pb.speed.toInt()}.0" else pb.speed}×",
+                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                color = Color.White,
+                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
+                            )
+                        }
+                    } else {
+                        Spacer(Modifier.weight(1f))
+                    }
+                    if (session != null && showHud) {
+                        IconButton(onClick = {
+                            if (vm.cast.active) vm.openCastRemote() else vm.openCastPicker(fromReader = false)
+                        }) {
+                            Icon(
+                                if (vm.cast.active) Icons.Outlined.CastConnected else Icons.Outlined.Cast,
+                                contentDescription = if (vm.cast.active) "投屏控制" else "投屏到电视",
+                                tint = if (vm.cast.active) LocalAccent.current else Color.White,
+                            )
+                        }
+                        IconButton(onClick = { sheet = ShortSheet.OPTIONS }) {
+                            Icon(Icons.Outlined.Tune, contentDescription = "画质与倍速", tint = Color.White)
+                        }
+                    }
+                    IconButton(onClick = { clean = !clean }) {
                         Icon(
-                            if (vm.cast.active) Icons.Outlined.CastConnected else Icons.Outlined.Cast,
-                            contentDescription = if (vm.cast.active) "投屏控制" else "投屏到电视",
-                            tint = if (vm.cast.active) LocalAccent.current else Color.White,
+                            if (clean) Icons.Outlined.Visibility else Icons.Outlined.VisibilityOff,
+                            contentDescription = if (clean) "显示界面" else "清屏",
+                            tint = Color.White,
                         )
                     }
-                    IconButton(onClick = { sheet = ShortSheet.OPTIONS }) {
-                        Icon(Icons.Outlined.Tune, contentDescription = "画质与倍速", tint = Color.White)
-                    }
-                }
-                IconButton(onClick = { clean = !clean }) {
-                    Icon(
-                        if (clean) Icons.Outlined.Visibility else Icons.Outlined.VisibilityOff,
-                        contentDescription = if (clean) "显示界面" else "清屏",
-                        tint = Color.White,
-                    )
                 }
             }
         }
@@ -261,23 +355,31 @@ fun ShortFeedScreen(vm: MobileViewModel) {
         if (showHud && session != null) {
             val actions = session.actions
             val authorName = session.author.ifBlank { card?.author.orEmpty() }
+            val railBottomPad = when {
+                isHongguo && session.episodes.size > 1 -> 92.dp
+                embedded -> 26.dp
+                else -> 64.dp
+            }
             Column(
                 Modifier
                     .align(Alignment.BottomEnd)
-                    .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.End))
-                    .padding(end = 10.dp, bottom = 74.dp),
+                    .then(
+                        if (embedded) Modifier
+                        else Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.End)),
+                    )
+                    .padding(end = 10.dp, bottom = railBottomPad),
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(16.dp),
+                verticalArrangement = Arrangement.spacedBy(15.dp),
             ) {
-                // Iconic Douyin/TikTok circular author avatar + red '+' follow badge
-                if (authorName.isNotEmpty() && session.source != Mode.HONGGUO) {
-                    Box(Modifier.size(width = 48.dp, height = 56.dp), contentAlignment = Alignment.TopCenter) {
+                // Iconic Douyin / TikTok circular author avatar + red '+' follow button
+                if (!isHongguo && authorName.isNotEmpty()) {
+                    Box(Modifier.size(width = 50.dp, height = 58.dp), contentAlignment = Alignment.TopCenter) {
                         Box(
                             Modifier
-                                .size(46.dp)
+                                .size(48.dp)
                                 .clip(CircleShape)
-                                .background(Color(0xCC222530))
-                                .border(1.5.dp, Color.White, CircleShape),
+                                .background(Color(0xFF262833))
+                                .border(2.dp, Color.White, CircleShape),
                             contentAlignment = Alignment.Center,
                         ) {
                             Text(
@@ -287,52 +389,72 @@ fun ShortFeedScreen(vm: MobileViewModel) {
                                 fontWeight = FontWeight.Bold,
                             )
                         }
-                        if (actions.canFollow && !actions.followed) {
+                        if (actions.canFollow) {
                             Box(
                                 Modifier
                                     .align(Alignment.BottomCenter)
-                                    .size(20.dp)
+                                    .size(21.dp)
                                     .clip(CircleShape)
-                                    .background(Color(0xFFFE2C55))
+                                    .background(if (actions.followed) Color(0xFF30D158) else Color(0xFFFE2C55))
                                     .clickable { vm.interact(InteractAction.FOLLOW) },
                                 contentAlignment = Alignment.Center,
                             ) {
-                                Icon(Icons.Outlined.Add, contentDescription = "关注", tint = Color.White, modifier = Modifier.size(14.dp))
+                                Icon(
+                                    if (actions.followed) Icons.Filled.Check else Icons.Outlined.Add,
+                                    contentDescription = if (actions.followed) "已关注" else "关注",
+                                    tint = Color.White,
+                                    modifier = Modifier.size(13.dp),
+                                )
                             }
                         }
                     }
                 }
+
+                // Hongguo places 追剧/收藏 prominently at the top of the rail
+                if (isHongguo && actions.canCollect) {
+                    ShortActionIcon(
+                        icon = if (actions.collected) Icons.Filled.Star else Icons.Outlined.StarBorder,
+                        label = if (actions.collected) "已追剧" else "追剧",
+                        tint = if (actions.collected) Color(0xFFFFD166) else Color.White,
+                    ) { vm.interact(InteractAction.COLLECT) }
+                }
+
                 if (actions.canLike) {
                     ShortActionIcon(
                         icon = if (actions.liked) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
-                        label = if (actions.likeCount > 0) formatCount(actions.likeCount) else "点赞",
+                        label = if (actions.likeCount > 0) formatCount(actions.likeCount) else "赞",
                         tint = if (actions.liked) Color(0xFFFE2C55) else Color.White,
+                        iconSize = 33.dp,
                     ) { vm.interact(InteractAction.LIKE) }
                 }
                 ShortActionIcon(
                     icon = Icons.AutoMirrored.Outlined.Comment,
                     label = if (actions.commentCount > 0) formatCount(actions.commentCount) else "评论",
+                    iconSize = 31.dp,
                 ) {
                     vm.loadComments()
                     sheet = ShortSheet.COMMENTS
                 }
-                if (actions.canCollect) {
+                if (!isHongguo && actions.canCollect) {
                     ShortActionIcon(
-                        icon = if (actions.collected) Icons.Filled.Bookmark else Icons.Outlined.BookmarkBorder,
+                        icon = if (actions.collected) Icons.Filled.Star else Icons.Outlined.StarBorder,
                         label = if (actions.collected) "已收藏" else "收藏",
-                        tint = if (actions.collected) Color(0xFFFFD166) else Color.White,
+                        tint = if (actions.collected) Color(0xFFFACE15) else Color.White,
+                        iconSize = 32.dp,
                     ) { vm.interact(InteractAction.COLLECT) }
                 }
                 if (session.episodes.size > 1) {
                     ShortActionIcon(
                         icon = Icons.AutoMirrored.Outlined.FormatListBulleted,
                         label = "选集",
+                        iconSize = 30.dp,
                     ) { sheet = ShortSheet.EPISODES }
                 }
-                if (session.source == Mode.HONGGUO) {
+                if (isHongguo) {
                     ShortActionIcon(
                         icon = Icons.Outlined.MovieFilter,
                         label = "相关",
+                        iconSize = 28.dp,
                     ) {
                         vm.loadRelatedWorks()
                         sheet = ShortSheet.RELATED
@@ -342,21 +464,20 @@ fun ShortFeedScreen(vm: MobileViewModel) {
                     icon = if (vm.cast.active) Icons.Outlined.CastConnected else Icons.Outlined.Cast,
                     label = if (vm.cast.active) "投屏中" else "投屏",
                     tint = if (vm.cast.active) LocalAccent.current else Color.White,
+                    iconSize = 27.dp,
                 ) {
                     if (vm.cast.active) vm.openCastRemote() else vm.openCastPicker(fromReader = false)
                 }
-                // Classic Douyin / TikTok music vinyl disc badge at bottom of rail
-                if (session.source == Mode.DOUYIN || session.source == Mode.TIKTOK) {
-                    Box(
-                        Modifier
-                            .size(40.dp)
-                            .clip(CircleShape)
-                            .background(Color(0xCC18181C))
-                            .border(5.dp, Color(0xFF2D2D34), CircleShape),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(Icons.Outlined.MusicNote, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
-                    }
+                if (embedded) {
+                    ShortActionIcon(
+                        icon = Icons.Outlined.Tune,
+                        label = "倍速",
+                        iconSize = 26.dp,
+                    ) { sheet = ShortSheet.OPTIONS }
+                }
+                // Classic rotating Douyin / TikTok vinyl music disc at the bottom of the right rail
+                if (!isHongguo) {
+                    SpinningVinylDisc(spinning = pb.isPlaying)
                 }
             }
         }
@@ -371,75 +492,135 @@ fun ShortFeedScreen(vm: MobileViewModel) {
             )
         }
 
-        // Bottom caption + interactive scrub bar
+        // Bottom caption stack + ultra-slim scrub bar + Hongguo full-width episode bar
         if (showHud) {
             Column(
                 Modifier
                     .align(Alignment.BottomStart)
                     .fillMaxWidth()
                     .background(BottomScrim)
-                    .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal))
-                    .padding(start = 16.dp, end = 72.dp, top = 24.dp, bottom = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
+                    .then(
+                        if (embedded) Modifier
+                        else Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal)),
+                    )
+                    .padding(top = 24.dp),
             ) {
-                val author = session?.author.orEmpty().ifBlank { card?.author.orEmpty() }
-                val title = session?.title.orEmpty().ifBlank { card?.title.orEmpty() }
-                if (author.isNotEmpty()) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("@$author", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold), color = Color.White)
-                        if (session?.actions?.canFollow == true) {
-                            Surface(
-                                onClick = { vm.interact(InteractAction.FOLLOW) },
-                                shape = RoundedCornerShape(12.dp),
-                                color = if (session.actions.followed) Color(0x55FFFFFF) else LocalAccent.current,
-                            ) {
-                                Text(
-                                    if (session.actions.followed) "已关注" else "+ 关注",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = Color.White,
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-                                )
-                            }
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(start = 14.dp, end = 78.dp, bottom = if (isHongguo && (session?.episodes?.size ?: 0) > 1) 8.dp else 4.dp),
+                    verticalArrangement = Arrangement.spacedBy(5.dp),
+                ) {
+                    val author = session?.author.orEmpty().ifBlank { card?.author.orEmpty() }
+                    val title = session?.title.orEmpty().ifBlank { card?.title.orEmpty() }
+                    if (author.isNotEmpty() && !isHongguo) {
+                        Text(
+                            text = "@$author",
+                            style = MaterialTheme.typography.titleMedium.copy(
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 16.sp,
+                                shadow = textShadow,
+                            ),
+                            color = Color.White,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    if (title.isNotEmpty()) {
+                        Text(
+                            text = title,
+                            style = MaterialTheme.typography.bodyMedium.copy(
+                                fontSize = 14.sp,
+                                lineHeight = 20.sp,
+                                shadow = textShadow,
+                            ),
+                            color = Color(0xF5FFFFFF),
+                            maxLines = if (captionExpanded) 8 else 2,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.clickable { captionExpanded = !captionExpanded },
+                        )
+                    }
+                    if (!isHongguo && author.isNotEmpty()) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        ) {
+                            Icon(Icons.Outlined.MusicNote, contentDescription = null, tint = Color(0xDDFFFFFF), modifier = Modifier.size(14.dp))
+                            Text(
+                                text = "原声 · @$author",
+                                style = MaterialTheme.typography.labelSmall.copy(shadow = textShadow),
+                                color = Color(0xDDFFFFFF),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
                         }
                     }
                 }
-                if (title.isNotEmpty()) {
-                    Text(
-                        text = title,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = Color(0xF0FFFFFF),
-                        maxLines = if (captionExpanded) 8 else 2,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.clickable { captionExpanded = !captionExpanded },
-                    )
-                }
-                if (session != null && session.episodes.size > 1) {
-                    val curEp = session.episodes.firstOrNull { it.index == session.currentEpisodeIndex }
-                    Surface(
-                        onClick = { sheet = ShortSheet.EPISODES },
-                        shape = RoundedCornerShape(10.dp),
-                        color = Color(0x66000000),
-                    ) {
-                        Text(
-                            "${curEp?.title?.ifBlank { "第 ${session.currentEpisodeIndex + 1} 集" } ?: "选集"} / 共 ${session.episodes.size} 集 ›",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = Color.White,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+
+                if (session != null && pb.totalDurationMs > 0) {
+                    Box(Modifier.fillMaxWidth().padding(horizontal = 10.dp)) {
+                        TouchSeekBar(
+                            positionMs = pb.currentPositionMs,
+                            durationMs = pb.totalDurationMs,
+                            onSeek = pb::seekTo,
+                            showTimes = false,
                         )
                     }
                 }
-                if (session != null && pb.totalDurationMs > 0) {
-                    TouchSeekBar(
-                        positionMs = pb.currentPositionMs,
-                        durationMs = pb.totalDurationMs,
-                        onSeek = pb::seekTo,
-                        showTimes = false,
-                    )
+
+                // Signature Hongguo Short Drama full-width bottom frosted episode bar
+                if (isHongguo && session != null && session.episodes.size > 1) {
+                    val curIdx = session.currentEpisodeIndex
+                    val curEp = session.episodes.firstOrNull { it.index == curIdx }
+                    val hasNext = curIdx + 1 < session.episodes.size
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 8.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(Color(0x991A1A20))
+                            .border(0.5.dp, Color(0x33FFFFFF), RoundedCornerShape(12.dp))
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Row(
+                            Modifier.weight(1f).clickable { sheet = ShortSheet.EPISODES },
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Icon(Icons.AutoMirrored.Outlined.FormatListBulleted, contentDescription = null, tint = Color(0xFFFF6B57), modifier = Modifier.size(18.dp))
+                            Text(
+                                text = "选集 · ${curEp?.title?.ifBlank { "第${curIdx + 1}集" } ?: "第${curIdx + 1}集"} / 全${session.episodes.size}集",
+                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                                color = Color.White,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        if (hasNext) {
+                            Surface(
+                                onClick = { vm.playEpisode(curIdx + 1) },
+                                shape = RoundedCornerShape(16.dp),
+                                color = Color(0xFFFF3B30),
+                            ) {
+                                Row(
+                                    Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Text("下一集", style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold), color = Color.White)
+                                    Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, contentDescription = null, tint = Color.White, modifier = Modifier.size(15.dp))
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    Spacer(Modifier.height(4.dp))
                 }
             }
         }
 
-        if (!vm.inPictureInPicture) {
+        if (!vm.inPictureInPicture && !embedded) {
             TouchLockOverlay(lock, controlsShown = false) { lock = it }
         }
     }
@@ -453,18 +634,60 @@ fun ShortFeedScreen(vm: MobileViewModel) {
 }
 
 @Composable
+private fun SpinningVinylDisc(spinning: Boolean) {
+    val transition = rememberInfiniteTransition(label = "vinyl")
+    val angle by transition.animateFloat(
+        initialValue = 0f,
+        targetValue = 360f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 6000, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart,
+        ),
+        label = "vinylAngle",
+    )
+    Box(
+        Modifier
+            .size(44.dp)
+            .rotate(if (spinning) angle else 0f)
+            .clip(CircleShape)
+            .background(Color(0xFF141418))
+            .border(7.dp, Color(0xFF2B2B32), CircleShape),
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(
+            Modifier
+                .size(18.dp)
+                .clip(CircleShape)
+                .background(Color(0xFFFE2C55)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(Icons.Outlined.MusicNote, contentDescription = null, tint = Color.White, modifier = Modifier.size(11.dp))
+        }
+    }
+}
+
+@Composable
 private fun ShortActionIcon(
     icon: ImageVector,
     label: String,
     tint: Color = Color.White,
+    iconSize: androidx.compose.ui.unit.Dp = 30.dp,
     onClick: () -> Unit,
 ) {
+    val shadow = remember { Shadow(Color(0xB3000000), Offset(0f, 1.5f), 4f) }
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
-        modifier = Modifier.clip(RoundedCornerShape(12.dp)).clickable(onClick = onClick).padding(4.dp),
+        modifier = Modifier.clip(RoundedCornerShape(12.dp)).clickable(onClick = onClick).padding(horizontal = 4.dp, vertical = 2.dp),
     ) {
-        Icon(icon, contentDescription = label, tint = tint, modifier = Modifier.size(30.dp))
-        Text(label, style = MaterialTheme.typography.labelSmall, color = Color.White)
+        Icon(icon, contentDescription = label, tint = tint, modifier = Modifier.size(iconSize))
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall.copy(
+                fontWeight = FontWeight.Medium,
+                shadow = shadow,
+            ),
+            color = Color.White,
+        )
     }
 }
 
@@ -498,7 +721,7 @@ private fun ShortSheetContent(
                                         Text(
                                             ep.title.ifBlank { "${ep.index + 1}" },
                                             style = MaterialTheme.typography.labelMedium,
-                                            color = Color.White,
+                                            color = if (active) Color.White else VersaColors.text,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis,
                                         )

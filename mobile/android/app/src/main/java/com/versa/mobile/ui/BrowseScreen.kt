@@ -11,13 +11,18 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -46,17 +51,22 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.versa.mobile.core.Aspect
 import com.versa.mobile.core.ChannelKind
 import com.versa.mobile.core.ChannelTab
@@ -65,6 +75,7 @@ import com.versa.mobile.core.MediaCard
 import com.versa.mobile.core.Mode
 import com.versa.mobile.core.ModeInfo
 import com.versa.mobile.core.Shelf
+import com.versa.mobile.player.ShortFeedPlayerContent
 import com.versa.mobile.ui.theme.LocalAccent
 import com.versa.mobile.ui.theme.VersaColors
 import com.versa.mobile.ui.theme.accentOf
@@ -86,13 +97,19 @@ fun BrowseScreen(vm: MobileViewModel) {
     val mode = vm.mode
     val info = vm.modeInfo()
     val accent = LocalAccent.current
-    val shortVideoStyle = mode == Mode.DOUYIN || mode == Mode.TIKTOK || mode == Mode.HONGGUO
+    val isDouyinTikTok = mode == Mode.DOUYIN || mode == Mode.TIKTOK
     val channelsReady = (vm.channels as? Load.Ready)?.value.orEmpty()
+
+    // Native Douyin / TikTok homepage: immediate full-screen immersive vertical swipeable video player
+    // with transparent floating top tabs (推荐 / 关注 / 直播) overlaid on the video!
+    if (isDouyinTikTok) {
+        DouyinTikTokImmersiveHome(vm, channelsReady)
+        return
+    }
 
     Column(Modifier.fillMaxSize()) {
         // Platform-tailored Top Header (Top-left logo ALWAYS switches platforms!)
         when {
-            shortVideoStyle -> ShortVideoTopHeader(vm, channelsReady)
             mode == Mode.YOUTUBE -> YouTubeTopHeader(vm)
             else -> BilibiliStyleTopHeader(vm, info)
         }
@@ -149,14 +166,12 @@ fun BrowseScreen(vm: MobileViewModel) {
                 if (ch.value.isEmpty()) {
                     StatusView("该平台暂无可用频道")
                 } else {
-                    if (!shortVideoStyle) {
-                        PlatformChannelBar(
-                            mode = mode,
-                            tabs = ch.value,
-                            selectedId = vm.channelId,
-                            onSelect = { vm.selectChannel(it) },
-                        )
-                    }
+                    PlatformChannelBar(
+                        mode = mode,
+                        tabs = ch.value,
+                        selectedId = vm.channelId,
+                        onSelect = { vm.selectChannel(it) },
+                    )
                     val activeTab = vm.currentChannel() ?: ch.value.first()
                     val feedKey = vm.feedKey(mode, activeTab.id)
                     val isRefreshing = vm.feeds[feedKey]?.load is Load.Loading && activeTab.kind != ChannelKind.SOURCES
@@ -178,13 +193,151 @@ fun BrowseScreen(vm: MobileViewModel) {
     }
 }
 
-/** Bilibili-style top bar (used by TVbox, Bilibili, Live, Renren, Ximalaya, Fanqie). */
+/**
+ * Authentic native Douyin / TikTok homepage:
+ * - Non-live tabs render an immediate edge-to-edge vertical swipeable short-video feed
+ *   right inside the Browse tab with transparent floating top tabs & search icon.
+ * - Live tab renders a sleek dark 2-column live-room grid.
+ * - Leaving the Browse tab or switching platforms pauses inline playback cleanly.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun DouyinTikTokImmersiveHome(vm: MobileViewModel, channelsReady: List<ChannelTab>) {
+    val mode = vm.mode
+    val info = vm.modeInfo()
+
+    DisposableEffect(mode) {
+        onDispose { vm.pauseInlineShortFeed() }
+    }
+
+    Box(Modifier.fillMaxSize().background(Color.Black)) {
+        when (val ch = vm.channels) {
+            Load.Loading -> {
+                LoadingView("正在加载 ${info.label}…")
+                ImmersiveDouyinTopBar(vm, emptyList())
+            }
+            is Load.Failed -> {
+                ErrorView(vm, ch.error) { vm.selectMode(mode) }
+                ImmersiveDouyinTopBar(vm, emptyList())
+            }
+            is Load.Ready -> {
+                if (ch.value.isEmpty()) {
+                    StatusView("该平台暂无可用频道")
+                    ImmersiveDouyinTopBar(vm, emptyList())
+                } else {
+                    val activeTab = vm.currentChannel() ?: ch.value.first()
+                    val feedKey = vm.feedKey(mode, activeTab.id)
+                    val feedState = vm.feeds[feedKey]
+
+                    if (activeTab.kind == ChannelKind.LIVE) {
+                        Column(Modifier.fillMaxSize().background(Color(0xFF0E0E12))) {
+                            ImmersiveDouyinTopBar(vm, ch.value)
+                            PullToRefreshBox(
+                                isRefreshing = feedState?.load is Load.Loading,
+                                onRefresh = vm::reloadFeed,
+                                modifier = Modifier.weight(1f).fillMaxWidth(),
+                            ) {
+                                FeedPane(vm, activeTab)
+                            }
+                        }
+                    } else {
+                        when (val load = feedState?.load) {
+                            null, Load.Loading -> {
+                                LoadingView("正在刷 ${info.label} 推荐…")
+                                ImmersiveDouyinTopBar(vm, ch.value)
+                            }
+                            is Load.Failed -> {
+                                ErrorView(vm, load.error, retry = vm::reloadFeed)
+                                ImmersiveDouyinTopBar(vm, ch.value)
+                            }
+                            is Load.Ready -> {
+                                val items = load.value.items.ifEmpty { load.value.shelves.flatMap { it.items } }
+                                if (items.isEmpty()) {
+                                    StatusView("暂无推荐视频，下拉或点击重试", actionLabel = "刷新", onAction = vm::reloadFeed)
+                                    ImmersiveDouyinTopBar(vm, ch.value)
+                                } else {
+                                    LaunchedEffect(feedKey, items.size) {
+                                        vm.ensureInlineShortFeed(items, feedKey)
+                                    }
+                                    ShortFeedPlayerContent(
+                                        vm = vm,
+                                        embedded = true,
+                                        topOverlay = { ImmersiveDouyinTopBar(vm, ch.value) },
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** Floating transparent Douyin / TikTok top navigation bar overlaid directly on the full-screen video. */
+@Composable
+private fun ImmersiveDouyinTopBar(vm: MobileViewModel, tabs: List<ChannelTab>) {
+    val shadow = remember { Shadow(Color(0xB3000000), Offset(0f, 1.5f), 4f) }
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        PlatformSwitchCornerChip(vm, showLabel = false)
+        LazyRow(
+            modifier = Modifier.weight(1f),
+            horizontalArrangement = Arrangement.spacedBy(20.dp, Alignment.CenterHorizontally),
+            verticalAlignment = Alignment.CenterVertically,
+            contentPadding = PaddingValues(horizontal = 6.dp),
+        ) {
+            items(tabs, key = { it.id }) { tab ->
+                val selected = tab.id == vm.channelId
+                Column(
+                    modifier = Modifier.clickable { vm.selectChannel(tab) }.padding(vertical = 2.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Text(
+                        text = tab.title,
+                        style = MaterialTheme.typography.titleMedium.copy(
+                            fontSize = if (selected) 17.sp else 15.sp,
+                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                            shadow = shadow,
+                        ),
+                        color = if (selected) Color.White else Color(0xB3FFFFFF),
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    Box(
+                        Modifier
+                            .width(if (selected) 24.dp else 0.dp)
+                            .height(2.5.dp)
+                            .clip(RoundedCornerShape(2.dp))
+                            .background(if (selected) Color.White else Color.Transparent),
+                    )
+                }
+            }
+        }
+        CupertinoCircleButton(
+            icon = Icons.Outlined.Search,
+            contentDescription = "搜索",
+            tint = Color.White,
+            containerColor = Color(0x33000000),
+            size = 34.dp,
+            onClick = { vm.openSearch() },
+        )
+    }
+}
+
+/** Bilibili / Hongguo Theater style top bar (used by TVbox, Bilibili, Hongguo, Live, Renren, Ximalaya, Fanqie). */
 @Composable
 private fun BilibiliStyleTopHeader(vm: MobileViewModel, info: ModeInfo) {
     val accent = LocalAccent.current
     val hint = when (vm.mode) {
         Mode.TVBOX -> "搜索 TVbox 全源电影、电视剧、动漫…"
         Mode.BILI -> "搜索哔哩哔哩视频、番剧、UP主…"
+        Mode.HONGGUO -> "搜热播短剧、男频、女频、漫剧…"
         Mode.FANQIE -> "搜索小说书名、作者、主角…"
         Mode.XIMALAYA -> "搜索有声书、相声、播客…"
         Mode.LIVE -> "搜索主播、直播间…"
@@ -320,7 +473,7 @@ private fun PlatformChannelBar(
     onSelect: (ChannelTab) -> Unit,
 ) {
     val accent = LocalAccent.current
-    val useUnderline = mode == Mode.TVBOX || mode == Mode.BILI || mode == Mode.FANQIE || mode == Mode.XIMALAYA
+    val useUnderline = mode == Mode.TVBOX || mode == Mode.BILI || mode == Mode.HONGGUO || mode == Mode.FANQIE || mode == Mode.XIMALAYA
     if (useUnderline) {
         Column(Modifier.fillMaxWidth().background(VersaColors.surface)) {
             LazyRow(
@@ -592,10 +745,11 @@ private fun GridFeed(vm: MobileViewModel, key: String, tab: ChannelTab, page: Fe
             val singleColYouTube = mode == Mode.YOUTUBE && maxWidth < 600.dp
             val singleColFanqie = mode == Mode.FANQIE && maxWidth < 600.dp
             val twoColDouyin = (mode == Mode.DOUYIN || mode == Mode.TIKTOK) && maxWidth < 600.dp
-            val twoColHongguo = mode == Mode.HONGGUO && maxWidth < 600.dp
+            val threeColHongguo = mode == Mode.HONGGUO && maxWidth < 600.dp
             val columns = when {
                 singleColYouTube || singleColFanqie -> 1
-                twoColDouyin || twoColHongguo -> 2
+                twoColDouyin -> 2
+                threeColHongguo -> 3
                 else -> phoneGridColumns(maxWidth, aspect)
             }
             val grid = rememberLazyGridState()
@@ -627,7 +781,7 @@ private fun GridFeed(vm: MobileViewModel, key: String, tab: ChannelTab, page: Fe
                     when {
                         singleColYouTube -> YouTubeFeedCard(card) { vm.openCard(card, items, key) }
                         singleColFanqie -> FanqieBookRowCard(card) { vm.openCard(card, items, key) }
-                        twoColHongguo -> HongguoDramaCard(card) { vm.openCard(card, items, key) }
+                        threeColHongguo -> HongguoDramaCard(card) { vm.openCard(card, items, key) }
                         twoColDouyin -> DouyinVerticalCard(card) { vm.openCard(card, items, key) }
                         mode == Mode.XIMALAYA -> XimalayaAlbumCard(card) { vm.openCard(card, items, key) }
                         else -> MediaPosterCard(
@@ -782,72 +936,70 @@ private fun DouyinVerticalCard(card: MediaCard, onClick: () -> Unit) {
     }
 }
 
-/** Hongguo Short Drama native app 2-column card: warm crimson hot badge + episode count + crisp drama info below. */
+/** Hongguo Short Drama native Theater 3-column poster card: crisp 3:4.2 poster + coral hot tag + episode count + title below. */
 @Composable
 private fun HongguoDramaCard(card: MediaCard, onClick: () -> Unit) {
-    Surface(
-        onClick = onClick,
-        shape = RoundedCornerShape(10.dp),
-        color = VersaColors.surfaceCard,
-        modifier = Modifier
+    Column(
+        Modifier
             .fillMaxWidth()
-            .border(0.5.dp, VersaColors.glassBorder, RoundedCornerShape(10.dp)),
+            .clickable(onClick = onClick),
+        verticalArrangement = Arrangement.spacedBy(5.dp),
     ) {
-        Column(Modifier.fillMaxWidth()) {
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .aspectRatio(3f / 4.2f)
+                .clip(RoundedCornerShape(8.dp))
+                .background(VersaColors.surfaceHigh),
+        ) {
+            CoverImage(LocalCoverUrl.current(card), Modifier.fillMaxSize())
+            Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(34.dp).background(CardBottomScrim))
             Box(
                 Modifier
-                    .fillMaxWidth()
-                    .aspectRatio(3f / 4f)
-                    .background(VersaColors.surfaceHigh),
+                    .align(Alignment.TopStart)
+                    .padding(5.dp)
+                    .background(Color(0xEBFF3B30), RoundedCornerShape(4.dp))
+                    .padding(horizontal = 5.dp, vertical = 1.5.dp),
             ) {
-                CoverImage(LocalCoverUrl.current(card), Modifier.fillMaxSize())
-                Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(42.dp).background(CardBottomScrim))
-                Box(
-                    Modifier
-                        .align(Alignment.TopStart)
-                        .padding(6.dp)
-                        .background(Color(0xE6FF3B30), RoundedCornerShape(4.dp))
-                        .padding(horizontal = 6.dp, vertical = 2.dp),
-                ) {
-                    Text(
-                        card.badge.ifBlank { "免费看" },
-                        style = MaterialTheme.typography.labelSmall,
-                        color = Color.White,
-                        fontWeight = FontWeight.Bold,
-                    )
-                }
-                Row(
-                    Modifier
-                        .align(Alignment.BottomCenter)
-                        .fillMaxWidth()
-                        .padding(horizontal = 7.dp, vertical = 5.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        text = if (card.totalEpisodes > 0) "全${card.totalEpisodes}集" else "热播短剧",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = Color.White,
-                        fontWeight = FontWeight.Medium,
-                    )
-                    if (card.score.isNotEmpty()) {
-                        Text("★ ${card.score}", style = MaterialTheme.typography.labelSmall, color = VersaColors.gold, fontWeight = FontWeight.Bold)
-                    }
-                }
-            }
-            Column(Modifier.padding(horizontal = 8.dp, vertical = 7.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Text(
-                    card.title.ifBlank { "未命名短剧" },
-                    style = MaterialTheme.typography.titleSmall,
-                    color = VersaColors.text,
-                    fontWeight = FontWeight.SemiBold,
+                    card.badge.ifBlank { "免费" },
+                    fontSize = 9.sp,
+                    lineHeight = 11.sp,
+                    color = Color.White,
+                    fontWeight = FontWeight.Bold,
+                )
+            }
+            Text(
+                text = when {
+                    card.score.isNotEmpty() -> "★ ${card.score}"
+                    card.totalEpisodes > 0 -> "全${card.totalEpisodes}集"
+                    else -> "热播"
+                },
+                fontSize = 10.sp,
+                lineHeight = 12.sp,
+                color = if (card.score.isNotEmpty()) VersaColors.gold else Color.White,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.align(Alignment.BottomEnd).padding(horizontal = 5.dp, vertical = 4.dp),
+            )
+        }
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(
+                card.title.ifBlank { "未命名短剧" },
+                style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
+                color = VersaColors.text,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            val sub = listOf(card.subtitle, card.author).firstOrNull { it.isNotBlank() }.orEmpty()
+            if (sub.isNotEmpty()) {
+                Text(
+                    sub,
+                    fontSize = 10.sp,
+                    lineHeight = 13.sp,
+                    color = VersaColors.textDim,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-                val sub = listOf(card.subtitle, card.author).firstOrNull { it.isNotBlank() }.orEmpty()
-                if (sub.isNotEmpty()) {
-                    Text(sub, style = MaterialTheme.typography.labelSmall, color = VersaColors.textDim, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
             }
         }
     }

@@ -29,10 +29,11 @@ var (
 	// automatically for China-mainland users without VPN. Downloads via any mirror
 	// ALWAYS require a verified SHA-256 checksum.
 	versaDefaultMirrors = []string{
-		"https://ghfast.top/",
+		"https://hk.gh-proxy.com/",
+		"https://gh-proxy.org/",
+		"https://edgeone.gh-proxy.org/",
+		"https://gh.ddlc.top/",
 		"https://gh-proxy.com/",
-		"https://ghproxy.net/",
-		"https://mirror.ghproxy.com/",
 	}
 
 	// versaManifestURLs are checked in order to fetch releases/android-mobile.json
@@ -40,10 +41,15 @@ var (
 	versaManifestURLs = []string{
 		"https://fastly.jsdelivr.net/gh/Liuyu0320/Versa@main/releases/android-mobile.json",
 		"https://gcore.jsdelivr.net/gh/Liuyu0320/Versa@main/releases/android-mobile.json",
-		"https://ghfast.top/https://raw.githubusercontent.com/Liuyu0320/Versa/main/releases/android-mobile.json",
-		"https://gh-proxy.com/https://raw.githubusercontent.com/Liuyu0320/Versa/main/releases/android-mobile.json",
+		"https://hk.gh-proxy.com/https://raw.githubusercontent.com/Liuyu0320/Versa/main/releases/android-mobile.json",
+		"https://gh-proxy.org/https://raw.githubusercontent.com/Liuyu0320/Versa/main/releases/android-mobile.json",
 		"https://raw.githubusercontent.com/Liuyu0320/Versa/main/releases/android-mobile.json",
 	}
+
+	// Tunable thresholds for mirror stall/crawl failover (overridable in tests).
+	mobileDownloadStallTimeout = 20 * time.Second
+	mobileDownloadMinSpeedWait = 12 * time.Second
+	mobileDownloadMinSpeedBps  = int64(25 * 1024) // 25 KB/s
 )
 
 type ghReleaseAsset struct {
@@ -548,8 +554,10 @@ func buildMobileDownloadCandidates(directURL, sum string, customMirrors []string
 }
 
 // downloadAPKWithCandidates tries each candidate URL in order, rejecting HTML
-// error pages on the first 4 bytes (APK must start with ZIP magic "PK\x03\x04")
-// and enforcing SHA-256 verification before promoting the .part file.
+// error pages on the first 4 bytes (APK must start with ZIP magic "PK\x03\x04"),
+// detecting stalled/crawling mirrors, resuming partial downloads via HTTP Range
+// when switching mirrors, and enforcing SHA-256 verification before promoting
+// the .part file.
 func downloadAPKWithCandidates(ctx context.Context, root, dir, asset string, urls []string, sum string, progress func(done, total int64)) (string, error) {
 	_ = os.RemoveAll(root)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
@@ -558,57 +566,174 @@ func downloadAPKWithCandidates(ctx context.Context, root, dir, asset string, url
 	if len(urls) == 0 {
 		return "", errors.New("缺少安装包下载地址")
 	}
+	part := filepath.Join(dir, asset+".part")
 	var lastErr error
-	for _, rawURL := range urls {
+	for i, rawURL := range urls {
 		if ctx.Err() != nil {
+			_ = os.Remove(part)
 			return "", ctx.Err()
 		}
-		progress(0, 0)
-		path, err := downloadSingleAPK(ctx, dir, asset, rawURL, sum, progress)
+		hasBackup := i < len(urls)-1
+		path, err := downloadSingleAPK(ctx, dir, part, asset, rawURL, sum, hasBackup, progress)
 		if err == nil {
 			return path, nil
 		}
 		lastErr = err
 	}
+	_ = os.Remove(part)
 	return "", fmt.Errorf("所有下载通道均失败：%w", lastErr)
 }
 
-func downloadSingleAPK(ctx context.Context, dir, asset, rawURL, sum string, progress func(done, total int64)) (string, error) {
-	resp, err := directUpdateGet(ctx, rawURL, "mobile")
+func downloadSingleAPK(ctx context.Context, dir, part, asset, rawURL, sum string, hasBackup bool, progress func(done, total int64)) (string, error) {
+	var offset int64
+	if st, err := os.Stat(part); err == nil && st.Size() >= 4 {
+		offset = st.Size()
+	} else {
+		_ = os.Remove(part)
+	}
+
+	reqCtx, cancelReq := context.WithCancel(ctx)
+	defer cancelReq()
+
+	req, err := http.NewRequestWithContext(reqCtx, http.MethodGet, rawURL, nil)
+	if err != nil {
+		return "", err
+	}
+	req.Header.Set("User-Agent", "Versa-Android-Updater/mobile")
+	if offset > 0 {
+		req.Header.Set("Range", fmt.Sprintf("bytes=%d-", offset))
+	}
+
+	// Enforce a fast header timeout so dead mirrors fail quickly without hanging.
+	hdrTimer := time.AfterFunc(15*time.Second, cancelReq)
+	resp, err := updateClient.Do(req)
+	hdrTimer.Stop()
 	if err != nil {
 		return "", err
 	}
 	defer resp.Body.Close()
 
-	// Fast sanity check on the first 4 bytes: valid APKs are ZIP archives ("PK\x03\x04").
-	// Rejects dead mirrors returning HTTP 200 HTML error pages in milliseconds.
-	var magic [4]byte
-	n, rerr := io.ReadFull(resp.Body, magic[:])
-	if rerr != nil || n < 4 || !bytes.Equal(magic[:], []byte{'P', 'K', 0x03, 0x04}) {
-		return "", errors.New("镜像返回的不是有效 APK 文件")
+	resumed := false
+	var expectedTotal int64 = -1
+	switch resp.StatusCode {
+	case http.StatusPartialContent:
+		if offset > 0 && validContentRangeStart(resp.Header.Get("Content-Range"), offset) {
+			resumed = true
+			if tot := parseContentRangeTotal(resp.Header.Get("Content-Range")); tot > 0 {
+				expectedTotal = tot
+			} else if resp.ContentLength > 0 {
+				expectedTotal = offset + resp.ContentLength
+			}
+		} else {
+			return "", errors.New("镜像返回的断点续传范围无效")
+		}
+	case http.StatusOK:
+		offset = 0
+		if resp.ContentLength > 0 {
+			expectedTotal = resp.ContentLength
+		}
+	case http.StatusRequestedRangeNotSatisfiable:
+		// Existing .part may already be complete or corrupted; drop and retry from 0 on next candidate.
+		_ = os.Remove(part)
+		return "", fmt.Errorf("HTTP %d", resp.StatusCode)
+	default:
+		return "", fmt.Errorf("HTTP %d", resp.StatusCode)
 	}
 
-	part := filepath.Join(dir, asset+".part")
-	f, err := os.Create(part)
-	if err != nil {
-		return "", err
+	var f *os.File
+	if resumed {
+		f, err = os.OpenFile(part, os.O_WRONLY|os.O_APPEND, 0o644)
+		if err != nil {
+			return "", err
+		}
+	} else {
+		// Fast sanity check on the first 4 bytes: valid APKs are ZIP archives ("PK\x03\x04").
+		// Rejects dead mirrors returning HTTP 200 HTML error pages in milliseconds.
+		var magic [4]byte
+		n, rerr := io.ReadFull(resp.Body, magic[:])
+		if rerr != nil || n < 4 || !bytes.Equal(magic[:], []byte{'P', 'K', 0x03, 0x04}) {
+			return "", errors.New("镜像返回的不是有效 APK 文件")
+		}
+		f, err = os.Create(part)
+		if err != nil {
+			return "", err
+		}
+		if _, err = f.Write(magic[:]); err != nil {
+			_ = f.Close()
+			_ = os.Remove(part)
+			return "", err
+		}
+		offset = 4
 	}
-	h := sha256.New()
-	w := &progressWriter{total: resp.ContentLength, report: progress}
-	mw := io.MultiWriter(f, h, w)
-	if _, err = mw.Write(magic[:]); err == nil {
-		_, err = io.Copy(mw, resp.Body)
+
+	// Stream body with stall & crawl protection so hung/throttled mirrors fail over automatically.
+	buf := make([]byte, 32*1024)
+	startedAt := time.Now()
+	var sessionBytes int64
+	progress(offset, expectedTotal)
+
+	var stallTimer *time.Timer
+	if mobileDownloadStallTimeout > 0 {
+		stallTimer = time.AfterFunc(mobileDownloadStallTimeout, cancelReq)
+		defer stallTimer.Stop()
 	}
-	if cerr := f.Close(); err == nil {
-		err = cerr
+
+	var copyErr error
+	for {
+		n, rerr := resp.Body.Read(buf)
+		if n > 0 {
+			if stallTimer != nil {
+				stallTimer.Reset(mobileDownloadStallTimeout)
+			}
+			if _, werr := f.Write(buf[:n]); werr != nil {
+				copyErr = werr
+				break
+			}
+			offset += int64(n)
+			sessionBytes += int64(n)
+			progress(offset, expectedTotal)
+
+			// If a mirror is crawling (< 25 KB/s after 12s) and we have faster backup mirrors, fail over!
+			if hasBackup && mobileDownloadMinSpeedWait > 0 && mobileDownloadMinSpeedBps > 0 {
+				elapsed := time.Since(startedAt)
+				if elapsed >= mobileDownloadMinSpeedWait && sessionBytes < mobileDownloadMinSpeedBps*int64(elapsed/time.Second) {
+					copyErr = errors.New("镜像速度过慢，自动切换下一个节点")
+					break
+				}
+			}
+		}
+		if rerr != nil {
+			if rerr != io.EOF {
+				copyErr = rerr
+			}
+			break
+		}
 	}
-	if err != nil {
-		_ = os.Remove(part)
-		return "", fmt.Errorf("下载中断：%w", err)
+	if cerr := f.Close(); copyErr == nil {
+		copyErr = cerr
 	}
-	if sum != "" && !strings.EqualFold(hex.EncodeToString(h.Sum(nil)), sum) {
-		_ = os.Remove(part)
-		return "", errors.New("安装包校验失败（SHA-256 不符）")
+	if copyErr != nil {
+		// Keep .part if we already downloaded > 64KB so the next mirror can Range-resume!
+		if offset < 64*1024 {
+			_ = os.Remove(part)
+		}
+		return "", fmt.Errorf("下载中断：%w", copyErr)
+	}
+	if expectedTotal > 0 && offset < expectedTotal {
+		return "", fmt.Errorf("下载不完整（已下载 %d / %d 字节）", offset, expectedTotal)
+	}
+
+	// Verify full-file SHA-256 on disk before promoting .part -> final APK.
+	if sum != "" {
+		gotSum, herr := hashFileSHA256(part)
+		if herr != nil {
+			_ = os.Remove(part)
+			return "", herr
+		}
+		if !strings.EqualFold(gotSum, sum) {
+			_ = os.Remove(part)
+			return "", errors.New("安装包校验失败（SHA-256 不符）")
+		}
 	}
 	final := filepath.Join(dir, asset)
 	if err := os.Rename(part, final); err != nil {
@@ -616,6 +741,49 @@ func downloadSingleAPK(ctx context.Context, dir, asset, rawURL, sum string, prog
 		return "", err
 	}
 	return final, nil
+}
+
+func validContentRangeStart(cr string, wantStart int64) bool {
+	cr = strings.TrimSpace(cr)
+	if !strings.HasPrefix(strings.ToLower(cr), "bytes ") {
+		return false
+	}
+	rest := strings.TrimSpace(cr[len("bytes "):])
+	rangePart, _, _ := strings.Cut(rest, "/")
+	startStr, _, ok := strings.Cut(rangePart, "-")
+	if !ok {
+		return false
+	}
+	var start int64
+	if _, err := fmt.Sscanf(strings.TrimSpace(startStr), "%d", &start); err != nil {
+		return false
+	}
+	return start == wantStart
+}
+
+func parseContentRangeTotal(cr string) int64 {
+	_, totalStr, ok := strings.Cut(strings.TrimSpace(cr), "/")
+	if !ok {
+		return -1
+	}
+	var total int64
+	if _, err := fmt.Sscanf(strings.TrimSpace(totalStr), "%d", &total); err != nil || total <= 0 {
+		return -1
+	}
+	return total
+}
+
+func hashFileSHA256(path string) (string, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return "", err
+	}
+	defer f.Close()
+	h := sha256.New()
+	if _, err := io.Copy(h, f); err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(h.Sum(nil)), nil
 }
 
 func directUpdateGet(ctx context.Context, rawURL, userAgentVer string) (*http.Response, error) {

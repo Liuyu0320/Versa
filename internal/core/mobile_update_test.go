@@ -1,12 +1,16 @@
 package core
 
 import (
+	"context"
 	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -219,5 +223,58 @@ func TestMobileCDNManifestAndMirrorFailoverRejectsHTMLAndTamperedAPK(t *testing.
 	got, err := os.ReadFile(dl.Path)
 	if err != nil || string(got) != string(goodAPK) {
 		t.Fatalf("final downloaded APK mismatch: err=%v len=%d", err, len(got))
+	}
+}
+
+func TestMobileDownloadRangeResumeAcrossMirrors(t *testing.T) {
+	// Construct a 192KB synthetic APK starting with ZIP magic PK\x03\x04.
+	fullAPK := make([]byte, 192*1024)
+	copy(fullAPK[:4], []byte{'P', 'K', 0x03, 0x04})
+	for i := 4; i < len(fullAPK); i++ {
+		fullAPK[i] = byte((i * 31) & 0xff)
+	}
+	sum := sha256.Sum256(fullAPK)
+	sumHex := hex.EncodeToString(sum[:])
+
+	var mirror2SawRange atomic.Bool
+	const cutoff = 100 * 1024
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case strings.HasPrefix(r.URL.Path, "/m1/"):
+			// Mirror 1 advertises full length but truncates mid-stream after 100KB.
+			w.Header().Set("Content-Length", strconv.Itoa(len(fullAPK)))
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write(fullAPK[:cutoff])
+		case strings.HasPrefix(r.URL.Path, "/m2/"):
+			rng := r.Header.Get("Range")
+			if rng == fmt.Sprintf("bytes=%d-", cutoff) {
+				mirror2SawRange.Store(true)
+				w.Header().Set("Content-Range", fmt.Sprintf("bytes %d-%d/%d", cutoff, len(fullAPK)-1, len(fullAPK)))
+				w.Header().Set("Content-Length", strconv.Itoa(len(fullAPK)-cutoff))
+				w.WriteHeader(http.StatusPartialContent)
+				_, _ = w.Write(fullAPK[cutoff:])
+				return
+			}
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write(fullAPK)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+
+	dir := t.TempDir()
+	candidates := []string{srv.URL + "/m1/app.apk", srv.URL + "/m2/app.apk"}
+	path, err := downloadAPKWithCandidates(context.Background(), filepath.Join(dir, "root"), filepath.Join(dir, "root", "1"), "app.apk", candidates, sumHex, func(int64, int64) {})
+	if err != nil {
+		t.Fatalf("downloadAPKWithCandidates failed: %v", err)
+	}
+	if !mirror2SawRange.Load() {
+		t.Fatalf("expected mirror 2 to receive Range resume header bytes=%d-", cutoff)
+	}
+	got, err := os.ReadFile(path)
+	if err != nil || len(got) != len(fullAPK) {
+		t.Fatalf("resumed APK mismatch: err=%v len=%d want=%d", err, len(got), len(fullAPK))
 	}
 }

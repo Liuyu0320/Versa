@@ -68,6 +68,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowCompat
+import com.versa.mobile.core.Mode
 import com.versa.mobile.core.ToastLevel
 import com.versa.mobile.player.LongPlayerScreen
 import com.versa.mobile.player.ShortFeedScreen
@@ -83,8 +84,11 @@ fun AppRoot(vm: MobileViewModel) {
     val accent = accentOf(vm.mode, vm.modeInfo())
     val view = LocalView.current
     val activity = LocalActivity.current
+    val inImmersiveShortHome = vm.tab == HomeTab.BROWSE &&
+        (vm.mode == Mode.DOUYIN || vm.mode == Mode.TIKTOK) &&
+        vm.topOverlay == null
     val keepAwake = vm.playback.isPlaying && !vm.playback.isAudioSession &&
-        (vm.topOverlay is OverlayRoute.LongPlayer || vm.topOverlay == OverlayRoute.ShortFeed)
+        (vm.topOverlay is OverlayRoute.LongPlayer || vm.topOverlay == OverlayRoute.ShortFeed || inImmersiveShortHome)
     DisposableEffect(view, keepAwake) {
         view.keepScreenOn = keepAwake
         onDispose { view.keepScreenOn = false }
@@ -95,7 +99,12 @@ fun AppRoot(vm: MobileViewModel) {
         oledBlack = vm.settings.oledPureBlack && !vm.themeStyle.palette.isLight,
     ) {
         val isLight = VersaColors.isLight
-        val inDarkPlayer = vm.topOverlay is OverlayRoute.LongPlayer || vm.topOverlay == OverlayRoute.ShortFeed
+        val inImmersiveShortHome = vm.tab == HomeTab.BROWSE &&
+            (vm.mode == Mode.DOUYIN || vm.mode == Mode.TIKTOK) &&
+            vm.topOverlay == null
+        val inDarkPlayer = vm.topOverlay is OverlayRoute.LongPlayer ||
+            vm.topOverlay == OverlayRoute.ShortFeed ||
+            inImmersiveShortHome
         SideEffect {
             val window = activity?.window ?: return@SideEffect
             val ctrl = WindowCompat.getInsetsController(window, window.decorView)
@@ -134,8 +143,11 @@ fun AppRoot(vm: MobileViewModel) {
 @Composable
 private fun MobileMainContent(vm: MobileViewModel) {
     val loginFree = isLoginFreeMode(vm.mode)
+    val immersiveShortHome = vm.tab == HomeTab.BROWSE &&
+        (vm.mode == Mode.DOUYIN || vm.mode == Mode.TIKTOK)
     Scaffold(
-        containerColor = MaterialTheme.colorScheme.background,
+        containerColor = if (immersiveShortHome) Color.Black else MaterialTheme.colorScheme.background,
+        contentWindowInsets = if (immersiveShortHome) WindowInsets(0, 0, 0, 0) else WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal),
         bottomBar = {
             Column(Modifier.fillMaxWidth()) {
                 if (vm.cast.active) {
@@ -152,6 +164,7 @@ private fun MobileMainContent(vm: MobileViewModel) {
                     selectedTab = vm.tab,
                     loginFreeMode = loginFree,
                     hasUpdateBadge = vm.hasAvailableUpdate,
+                    darkImmersive = immersiveShortHome,
                     onSelect = vm::selectTab,
                 )
             }
@@ -181,6 +194,7 @@ private fun MobileMainContent(vm: MobileViewModel) {
     PlatformPickerSheet(vm)
     CastDevicePickerSheet(vm)
     CastRemoteSheet(vm)
+    LoginHubSheet(vm)
     WebLoginDialog(vm)
     QrLoginSheet(vm)
     CookieImportSheet(vm)
@@ -196,16 +210,22 @@ private fun VideoAppBottomBar(
     selectedTab: HomeTab,
     loginFreeMode: Boolean,
     hasUpdateBadge: Boolean,
+    darkImmersive: Boolean = false,
     onSelect: (HomeTab) -> Unit,
 ) {
     val accent = LocalAccent.current
+    val barBg = if (darkImmersive) Color(0xF50B0B0F) else VersaColors.glass
     Column(
         Modifier
             .fillMaxWidth()
-            .background(VersaColors.glass)
+            .background(barBg)
             .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal)),
     ) {
-        CupertinoHairline()
+        if (darkImmersive) {
+            Box(Modifier.fillMaxWidth().height(0.5.dp).background(Color(0x22FFFFFF)))
+        } else {
+            CupertinoHairline()
+        }
         Row(
             Modifier
                 .fillMaxWidth()
@@ -215,7 +235,12 @@ private fun VideoAppBottomBar(
         ) {
             HomeTab.entries.forEach { t ->
                 val selected = selectedTab == t
-                val tint = if (selected) accent else VersaColors.textDim
+                val tint = when {
+                    darkImmersive && selected -> Color.White
+                    darkImmersive -> Color(0x99FFFFFF)
+                    selected -> accent
+                    else -> VersaColors.textDim
+                }
                 val label = if (t == HomeTab.FOLLOW && loginFreeMode) "收藏" else t.label
                 val icon = when (t) {
                     HomeTab.BROWSE -> if (selected) Icons.Filled.Home else Icons.Outlined.Home
