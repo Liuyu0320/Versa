@@ -324,7 +324,7 @@ private fun ImmersiveDouyinTopBar(vm: MobileViewModel, tabs: List<ChannelTab>) {
             icon = Icons.Outlined.Search,
             contentDescription = "搜索",
             tint = Color.White,
-            containerColor = Color(0x33000000),
+            containerColor = Color.Transparent,
             size = 34.dp,
             onClick = { vm.openSearch() },
         )

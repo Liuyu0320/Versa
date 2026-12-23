@@ -46,6 +46,7 @@ import com.versa.mobile.core.CoreStart
 import com.versa.mobile.core.Detail
 import com.versa.mobile.core.DiskEntry
 import com.versa.mobile.core.DouyinChat
+import com.versa.mobile.core.DouyinComment
 import com.versa.mobile.core.DouyinProfile
 import com.versa.mobile.core.DouyinShareFriend
 import com.versa.mobile.core.ErrorAction
@@ -150,6 +151,7 @@ sealed interface OverlayRoute {
     data object ShortFeed : OverlayRoute
     data object Reader : OverlayRoute
     data class DouyinProfile(val secUid: String, val authorName: String = "", val avatarUrl: String = "") : OverlayRoute
+    data class DouyinChatDetail(val chat: DouyinChat) : OverlayRoute
 }
 
 enum class OpenAction { DETAIL, LONG_PLAYER, LIVE_PLAYER, SHORT_FEED }
@@ -330,6 +332,10 @@ class MobileViewModel(app: Application) : AndroidViewModel(app) {
     var videoDownloading by mutableStateOf(false)
         private set
     var douyinChats by mutableStateOf<Load<List<DouyinChat>>?>(null)
+        private set
+    var douyinEmojis by mutableStateOf<Map<String, String>>(emptyMap())
+        private set
+    var douyinComments by mutableStateOf<Load<List<DouyinComment>>?>(null)
         private set
     var douyinShareFriends by mutableStateOf<Load<List<DouyinShareFriend>>?>(null)
         private set
@@ -667,6 +673,28 @@ class MobileViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    fun openDouyinChat(chat: DouyinChat) {
+        pauseInlineShortFeed()
+        overlays.add(OverlayRoute.DouyinChatDetail(chat))
+    }
+
+    fun loadDouyinEmojis() {
+        val c = client ?: return
+        if (douyinEmojis.isNotEmpty()) return
+        viewModelScope.launch {
+            runCatching { c.douyinEmojis() }.onSuccess { if (it.isNotEmpty()) douyinEmojis = it }
+        }
+    }
+
+    fun loadDouyinComments(videoId: String) {
+        val c = client ?: return
+        loadDouyinEmojis()
+        douyinComments = Load.Loading
+        viewModelScope.launch {
+            douyinComments = runCatching { c.douyinComments(videoId) }.fold({ Load.Ready(it) }, { Load.Failed(errorOf(it)) })
+        }
+    }
+
     fun loadDouyinChats(force: Boolean = false) {
         val c = client ?: return
         if (!force && douyinChats is Load.Ready) return
@@ -707,6 +735,20 @@ class MobileViewModel(app: Application) : AndroidViewModel(app) {
             res.onSuccess { newComment ->
                 val cur = (comments as? Load.Ready)?.value.orEmpty()
                 comments = Load.Ready(listOf(newComment) + cur)
+                val dyCur = (douyinComments as? Load.Ready)?.value.orEmpty()
+                douyinComments = Load.Ready(
+                    listOf(
+                        DouyinComment(
+                            id = newComment.id,
+                            author = newComment.author,
+                            avatar = newComment.avatar,
+                            text = newComment.text,
+                            timeText = newComment.timeText,
+                            likeCount = newComment.likeCount,
+                            replyCount = newComment.replyCount,
+                        ),
+                    ) + dyCur,
+                )
                 showToast("评论已发送")
                 onPosted()
             }.onFailure(::showError)
@@ -907,6 +949,7 @@ class MobileViewModel(app: Application) : AndroidViewModel(app) {
             OverlayRoute.ShortFeed -> closePlayerInternal()
             OverlayRoute.Reader -> closeReaderInternal()
             is OverlayRoute.DouyinProfile -> douyinProfile = null
+            is OverlayRoute.DouyinChatDetail -> Unit
             is OverlayRoute.Detail -> {
                 val prevDetail = overlays.lastOrNull { it is OverlayRoute.Detail } as? OverlayRoute.Detail
                 if (prevDetail != null) {

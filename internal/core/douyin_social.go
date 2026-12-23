@@ -18,6 +18,21 @@ type DouyinChatMsg struct {
 	ShareVideoID string `json:"shareVideoId"`
 	ShareTitle   string `json:"shareTitle"`
 	ShareCover   string `json:"shareCover"`
+	StickerURL   string `json:"stickerUrl"`
+}
+
+// DouyinComment carries a comment's text, commenter info, and any attached images/stickers.
+type DouyinComment struct {
+	ID         string   `json:"id"`
+	Author     string   `json:"author"`
+	AuthorID   string   `json:"authorId"`
+	Avatar     string   `json:"avatar"`
+	Text       string   `json:"text"`
+	TimeText   string   `json:"timeText"`
+	LikeCount  int64    `json:"likeCount"`
+	ReplyCount int64    `json:"replyCount"`
+	Liked      bool     `json:"liked"`
+	Pics       []string `json:"pics"`
 }
 
 // DouyinChat is one friend or group conversation in Douyin's 消息 -> 聊天 tab.
@@ -66,6 +81,68 @@ func (c *Core) dyAdapter() (*dyMode, error) {
 		return nil, ErrUnsupported("抖音模块不可用")
 	}
 	return dm, nil
+}
+
+// dyEmojis is GET /api/v1/douyin/emojis -> map of "[表情]" -> proxied image URL.
+func (c *Core) dyEmojis(*http.Request) (any, error) {
+	dm, err := c.dyAdapter()
+	if err != nil {
+		return nil, err
+	}
+	raw, err := dm.c.Emojis()
+	if err != nil {
+		return map[string]string{}, nil
+	}
+	out := make(map[string]string, len(raw))
+	for k, u := range raw {
+		if u != "" {
+			out[k] = dm.e.ImageURL(ModeDouyin, u)
+		}
+	}
+	return out, nil
+}
+
+// dyComments is GET /api/v1/douyin/comments?id=... returning comments with sticker/image URLs.
+func (c *Core) dyComments(r *http.Request) (any, error) {
+	dm, err := c.dyAdapter()
+	if err != nil {
+		return nil, err
+	}
+	id := strings.TrimSpace(r.URL.Query().Get("id"))
+	if id == "" {
+		return nil, errBadRequest("缺少视频 ID")
+	}
+	cs, err := dm.c.Comments(id)()
+	if err != nil {
+		return nil, dyErr(err)
+	}
+	out := make([]DouyinComment, 0, len(cs))
+	for _, cm := range cs {
+		when := ""
+		if !cm.Time.IsZero() {
+			when = cm.Time.Format("01-02")
+		}
+		pics := make([]string, 0, len(cm.Pics))
+		for _, p := range cm.Pics {
+			u := firstNonEmptyString(p.Thumb, p.Full())
+			if u != "" {
+				pics = append(pics, dm.e.ImageURL(ModeDouyin, u))
+			}
+		}
+		out = append(out, DouyinComment{
+			ID:         cm.ID,
+			Author:     cm.Author,
+			AuthorID:   cm.AuthorID,
+			Avatar:     dm.e.ImageURL(ModeDouyin, cm.Avatar),
+			Text:       cm.Text,
+			TimeText:   joinNonEmpty(" · ", when, cm.Place),
+			LikeCount:  int64(cm.Likes),
+			ReplyCount: int64(cm.Replies),
+			Liked:      cm.Liked,
+			Pics:       pics,
+		})
+	}
+	return out, nil
 }
 
 // dyPublishComment is POST /api/v1/douyin/comments {videoId, text, replyId}.
@@ -129,6 +206,10 @@ func (c *Core) dyChats(*http.Request) (any, error) {
 			if !m.Time.IsZero() {
 				tStr = m.Time.Format("01-02 15:04")
 			}
+			stickerURL := ""
+			if m.Sticker != nil && len(m.Sticker.URLs) > 0 {
+				stickerURL = dm.e.ImageURL(ModeDouyin, m.Sticker.URLs[0])
+			}
 			msgs = append(msgs, DouyinChatMsg{
 				Mine:         m.Mine,
 				Tip:          m.Tip,
@@ -139,6 +220,7 @@ func (c *Core) dyChats(*http.Request) (any, error) {
 				ShareVideoID: m.Share.ID,
 				ShareTitle:   m.Share.Title,
 				ShareCover:   dm.e.ImageURL(ModeDouyin, m.Share.Cover),
+				StickerURL:   stickerURL,
 			})
 		}
 		lastText, lastTime := "", ""

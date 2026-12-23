@@ -254,6 +254,11 @@ class CoreClient(
         }
     }
 
+    suspend fun douyinEmojis(): Map<String, String> = get(v1("douyin", "emojis"))
+
+    suspend fun douyinComments(videoId: String): List<DouyinComment> =
+        get(v1("douyin", "comments").addQueryParameter("id", videoId))
+
     suspend fun postDouyinComment(videoId: String, text: String, replyId: String = ""): Comment =
         post(v1("douyin", "comments"), DouyinCommentPostReq(videoId, text, replyId))
 

@@ -79,6 +79,8 @@ func (c *Core) routes() http.Handler {
 	mode("GET /api/v1/tvbox/live/groups", c.tvLiveGroups)
 	mode("GET /api/v1/fanqie/chapter", c.fqChapter)
 	mode("POST /api/v1/fanqie/progress", c.fqProgress)
+	mode("GET /api/v1/douyin/emojis", c.dyEmojis)
+	mode("GET /api/v1/douyin/comments", c.dyComments)
 	mode("POST /api/v1/douyin/comments", c.dyPublishComment)
 	mode("GET /api/v1/douyin/chats", c.dyChats)
 	mode("GET /api/v1/douyin/share/friends", c.dyShareFriends)

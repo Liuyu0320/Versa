@@ -482,6 +482,21 @@ data class DouyinChatMsg(
     val shareVideoId: String = "",
     val shareTitle: String = "",
     val shareCover: String = "",
+    val stickerUrl: String = "",
+)
+
+@Serializable
+data class DouyinComment(
+    val id: String = "",
+    val author: String = "",
+    val authorId: String = "",
+    val avatar: String = "",
+    val text: String = "",
+    val timeText: String = "",
+    val likeCount: Long = 0,
+    val replyCount: Long = 0,
+    val liked: Boolean = false,
+    val pics: List<String> = emptyList(),
 )
 
 @Serializable

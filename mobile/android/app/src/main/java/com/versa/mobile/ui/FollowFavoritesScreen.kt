@@ -121,7 +121,6 @@ private fun DouyinMessagesPane(vm: MobileViewModel) {
     val accent = LocalAccent.current
     var msgTab by remember { mutableStateOf(0) } // 0 = 聊天, 1 = 互动
     var filterTag by remember { mutableStateOf("全部") }
-    var activeChat by remember { mutableStateOf<DouyinChat?>(null) }
 
     LaunchedEffect(signedIn, msgTab) {
         if (signedIn) {
@@ -236,7 +235,7 @@ private fun DouyinMessagesPane(vm: MobileViewModel) {
                                     Row(
                                         Modifier
                                             .fillMaxWidth()
-                                            .clickable { activeChat = ch }
+                                            .clickable { vm.openDouyinChat(ch) }
                                             .padding(horizontal = 16.dp, vertical = 11.dp),
                                         verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -419,99 +418,6 @@ private fun DouyinMessagesPane(vm: MobileViewModel) {
                                         }
                                     }
                                     CupertinoHairline(insetStart = 76.dp)
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    // Chat conversation viewer sheet (shows recent messages & clickable shared videos!)
-    val openChat = activeChat
-    if (openChat != null) {
-        ModalBottomSheet(
-            onDismissRequest = { activeChat = null },
-            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-            dragHandle = null,
-            containerColor = VersaColors.surface,
-        ) {
-            Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp)) {
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text(
-                        openChat.peerName.ifBlank { "聊天记录" },
-                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                        color = VersaColors.text,
-                    )
-                    IconButton(onClick = { activeChat = null }) {
-                        Icon(Icons.Outlined.Close, contentDescription = "关闭", tint = VersaColors.textDim)
-                    }
-                }
-                CupertinoHairline()
-                if (openChat.messages.isEmpty()) {
-                    Box(Modifier.fillMaxWidth().height(200.dp), contentAlignment = Alignment.Center) {
-                        Text("暂无最近消息内容", style = MaterialTheme.typography.bodyMedium, color = VersaColors.textDim)
-                    }
-                } else {
-                    LazyColumn(
-                        Modifier.fillMaxWidth().height(420.dp),
-                        contentPadding = PaddingValues(vertical = 10.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        itemsIndexed(openChat.messages, key = { i, _ -> i }) { _, msg ->
-                            if (msg.tip) {
-                                Text(
-                                    msg.text,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = VersaColors.textFaint,
-                                    textAlign = TextAlign.Center,
-                                    modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
-                                )
-                            } else {
-                                Row(
-                                    Modifier.fillMaxWidth(),
-                                    horizontalArrangement = if (msg.mine) Arrangement.End else Arrangement.Start,
-                                ) {
-                                    Surface(
-                                        shape = RoundedCornerShape(14.dp),
-                                        color = if (msg.mine) Color(0xFFFE2C55) else VersaColors.surfaceCard,
-                                        modifier = Modifier
-                                            .then(
-                                                if (msg.shareVideoId.isNotEmpty()) {
-                                                    Modifier.clickable {
-                                                        activeChat = null
-                                                        vm.openDouyinVideoById(msg.shareVideoId, msg.shareTitle, msg.shareCover)
-                                                    }
-                                                } else Modifier,
-                                            ),
-                                    ) {
-                                        Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                            if (!msg.mine && openChat.group && msg.senderName.isNotEmpty()) {
-                                                Text(msg.senderName, style = MaterialTheme.typography.labelSmall, color = VersaColors.textDim)
-                                            }
-                                            if (msg.shareVideoId.isNotEmpty()) {
-                                                Text(
-                                                    "▶ ${msg.shareTitle.ifBlank { "点击观看分享的视频" }}",
-                                                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
-                                                    color = if (msg.mine) Color.White else VersaColors.text,
-                                                )
-                                            } else if (msg.text.isNotEmpty()) {
-                                                Text(
-                                                    msg.text,
-                                                    style = MaterialTheme.typography.bodyMedium,
-                                                    color = if (msg.mine) Color.White else VersaColors.text,
-                                                )
-                                            }
-                                            if (msg.timeText.isNotEmpty()) {
-                                                Text(
-                                                    msg.timeText,
-                                                    style = MaterialTheme.typography.labelSmall,
-                                                    color = if (msg.mine) Color(0xCCFFFFFF) else VersaColors.textFaint,
-                                                )
-                                            }
-                                        }
-                                    }
                                 }
                             }
                         }

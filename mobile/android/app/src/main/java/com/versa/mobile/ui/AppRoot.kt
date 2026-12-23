@@ -215,8 +215,8 @@ private fun MobileMainContent(vm: MobileViewModel) {
             val entering = targetState != null && initialState == null
             val exiting = targetState == null && initialState != null
             val horizontal = targetState is OverlayRoute.Detail || targetState == OverlayRoute.Search ||
-                targetState is OverlayRoute.DouyinProfile ||
-                (exiting && (initialState is OverlayRoute.Detail || initialState == OverlayRoute.Search || initialState is OverlayRoute.DouyinProfile))
+                targetState is OverlayRoute.DouyinProfile || targetState is OverlayRoute.DouyinChatDetail ||
+                (exiting && (initialState is OverlayRoute.Detail || initialState == OverlayRoute.Search || initialState is OverlayRoute.DouyinProfile || initialState is OverlayRoute.DouyinChatDetail))
             when {
                 entering && horizontal ->
                     (slideInHorizontally(AppleOffsetSpring) { it } + fadeIn(tween(160)))
@@ -245,6 +245,7 @@ private fun MobileMainContent(vm: MobileViewModel) {
             OverlayRoute.ShortFeed -> ShortFeedScreen(vm)
             OverlayRoute.Reader -> ReaderScreen(vm)
             is OverlayRoute.DouyinProfile -> DouyinProfileScreen(vm, top)
+            is OverlayRoute.DouyinChatDetail -> DouyinChatScreen(vm, top.chat)
             null -> Unit
         }
     }
@@ -303,7 +304,7 @@ private fun VideoAppBottomBar(
                 val pillBg by animateColorAsState(
                     targetValue = when {
                         !selected -> Color.Transparent
-                        darkImmersive -> Color(0x26FFFFFF)
+                        darkImmersive -> Color.Transparent
                         else -> accent.copy(alpha = 0.14f)
                     },
                     animationSpec = tween(200),

@@ -170,6 +170,8 @@ class ContractJsonTest {
         // Douyin social / comment / chat / share / author profile models
         val postedComment = CoreJson.decodeFromString(Comment.serializer(), """{"id":"c1","author":"u","text":"赞"}""")
         assertEquals("c1", postedComment.id)
+        val dyComment = CoreJson.decodeFromString(DouyinComment.serializer(), """{"id":"c2","author":"u","text":"[赞]","pics":["/api/v1/image?x=1"]}""")
+        assertEquals(1, dyComment.pics.size)
         val cReq = DouyinCommentPostReq("v1", "不错", "r1")
         assertEquals(cReq, CoreJson.decodeFromString(DouyinCommentPostReq.serializer(), CoreJson.encodeToString(DouyinCommentPostReq.serializer(), cReq)))
         val chat = CoreJson.decodeFromString(DouyinChat.serializer(), """{"id":"ch1","peerName":"好友","messages":[{"text":"hi"}]}""")

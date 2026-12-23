@@ -107,7 +107,15 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.text.InlineTextContent
+import androidx.compose.foundation.text.appendInlineContent
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
+import androidx.compose.ui.text.Placeholder
+import androidx.compose.ui.text.PlaceholderVerticalAlign
+import androidx.compose.ui.text.buildAnnotatedString
 import com.versa.mobile.core.Aspect
+import com.versa.mobile.core.DouyinComment
 import com.versa.mobile.core.InteractAction
 import com.versa.mobile.core.MediaCard
 import com.versa.mobile.core.Mode
@@ -539,7 +547,8 @@ fun ShortFeedPlayerContent(
                     tint = Color(0xF5FFFFFF),
                     iconSize = 31.dp,
                 ) {
-                    vm.loadComments()
+                    if (activeMode == Mode.DOUYIN) vm.loadDouyinComments(session.id)
+                    else vm.loadComments()
                     sheet = ShortSheet.COMMENTS
                 }
 
@@ -586,16 +595,8 @@ fun ShortFeedPlayerContent(
                     }
                 }
 
-                // Cast + Settings (embedded homepage only for Cast so overlay players like Hongguo don't duplicate top-right Cast)
+                // Settings at bottom of right rail (external Cast removed — Cast lives cleanly inside Share!)
                 if (embedded) {
-                    ShortActionIcon(
-                        icon = if (vm.cast.active) Icons.Rounded.CastConnected else Icons.Rounded.Cast,
-                        label = if (vm.cast.active) "投屏中" else "投屏",
-                        tint = if (vm.cast.active) LocalAccent.current else Color(0xF5FFFFFF),
-                        iconSize = 28.dp,
-                    ) {
-                        if (vm.cast.active) vm.openCastRemote() else vm.openCastPicker(fromReader = false)
-                    }
                     ShortActionIcon(
                         icon = Icons.Rounded.Settings,
                         label = "设置",
@@ -861,70 +862,53 @@ private fun ShortSheetContent(
                 }
                 CupertinoHairline()
                 Box(Modifier.fillMaxWidth().height(340.dp)) {
-                    when (val c = vm.comments) {
-                        null, Load.Loading -> LoadingView("正在加载评论…")
-                        is Load.Failed -> StatusView(c.error.message, actionLabel = "重试", onAction = vm::loadComments)
-                        is Load.Ready -> if (c.value.isEmpty()) {
-                            StatusView("暂时还没有评论，快来抢沙发")
-                        } else {
-                            LazyColumn(verticalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(vertical = 6.dp)) {
-                                items(c.value, key = { it.id }) { cm ->
-                                    Row(
-                                        Modifier
-                                            .fillMaxWidth()
-                                            .clickable { replyTarget = cm.id to cm.author },
-                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                        verticalAlignment = Alignment.Top,
-                                    ) {
-                                        Box(
-                                            Modifier
-                                                .size(34.dp)
-                                                .clip(CircleShape)
-                                                .background(VersaColors.surfaceHigh),
-                                            contentAlignment = Alignment.Center,
-                                        ) {
-                                            if (cm.avatar.isNotEmpty()) {
-                                                CoverImage(cm.avatar, Modifier.fillMaxSize())
-                                            } else {
-                                                Text(cm.author.take(1).uppercase(), style = MaterialTheme.typography.labelLarge, color = VersaColors.textDim, fontWeight = FontWeight.Bold)
-                                            }
-                                        }
-                                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                                            Text(
-                                                cm.author.ifBlank { "抖音用户" },
-                                                style = MaterialTheme.typography.labelMedium,
-                                                color = VersaColors.textDim,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis,
-                                            )
-                                            Text(
-                                                cm.text,
-                                                style = MaterialTheme.typography.bodyMedium.copy(lineHeight = 19.sp),
-                                                color = VersaColors.text,
-                                            )
-                                            Row(
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                            ) {
-                                                if (cm.timeText.isNotEmpty()) {
-                                                    Text(cm.timeText, style = MaterialTheme.typography.labelSmall, color = VersaColors.textFaint)
+                    if (s.source == Mode.DOUYIN) {
+                        when (val c = vm.douyinComments) {
+                            null, Load.Loading -> LoadingView("正在加载评论…")
+                            is Load.Failed -> StatusView(c.error.message, actionLabel = "重试", onAction = { vm.loadDouyinComments(s.id) })
+                            is Load.Ready -> if (c.value.isEmpty()) {
+                                StatusView("暂时还没有评论，快来抢沙发")
+                            } else {
+                                LazyColumn(verticalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(vertical = 6.dp)) {
+                                    items(c.value, key = { it.id }) { cm ->
+                                        DouyinCommentItemRow(
+                                            cm = cm,
+                                            emojis = vm.douyinEmojis,
+                                            onAvatarClick = {
+                                                if (cm.authorId.isNotEmpty()) {
+                                                    onDismiss()
+                                                    vm.openDouyinProfile(cm.authorId, cm.author, cm.avatar)
                                                 }
-                                                Text("回复", style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium), color = VersaColors.textDim)
-                                                if (cm.replyCount > 0) {
-                                                    Text(
-                                                        "── 展开 ${formatCount(cm.replyCount)} 条回复 ›",
-                                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
-                                                        color = VersaColors.textDim,
-                                                    )
-                                                }
-                                            }
-                                        }
-                                        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                            Icon(Icons.Outlined.FavoriteBorder, contentDescription = null, tint = VersaColors.textFaint, modifier = Modifier.size(18.dp))
-                                            if (cm.likeCount > 0) {
-                                                Text(formatCount(cm.likeCount), fontSize = 10.sp, color = VersaColors.textFaint)
-                                            }
-                                        }
+                                            },
+                                            onReply = { replyTarget = cm.id to cm.author },
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    } else {
+                        when (val c = vm.comments) {
+                            null, Load.Loading -> LoadingView("正在加载评论…")
+                            is Load.Failed -> StatusView(c.error.message, actionLabel = "重试", onAction = vm::loadComments)
+                            is Load.Ready -> if (c.value.isEmpty()) {
+                                StatusView("暂时还没有评论，快来抢沙发")
+                            } else {
+                                LazyColumn(verticalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(vertical = 6.dp)) {
+                                    items(c.value, key = { it.id }) { cm ->
+                                        DouyinCommentItemRow(
+                                            cm = DouyinComment(
+                                                id = cm.id,
+                                                author = cm.author,
+                                                avatar = cm.avatar,
+                                                text = cm.text,
+                                                timeText = cm.timeText,
+                                                likeCount = cm.likeCount,
+                                                replyCount = cm.replyCount,
+                                            ),
+                                            emojis = emptyMap(),
+                                            onAvatarClick = {},
+                                            onReply = { replyTarget = cm.id to cm.author },
+                                        )
                                     }
                                 }
                             }
@@ -1037,18 +1021,13 @@ private fun ShortSheetContent(
                         )
                     }
                     if (st.danmakuEnabled) {
+                        SnapOpacitySlider(
+                            label = "弹幕透明度",
+                            value = st.danmakuOpacity,
+                            onValueChange = { v -> vm.updateSettings { it.copy(danmakuOpacity = v) } },
+                        )
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Text("透明度", style = MaterialTheme.typography.labelMedium, color = VersaColors.textDim)
-                            listOf(0.4f to "40%", 0.7f to "70%", 0.9f to "90%", 1f to "100%").forEach { (v, lbl) ->
-                                FilterChip(
-                                    selected = kotlin.math.abs(st.danmakuOpacity - v) < 0.08f,
-                                    onClick = { vm.updateSettings { it.copy(danmakuOpacity = v) } },
-                                    label = { Text(lbl) },
-                                )
-                            }
-                        }
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Text("字号", style = MaterialTheme.typography.labelMedium, color = VersaColors.textDim)
+                            Text("弹幕字号", style = MaterialTheme.typography.labelMedium, color = VersaColors.textDim)
                             listOf(0.85f to "小", 1.0f to "标准", 1.25f to "大").forEach { (v, lbl) ->
                                 FilterChip(
                                     selected = kotlin.math.abs(st.danmakuFontScale - v) < 0.08f,
@@ -1064,6 +1043,18 @@ private fun ShortSheetContent(
                             checked = st.subtitlesEnabled,
                             onCheckedChange = { enabled -> vm.updateSettings { it.copy(subtitlesEnabled = enabled) } },
                         )
+                    }
+                    if (st.subtitlesEnabled) {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text("字幕字号", style = MaterialTheme.typography.labelMedium, color = VersaColors.textDim)
+                            listOf(0.85f to "小", 1.0f to "标准", 1.25f to "大").forEach { (v, lbl) ->
+                                FilterChip(
+                                    selected = kotlin.math.abs(st.subtitleFontScale - v) < 0.08f,
+                                    onClick = { vm.updateSettings { it.copy(subtitleFontScale = v) } },
+                                    label = { Text(lbl) },
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -1292,5 +1283,190 @@ private fun ShareActionTile(
             Icon(icon, contentDescription = label, tint = tint, modifier = Modifier.size(26.dp))
         }
         Text(label, style = MaterialTheme.typography.labelMedium, color = VersaColors.text)
+    }
+}
+
+private val EMOJI_TOKEN_REGEX = Regex("\\[[^\\[\\]]{1,12}]")
+
+/**
+ * Renders one Douyin comment with real inline official `[表情]` images AND any attached
+ * comment sticker/photo images underneath.
+ */
+@Composable
+private fun DouyinCommentItemRow(
+    cm: DouyinComment,
+    emojis: Map<String, String>,
+    onAvatarClick: () -> Unit,
+    onReply: () -> Unit,
+) {
+    val inlineMap = remember(cm.text, emojis) {
+        if (emojis.isEmpty()) emptyMap()
+        else {
+            val found = LinkedHashMap<String, InlineTextContent>()
+            EMOJI_TOKEN_REGEX.findAll(cm.text).forEach { m ->
+                val token = m.value
+                val url = emojis[token]
+                if (!url.isNullOrBlank() && !found.containsKey(token)) {
+                    found[token] = InlineTextContent(
+                        Placeholder(width = 18.sp, height = 18.sp, placeholderVerticalAlign = PlaceholderVerticalAlign.Center),
+                    ) {
+                        CoverImage(url, Modifier.fillMaxSize())
+                    }
+                }
+            }
+            found
+        }
+    }
+    val annotatedText = remember(cm.text, inlineMap) {
+        buildAnnotatedString {
+            var cursor = 0
+            EMOJI_TOKEN_REGEX.findAll(cm.text).forEach { m ->
+                if (m.range.first > cursor) append(cm.text.substring(cursor, m.range.first))
+                val token = m.value
+                if (inlineMap.containsKey(token)) {
+                    appendInlineContent(token, token)
+                } else {
+                    append(token)
+                }
+                cursor = m.range.last + 1
+            }
+            if (cursor < cm.text.length) append(cm.text.substring(cursor))
+        }
+    }
+
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onReply),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalAlignment = Alignment.Top,
+    ) {
+        Box(
+            Modifier
+                .size(34.dp)
+                .clip(CircleShape)
+                .background(VersaColors.surfaceHigh)
+                .clickable(onClick = onAvatarClick),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (cm.avatar.isNotEmpty()) {
+                CoverImage(cm.avatar, Modifier.fillMaxSize())
+            } else {
+                Text(cm.author.take(1).uppercase(), style = MaterialTheme.typography.labelLarge, color = VersaColors.textDim, fontWeight = FontWeight.Bold)
+            }
+        }
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(
+                cm.author.ifBlank { "抖音用户" },
+                style = MaterialTheme.typography.labelMedium,
+                color = VersaColors.textDim,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (cm.text.isNotEmpty()) {
+                Text(
+                    text = annotatedText,
+                    inlineContent = inlineMap,
+                    style = MaterialTheme.typography.bodyMedium.copy(lineHeight = 20.sp),
+                    color = VersaColors.text,
+                )
+            }
+            // Comment stickers / image attachments
+            if (cm.pics.isNotEmpty()) {
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(cm.pics) { picUrl ->
+                        Box(
+                            Modifier
+                                .size(92.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(VersaColors.surfaceHigh),
+                        ) {
+                            CoverImage(picUrl, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                        }
+                    }
+                }
+            }
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                if (cm.timeText.isNotEmpty()) {
+                    Text(cm.timeText, style = MaterialTheme.typography.labelSmall, color = VersaColors.textFaint)
+                }
+                Text("回复", style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium), color = VersaColors.textDim)
+                if (cm.replyCount > 0) {
+                    Text(
+                        "── 展开 ${formatCount(cm.replyCount)} 条回复 ›",
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
+                        color = VersaColors.textDim,
+                    )
+                }
+            }
+        }
+        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Icon(
+                Icons.Outlined.FavoriteBorder,
+                contentDescription = null,
+                tint = if (cm.liked) Color(0xFFFE2C55) else VersaColors.textFaint,
+                modifier = Modifier.size(18.dp),
+            )
+            if (cm.likeCount > 0) {
+                Text(formatCount(cm.likeCount), fontSize = 10.sp, color = VersaColors.textFaint)
+            }
+        }
+    }
+}
+
+/**
+ * Continuous 0–100% opacity slider with subtle magnetic snapping at 25% / 50% / 75%
+ * and clickable node labels underneath for instant jumps.
+ */
+@Composable
+private fun SnapOpacitySlider(
+    label: String,
+    value: Float,
+    onValueChange: (Float) -> Unit,
+) {
+    val accent = LocalAccent.current
+    val pct = (value.coerceIn(0f, 1f) * 100f).toInt()
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+            Text(label, style = MaterialTheme.typography.labelMedium, color = VersaColors.textDim)
+            Text("$pct%", style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold), color = accent)
+        }
+        Slider(
+            value = value.coerceIn(0f, 1f),
+            onValueChange = { raw ->
+                val snapped = when {
+                    kotlin.math.abs(raw - 0.25f) <= 0.025f -> 0.25f
+                    kotlin.math.abs(raw - 0.50f) <= 0.025f -> 0.50f
+                    kotlin.math.abs(raw - 0.75f) <= 0.025f -> 0.75f
+                    else -> raw
+                }
+                onValueChange(snapped)
+            },
+            valueRange = 0f..1f,
+            colors = SliderDefaults.colors(
+                thumbColor = accent,
+                activeTrackColor = accent,
+                inactiveTrackColor = VersaColors.surfaceHigh,
+            ),
+            modifier = Modifier.fillMaxWidth(),
+        )
+        Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+            listOf(0f to "0%", 0.25f to "25%", 0.5f to "50%", 0.75f to "75%", 1f to "100%").forEach { (node, text) ->
+                val near = kotlin.math.abs(value - node) <= 0.03f
+                Text(
+                    text = text,
+                    fontSize = 11.sp,
+                    fontWeight = if (near) FontWeight.Bold else FontWeight.Normal,
+                    color = if (near) accent else VersaColors.textFaint,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(6.dp))
+                        .clickable { onValueChange(node) }
+                        .padding(horizontal = 4.dp, vertical = 2.dp),
+                )
+            }
+        }
     }
 }
