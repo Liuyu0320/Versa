@@ -182,7 +182,7 @@ func (c *Client) SearchDiscover(ctx context.Context, query string, tmdbKey strin
 		jobs = append(jobs, func(ctx context.Context) ([]DiscoverItem, error) { return c.doubanSuggest(ctx, q) })
 	}
 	items, err := runDiscoverJobs(ctx, jobs)
-	if c.doubanBase == "" && c.tmdbBase == "" {
+	if c.doubanBase == "" || strings.Contains(c.doubanBase, "douban.com") {
 		extra := searchMoodMultiPlatform(ctx, queries)
 		if len(extra) > 0 {
 			items = interleaveDiscoverBuckets([][]DiscoverItem{items, extra})

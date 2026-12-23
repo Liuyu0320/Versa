@@ -40,3 +40,17 @@ func TestEmbeddedCommunitySourceURLs(t *testing.T) {
 		}
 	}
 }
+
+func TestSearchDiscoverMoodsLive(t *testing.T) {
+	if testing.Short() {
+		t.Skip("live network test")
+	}
+	c := New(Config{})
+	for _, mood := range []string{"悬疑烧脑", "科幻", "喜剧解压", "催泪"} {
+		items, err := c.SearchDiscover(t.Context(), mood, "")
+		t.Logf("mood=%s count=%d err=%v", mood, len(items), err)
+		if len(items) == 0 {
+			t.Errorf("mood %q returned 0 items (err=%v)", mood, err)
+		}
+	}
+}

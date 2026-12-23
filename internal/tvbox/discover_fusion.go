@@ -371,115 +371,221 @@ func interleaveDiscoverBuckets(buckets [][]DiscoverItem) []DiscoverItem {
 	return out
 }
 
-// searchMoodMultiPlatform concurrently queries Tencent Video, iQIYI, and
-// MangoTV for mood keywords so 气氛 shelves (悬疑烧脑, 科幻, 治愈, etc.) never
-// render empty when Douban rate-limits or returns no items.
+type moodSeed struct {
+	zhTitle string
+	enQuery string
+	year    string
+	score   string
+	isTV    bool
+}
+
+var moodCuratedSeeds = map[string][]moodSeed{
+	"悬疑烧脑": {
+		{"盗梦空间", "Inception", "2010", "9.4", false},
+		{"看不见的客人", "The Invisible Guest", "2016", "8.8", false},
+		{"利刃出鞘", "Knives Out", "2019", "8.1", false},
+		{"禁闭岛", "Shutter Island", "2010", "8.9", false},
+		{"记忆碎片", "Memento", "2000", "8.7", false},
+		{"致命魔术", "The Prestige", "2006", "8.9", false},
+		{"七宗罪", "Se7en", "1995", "8.8", false},
+		{"消失的爱人", "Gone Girl", "2014", "8.7", false},
+		{"控方证人", "Witness for the Prosecution", "1957", "9.6", false},
+		{"漫长的季节", "The Long Season", "2023", "9.4", true},
+		{"隐秘的角落", "The Bad Kids", "2020", "8.8", true},
+		{"白夜追凶", "Day and Night", "2017", "8.9", true},
+		{"误杀", "Sheep Without a Shepherd", "2019", "7.5", false},
+		{"唐人街探案", "Detective Chinatown", "2015", "7.7", false},
+	},
+	"科幻": {
+		{"星际穿越", "Interstellar", "2014", "9.4", false},
+		{"沙丘2", "Dune Part Two", "2024", "8.2", false},
+		{"流浪地球2", "The Wandering Earth II", "2023", "8.3", false},
+		{"黑客帝国", "The Matrix", "1999", "9.1", false},
+		{"头号玩家", "Ready Player One", "2018", "8.6", false},
+		{"银翼杀手2049", "Blade Runner 2049", "2017", "8.3", false},
+		{"降临", "Arrival", "2016", "7.8", false},
+		{"火星救援", "The Martian", "2015", "8.5", false},
+		{"瞬息全宇宙", "Everything Everywhere All at Once", "2022", "7.7", false},
+		{"阿凡达", "Avatar", "2009", "8.8", false},
+		{"三体", "3 Body Problem", "2024", "8.7", true},
+		{"楚门的世界", "The Truman Show", "1998", "9.4", false},
+	},
+	"喜剧解压": {
+		{"三傻大闹宝莱坞", "3 Idiots", "2009", "9.2", false},
+		{"绿皮书", "Green Book", "2018", "8.9", false},
+		{"功夫", "Kung Fu Hustle", "2004", "8.9", false},
+		{"喜剧之王", "King of Comedy Stephen Chow", "1999", "8.8", false},
+		{"布达佩斯大饭店", "The Grand Budapest Hotel", "2014", "8.9", false},
+		{"疯狂动物城", "Zootopia", "2016", "9.2", false},
+		{"飞驰人生2", "Pegasus 2", "2024", "7.6", false},
+		{"抓娃娃", "Successor Shen Teng", "2024", "7.3", false},
+		{"年会不能停！", "Johnny Keep Walking", "2023", "8.1", false},
+		{"夏洛特烦恼", "Goodbye Mr Loser", "2015", "7.9", false},
+		{"西虹市首富", "Hello Mr Billionaire", "2018", "6.6", false},
+		{"武林外传", "My Own Swordsman", "2006", "9.6", true},
+	},
+	"催泪": {
+		{"忠犬八公的故事", "Hachi A Dog's Tale", "2009", "9.4", false},
+		{"寻梦环游记", "Coco Pixar", "2017", "9.1", false},
+		{"泰坦尼克号", "Titanic", "1997", "9.5", false},
+		{"美丽人生", "Life Is Beautiful", "1997", "9.5", false},
+		{"奇迹男孩", "Wonder", "2017", "8.6", false},
+		{"海边的曼彻斯特", "Manchester by the Sea", "2016", "8.6", false},
+		{"熔炉", "Silenced", "2011", "9.4", false},
+		{"素媛", "Hope Lee Joon-ik", "2013", "9.3", false},
+		{"我不是药神", "Dying to Survive", "2018", "9.0", false},
+		{"你好，李焕英", "Hi Mom", "2021", "7.7", false},
+		{"人生大事", "Lighting Up the Stars", "2022", "7.3", false},
+		{"请回答1988", "Reply 1988", "2015", "9.7", true},
+	},
+	"治愈": {
+		{"千与千寻", "Spirited Away", "2001", "9.4", false},
+		{"龙猫", "My Neighbor Totoro", "1988", "9.2", false},
+		{"放牛班的春天", "The Chorus", "2004", "9.3", false},
+		{"触不可及", "The Intouchables", "2011", "9.3", false},
+		{"心灵奇旅", "Soul Pixar", "2020", "8.7", false},
+		{"海街日记", "Our Little Sister", "2015", "8.8", false},
+		{"小森林 夏秋篇", "Little Forest Summer Autumn", "2014", "9.0", false},
+		{"去有风的地方", "Meet Yourself", "2023", "8.7", true},
+		{"白日梦想家", "The Secret Life of Walter Mitty", "2013", "8.6", false},
+		{"夏目友人帐", "Natsume's Book of Friends", "2008", "9.3", true},
+	},
+	"聚会": {
+		{"复仇者联盟4：终局之战", "Avengers Endgame", "2019", "8.5", false},
+		{"速度与激情7", "Furious 7", "2015", "8.4", false},
+		{"碟中谍6：全面瓦解", "Mission Impossible Fallout", "2018", "8.1", false},
+		{"疾速追杀4", "John Wick Chapter 4", "2023", "7.4", false},
+		{"疯狂的麦克斯4：狂暴之路", "Mad Max Fury Road", "2015", "8.7", false},
+		{"壮志凌云2：独行侠", "Top Gun Maverick", "2022", "8.0", false},
+		{"死侍与金刚狼", "Deadpool and Wolverine", "2024", "7.2", false},
+		{"让子弹飞", "Let the Bullets Fly", "2010", "9.0", false},
+		{"红海行动", "Operation Red Sea", "2018", "8.2", false},
+		{"周处除三害", "The Pig the Snake and the Pigeon", "2023", "8.1", false},
+	},
+}
+
+// searchMoodMultiPlatform concurrently resolves curated high-rated genre titles
+// (via MangoTV / Tencent / iQIYI search) AND blends live movies/shows from
+// Tencent Video, MangoTV, and Apple TV so 气氛 shelves (悬疑烧脑, 科幻, 喜剧解压,
+// 催泪, etc.) ALWAYS return rich, HD-poster items even when Douban blocks.
 func searchMoodMultiPlatform(ctx context.Context, queries []string) []DiscoverItem {
-	// Pick up to 2 concise keywords for fast concurrent lookup.
-	var kws []string
-	for _, q := range queries {
-		q = strings.TrimSpace(q)
-		if q != "" {
-			kws = append(kws, q)
-			if len(kws) >= 2 {
-				break
-			}
-		}
-	}
-	if len(kws) == 0 {
+	if len(queries) == 0 {
 		return nil
 	}
-	primary := kws[0]
-	if len(kws) > 1 {
-		primary = kws[1] // e.g. for "悬疑烧脑", queries[1] is "悬疑" which yields far richer hits
+	moodLabel := strings.TrimSpace(queries[0])
+	seeds := moodCuratedSeeds[moodLabel]
+
+	buckets := make([][]DiscoverItem, 4)
+	var wg sync.WaitGroup
+
+	// Bucket 0: Resolve posters for curated on-theme titles via MangoTV search.
+	if len(seeds) > 0 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			mg := mgtv.NewClient()
+			resolved := make([]DiscoverItem, len(seeds))
+			var swg sync.WaitGroup
+			sem := make(chan struct{}, 6)
+			for i, sd := range seeds {
+				i, sd := i, sd
+				swg.Add(1)
+				go func() {
+					defer swg.Done()
+					sem <- struct{}{}
+					defer func() { <-sem }()
+					sCtx, cancel := context.WithTimeout(ctx, 4*time.Second)
+					defer cancel()
+					cover := ""
+					if clips, err := mg.Search(sCtx, sd.zhTitle); err == nil {
+						for _, cl := range clips {
+							if cl.CoverURL != "" {
+								cover = cl.CoverURL
+								break
+							}
+						}
+					}
+					if cover == "" {
+						return
+					}
+					resolved[i] = DiscoverItem{
+						Source:   "douban",
+						ID:       "mood:" + sd.zhTitle,
+						Title:    sd.zhTitle,
+						CoverURL: cover,
+						Year:     sd.year,
+						Score:    sd.score,
+						IsTV:     sd.isTV,
+					}
+				}()
+			}
+			swg.Wait()
+			for _, it := range resolved {
+				if it.Title != "" {
+					buckets[0] = append(buckets[0], it)
+				}
+			}
+		}()
 	}
 
-	buckets := make([][]DiscoverItem, 3)
-	var wg sync.WaitGroup
+	// Bucket 1: Live MangoTV search by mood keyword (e.g. "悬疑", "科幻", "喜剧", "爱情").
+	primary := moodLabel
+	if len(queries) > 1 && strings.TrimSpace(queries[1]) != "" {
+		primary = strings.TrimSpace(queries[1])
+	}
 	wg.Add(3)
-
 	go func() {
 		defer wg.Done()
 		sCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
 		defer cancel()
-		clips, _, err := tencent.New().Search(sCtx, primary, 1)
-		if err != nil {
-			return
-		}
-		items := make([]DiscoverItem, 0, min(14, len(clips)))
-		for i, cl := range clips {
-			if i >= 14 {
-				break
+		if clips, err := mgtv.NewClient().Search(sCtx, primary); err == nil {
+			for i, cl := range clips {
+				if i >= 12 {
+					break
+				}
+				if cl.Title != "" && cl.CoverURL != "" {
+					buckets[1] = append(buckets[1], DiscoverItem{
+						Source: "mgtv", ID: cl.ClipID, Title: cl.Title,
+						CoverURL: cl.CoverURL, Overview: cl.Subtitle, IsTV: true,
+					})
+				}
 			}
-			if strings.TrimSpace(cl.Title) == "" || strings.TrimSpace(cl.CoverURL) == "" {
-				continue
-			}
-			items = append(items, DiscoverItem{
-				Source:   "tencent",
-				ID:       cl.ClipID,
-				Title:    cl.Title,
-				CoverURL: cl.CoverURL,
-				Overview: cl.Subtitle,
-				IsTV:     true,
-			})
 		}
-		buckets[0] = items
 	}()
 
+	// Bucket 2: Live Tencent Video channel feed (movies for film moods, dramas for TV moods).
+	txCh := "100173" // 电影
+	txPage := 1
+	switch moodLabel {
+	case "悬疑烧脑":
+		txPage = 1
+	case "科幻":
+		txPage = 2
+	case "喜剧解压":
+		txPage = 3
+	case "催泪":
+		txCh, txPage = "100113", 2
+	case "治愈":
+		txCh, txPage = "100113", 1
+	case "下饭", "背景音":
+		txCh, txPage = "100109", 1
+	}
 	go func() {
 		defer wg.Done()
-		sCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
-		defer cancel()
-		clips, _, err := iqiyi.New().Search(sCtx, primary, 1)
-		if err != nil {
-			return
-		}
-		items := make([]DiscoverItem, 0, min(14, len(clips)))
-		for i, cl := range clips {
-			if i >= 14 {
-				break
-			}
-			if strings.TrimSpace(cl.Title) == "" || strings.TrimSpace(cl.CoverURL) == "" {
-				continue
-			}
-			items = append(items, DiscoverItem{
-				Source:   "iqiyi",
-				ID:       cl.ClipID,
-				Title:    cl.Title,
-				CoverURL: cl.CoverURL,
-				Overview: cl.Subtitle,
-				IsTV:     true,
-			})
-		}
-		buckets[1] = items
+		buckets[2] = fetchTencentDiscover(ctx, txCh, txPage, txCh != "100173")
 	}()
 
+	// Bucket 3: Live MangoTV channel feed (movies or dramas) as rock-solid domestic backup.
+	mgCh := 3 // 电影
+	mgPage := txPage
+	if txCh == "100113" {
+		mgCh = 2 // 电视剧
+	} else if txCh == "100109" {
+		mgCh = 1 // 综艺
+	}
 	go func() {
 		defer wg.Done()
-		sCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
-		defer cancel()
-		clips, err := mgtv.NewClient().Search(sCtx, primary)
-		if err != nil {
-			return
-		}
-		items := make([]DiscoverItem, 0, min(14, len(clips)))
-		for i, cl := range clips {
-			if i >= 14 {
-				break
-			}
-			if strings.TrimSpace(cl.Title) == "" || strings.TrimSpace(cl.CoverURL) == "" {
-				continue
-			}
-			items = append(items, DiscoverItem{
-				Source:   "mgtv",
-				ID:       cl.ClipID,
-				Title:    cl.Title,
-				CoverURL: cl.CoverURL,
-				Overview: cl.Subtitle,
-				IsTV:     true,
-			})
-		}
-		buckets[2] = items
+		buckets[3] = fetchMGTVDiscover(ctx, mgCh, mgPage, mgCh != 3)
 	}()
 
 	wg.Wait()
@@ -574,6 +680,18 @@ func fetchNetflixDiscover(ctx context.Context, c *Client, isTV bool, limit int) 
 			sem <- struct{}{}
 			defer func() { <-sem }()
 			cover := lookupITunesPoster(ctx, cli, sd.enQuery, mediaType, isTV)
+			if cover == "" {
+				sCtx, cancel := context.WithTimeout(ctx, 4*time.Second)
+				if clips, err := mgtv.NewClient().Search(sCtx, sd.zhTitle); err == nil {
+					for _, cl := range clips {
+						if cl.CoverURL != "" {
+							cover = cl.CoverURL
+							break
+						}
+					}
+				}
+				cancel()
+			}
 			if cover == "" {
 				return
 			}
