@@ -45,6 +45,9 @@ import com.versa.mobile.core.CoreRuntime
 import com.versa.mobile.core.CoreStart
 import com.versa.mobile.core.Detail
 import com.versa.mobile.core.DiskEntry
+import com.versa.mobile.core.DouyinChat
+import com.versa.mobile.core.DouyinProfile
+import com.versa.mobile.core.DouyinShareFriend
 import com.versa.mobile.core.ErrorAction
 import com.versa.mobile.core.ErrorDetail
 import com.versa.mobile.core.FeedPage
