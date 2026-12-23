@@ -166,6 +166,20 @@ class ContractJsonTest {
         assertEquals("123456", pairReq.code)
         assertTrue(fixture("pairResult", PairResult.serializer()).paired)
         assertTrue(fixture("companionStatus", CompanionStatus.serializer()).online)
+
+        // Douyin social / comment / chat / share / author profile models
+        val postedComment = CoreJson.decodeFromString(Comment.serializer(), """{"id":"c1","author":"u","text":"赞"}""")
+        assertEquals("c1", postedComment.id)
+        val cReq = DouyinCommentPostReq("v1", "不错", "r1")
+        assertEquals(cReq, CoreJson.decodeFromString(DouyinCommentPostReq.serializer(), CoreJson.encodeToString(DouyinCommentPostReq.serializer(), cReq)))
+        val chat = CoreJson.decodeFromString(DouyinChat.serializer(), """{"id":"ch1","peerName":"好友","messages":[{"text":"hi"}]}""")
+        assertEquals("好友", chat.peerName)
+        val sf = CoreJson.decodeFromString(DouyinShareFriend.serializer(), """{"id":"u1","name":"群聊","group":true}""")
+        assertTrue(sf.group)
+        val sReq = DouyinShareSendReq("v1", "u1", "群聊", true)
+        assertEquals(sReq, CoreJson.decodeFromString(DouyinShareSendReq.serializer(), CoreJson.encodeToString(DouyinShareSendReq.serializer(), sReq)))
+        val prof = CoreJson.decodeFromString(DouyinProfile.serializer(), """{"secUid":"sec1","name":"创作者","followers":100}""")
+        assertEquals(100, prof.followers)
     }
 
     @Test

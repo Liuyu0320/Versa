@@ -49,10 +49,12 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -70,6 +72,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.versa.mobile.core.Aspect
+import com.versa.mobile.core.DouyinChat
 import com.versa.mobile.core.FeedPage
 import com.versa.mobile.core.Mode
 import com.versa.mobile.core.Shelf
@@ -116,13 +119,19 @@ private data class DouyinMsgTile(
 private fun DouyinMessagesPane(vm: MobileViewModel) {
     val signedIn = vm.isSignedIn(Mode.DOUYIN)
     val accent = LocalAccent.current
+    var msgTab by remember { mutableStateOf(0) } // 0 = 聊天, 1 = 互动
     var filterTag by remember { mutableStateOf("全部") }
+    var activeChat by remember { mutableStateOf<DouyinChat?>(null) }
 
-    LaunchedEffect(signedIn) {
-        if (signedIn) vm.selectFollowChannel("notices")
+    LaunchedEffect(signedIn, msgTab) {
+        if (signedIn) {
+            if (msgTab == 0) vm.loadDouyinChats()
+            else vm.selectFollowChannel("notices")
+        }
     }
 
     Column(Modifier.fillMaxSize().background(VersaColors.ground)) {
+        // Native Douyin top bar with centered [聊天 | 互动] switcher
         Row(
             Modifier
                 .fillMaxWidth()
@@ -132,16 +141,43 @@ private fun DouyinMessagesPane(vm: MobileViewModel) {
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             PlatformSwitchCornerChip(vm, showLabel = false)
-            Text(
-                "消息",
-                style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
-                color = VersaColors.text,
-                modifier = Modifier.weight(1f),
-            )
-            if (signedIn) {
-                IconButton(onClick = vm::refreshFollowFeed) {
-                    Icon(Icons.Outlined.Refresh, contentDescription = "刷新消息", tint = VersaColors.textDim)
+            Row(
+                Modifier.weight(1f),
+                horizontalArrangement = Arrangement.spacedBy(24.dp, Alignment.CenterHorizontally),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                listOf("聊天", "互动").forEachIndexed { idx, title ->
+                    val selected = msgTab == idx
+                    Column(
+                        modifier = Modifier.clickable { msgTab = idx }.padding(vertical = 2.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        Text(
+                            title,
+                            style = MaterialTheme.typography.titleMedium.copy(
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                            ),
+                            color = if (selected) VersaColors.text else VersaColors.textDim,
+                        )
+                        Spacer(Modifier.height(3.dp))
+                        Box(
+                            Modifier
+                                .width(if (selected) 20.dp else 0.dp)
+                                .height(2.5.dp)
+                                .clip(RoundedCornerShape(2.dp))
+                                .background(if (selected) Color(0xFFFE2C55) else Color.Transparent),
+                        )
+                    }
                 }
+            }
+            if (signedIn) {
+                IconButton(onClick = {
+                    if (msgTab == 0) vm.loadDouyinChats(force = true) else vm.refreshFollowFeed()
+                }) {
+                    Icon(Icons.Outlined.Refresh, contentDescription = "刷新", tint = VersaColors.textDim)
+                }
+            } else {
+                Spacer(Modifier.width(36.dp))
             }
         }
         CupertinoHairline()
@@ -159,10 +195,10 @@ private fun DouyinMessagesPane(vm: MobileViewModel) {
                     Icon(Icons.Outlined.ChatBubbleOutline, contentDescription = null, tint = accent, modifier = Modifier.size(30.dp))
                 }
                 Spacer(Modifier.height(14.dp))
-                Text("登录抖音查看互动消息", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold), color = VersaColors.text)
+                Text("登录抖音查看聊天与互动消息", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold), color = VersaColors.text)
                 Spacer(Modifier.height(6.dp))
                 Text(
-                    "登录后可同步查看新增粉丝、点赞、@我的、评论回复等真实通知。",
+                    "登录后可同步查看好友/群组私信、新增粉丝、点赞、@我的与评论回复。",
                     style = MaterialTheme.typography.bodySmall,
                     color = VersaColors.textDim,
                     textAlign = TextAlign.Center,
@@ -170,7 +206,7 @@ private fun DouyinMessagesPane(vm: MobileViewModel) {
                 Spacer(Modifier.height(18.dp))
                 Button(
                     onClick = { vm.startLogin(Mode.DOUYIN) },
-                    colors = ButtonDefaults.buttonColors(containerColor = accent, contentColor = Color.White),
+                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFE2C55), contentColor = Color.White),
                     shape = RoundedCornerShape(22.dp),
                 ) {
                     Text("立即登录抖音", fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 12.dp))
@@ -179,125 +215,304 @@ private fun DouyinMessagesPane(vm: MobileViewModel) {
             return
         }
 
-        // 4 iconic Douyin Message category tiles
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .background(VersaColors.surface)
-                .padding(horizontal = 14.dp, vertical = 12.dp),
-            horizontalArrangement = Arrangement.SpaceEvenly,
-        ) {
-            val tiles = listOf(
-                DouyinMsgTile("关注", "新增粉丝", Color(0xFF4F8CFF), Icons.Outlined.PersonAdd),
-                DouyinMsgTile("赞", "赞", Color(0xFFFF4D6A), Icons.Outlined.FavoriteBorder),
-                DouyinMsgTile("回复", "@我的", Color(0xFFFF9F1C), Icons.Outlined.AlternateEmail),
-                DouyinMsgTile("评论", "评论", Color(0xFF2EC4B6), Icons.Outlined.ChatBubbleOutline),
-            )
-            tiles.forEach { t ->
-                val active = filterTag == t.key
-                Column(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(12.dp))
-                        .clickable { filterTag = if (active) "全部" else t.key }
-                        .padding(horizontal = 10.dp, vertical = 4.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    Box(
-                        Modifier
-                            .size(48.dp)
-                            .clip(RoundedCornerShape(16.dp))
-                            .background(if (active) t.bg else t.bg.copy(alpha = 0.88f))
-                            .then(if (active) Modifier.border(2.dp, VersaColors.text, RoundedCornerShape(16.dp)) else Modifier),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(t.icon, contentDescription = t.label, tint = Color.White, modifier = Modifier.size(24.dp))
+        if (msgTab == 0) {
+            // --- Tab 0: 聊天 (Friends & Group Chats) ---
+            val chatLoad = vm.douyinChats
+            PullToRefreshBox(
+                isRefreshing = chatLoad is Load.Loading,
+                onRefresh = { vm.loadDouyinChats(force = true) },
+                modifier = Modifier.weight(1f).fillMaxWidth(),
+            ) {
+                when (chatLoad) {
+                    null, Load.Loading -> LoadingView("正在加载私信与群聊…")
+                    is Load.Failed -> ErrorView(vm, chatLoad.error) { vm.loadDouyinChats(force = true) }
+                    is Load.Ready -> {
+                        val chats = chatLoad.value
+                        if (chats.isEmpty()) {
+                            StatusView("暂时还没有好友或群组聊天记录")
+                        } else {
+                            LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(vertical = 6.dp)) {
+                                items(chats, key = { it.id }) { ch ->
+                                    Row(
+                                        Modifier
+                                            .fillMaxWidth()
+                                            .clickable { activeChat = ch }
+                                            .padding(horizontal = 16.dp, vertical = 11.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                    ) {
+                                        Box(
+                                            Modifier
+                                                .size(50.dp)
+                                                .clip(CircleShape)
+                                                .background(VersaColors.surfaceHigh),
+                                            contentAlignment = Alignment.Center,
+                                        ) {
+                                            if (ch.peerAvatar.isNotEmpty()) {
+                                                CoverImage(ch.peerAvatar, Modifier.fillMaxSize())
+                                            } else {
+                                                Text(ch.peerName.take(1).uppercase(), style = MaterialTheme.typography.titleMedium, color = VersaColors.text, fontWeight = FontWeight.Bold)
+                                            }
+                                        }
+                                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                                Text(
+                                                    ch.peerName.ifBlank { "抖音好友" },
+                                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                                                    color = VersaColors.text,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                    modifier = Modifier.weight(1f, fill = false),
+                                                )
+                                                if (ch.group) {
+                                                    Surface(shape = RoundedCornerShape(4.dp), color = VersaColors.systemBlue.copy(alpha = 0.16f)) {
+                                                        Text("群聊", style = MaterialTheme.typography.labelSmall, color = VersaColors.systemBlue, modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp))
+                                                    }
+                                                }
+                                                Spacer(Modifier.weight(1f))
+                                                if (ch.lastTime.isNotEmpty()) {
+                                                    Text(ch.lastTime, style = MaterialTheme.typography.labelSmall, color = VersaColors.textFaint)
+                                                }
+                                            }
+                                            Text(
+                                                ch.lastText.ifBlank { "点击查看最近消息" },
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = VersaColors.textDim,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                        }
+                                    }
+                                    CupertinoHairline(insetStart = 78.dp)
+                                }
+                            }
+                        }
                     }
-                    Text(
-                        t.label,
-                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = if (active) FontWeight.Bold else FontWeight.Medium),
-                        color = if (active) accent else VersaColors.text,
-                    )
+                }
+            }
+        } else {
+            // --- Tab 1: 互动 (Notices with fixed click navigation) ---
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .background(VersaColors.surface)
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                horizontalArrangement = Arrangement.SpaceEvenly,
+            ) {
+                val tiles = listOf(
+                    DouyinMsgTile("关注", "新增粉丝", Color(0xFF4F8CFF), Icons.Outlined.PersonAdd),
+                    DouyinMsgTile("赞", "赞", Color(0xFFFF4D6A), Icons.Outlined.FavoriteBorder),
+                    DouyinMsgTile("回复", "@我的", Color(0xFFFF9F1C), Icons.Outlined.AlternateEmail),
+                    DouyinMsgTile("评论", "评论", Color(0xFF2EC4B6), Icons.Outlined.ChatBubbleOutline),
+                )
+                tiles.forEach { t ->
+                    val active = filterTag == t.key
+                    Column(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(12.dp))
+                            .clickable { filterTag = if (active) "全部" else t.key }
+                            .padding(horizontal = 10.dp, vertical = 4.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Box(
+                            Modifier
+                                .size(48.dp)
+                                .clip(RoundedCornerShape(16.dp))
+                                .background(if (active) t.bg else t.bg.copy(alpha = 0.88f))
+                                .then(if (active) Modifier.border(2.dp, VersaColors.text, RoundedCornerShape(16.dp)) else Modifier),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(t.icon, contentDescription = t.label, tint = Color.White, modifier = Modifier.size(24.dp))
+                        }
+                        Text(
+                            t.label,
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = if (active) FontWeight.Bold else FontWeight.Medium),
+                            color = if (active) accent else VersaColors.text,
+                        )
+                    }
+                }
+            }
+            CupertinoHairline()
+
+            val feedKey = vm.feedKey(Mode.DOUYIN, "notices")
+            val state = vm.feeds[feedKey]
+            val isRefreshing = state?.load is Load.Loading
+
+            PullToRefreshBox(
+                isRefreshing = isRefreshing,
+                onRefresh = vm::refreshFollowFeed,
+                modifier = Modifier.weight(1f).fillMaxWidth(),
+            ) {
+                when (val load = state?.load) {
+                    null, Load.Loading -> LoadingView("正在加载互动消息…")
+                    is Load.Failed -> ErrorView(vm, load.error, retry = vm::refreshFollowFeed)
+                    is Load.Ready -> {
+                        val all = load.value.items
+                        val shown = if (filterTag == "全部") all else all.filter {
+                            it.badge.contains(filterTag) || it.subtitle.contains(filterTag)
+                        }
+                        if (shown.isEmpty()) {
+                            StatusView(if (filterTag == "全部") "暂时还没有新互动" else "暂无「$filterTag」类消息")
+                        } else {
+                            LazyColumn(
+                                modifier = Modifier.fillMaxSize(),
+                                contentPadding = PaddingValues(vertical = 8.dp),
+                            ) {
+                                itemsIndexed(shown, key = { i, c -> "${c.id}:$i" }) { _, item ->
+                                    val noticeTime = item.extra["noticeTime"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                                    val videoId = item.extra["videoId"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                                    val authorSecUid = item.extra["authorSecUid"]?.jsonPrimitive?.contentOrNull
+                                        .orEmpty().ifBlank { item.authorId }
+                                    Row(
+                                        Modifier
+                                            .fillMaxWidth()
+                                            .clickable {
+                                                when {
+                                                    videoId.isNotEmpty() -> vm.openDouyinVideoById(videoId, item.subtitle, item.cover)
+                                                    authorSecUid.isNotEmpty() -> vm.openDouyinProfile(authorSecUid, item.title, item.cover)
+                                                    else -> vm.showToast("该条消息暂无可跳转内容")
+                                                }
+                                            }
+                                            .padding(horizontal = 16.dp, vertical = 11.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                    ) {
+                                        Box(
+                                            Modifier
+                                                .size(48.dp)
+                                                .clip(CircleShape)
+                                                .background(VersaColors.surfaceHigh)
+                                                .clickable {
+                                                    if (authorSecUid.isNotEmpty()) vm.openDouyinProfile(authorSecUid, item.title, item.cover)
+                                                },
+                                            contentAlignment = Alignment.Center,
+                                        ) {
+                                            if (item.cover.isNotEmpty()) {
+                                                CoverImage(item.cover, Modifier.fillMaxSize())
+                                            } else {
+                                                Text(item.title.take(1).uppercase(), style = MaterialTheme.typography.titleMedium, color = VersaColors.text, fontWeight = FontWeight.Bold)
+                                            }
+                                        }
+                                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                                Text(
+                                                    item.title.ifBlank { "抖音用户" },
+                                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                                                    color = VersaColors.text,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                    modifier = Modifier.weight(1f),
+                                                )
+                                                if (noticeTime.isNotEmpty()) {
+                                                    Text(noticeTime, style = MaterialTheme.typography.labelSmall, color = VersaColors.textFaint)
+                                                }
+                                            }
+                                            val msgLine = listOf(item.badge, item.subtitle).filter { it.isNotBlank() }.joinToString("：")
+                                            Text(
+                                                msgLine.ifBlank { "与你进行了互动" },
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = VersaColors.textDim,
+                                                maxLines = 2,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                        }
+                                    }
+                                    CupertinoHairline(insetStart = 76.dp)
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }
-        CupertinoHairline()
+    }
 
-        val feedKey = vm.feedKey(Mode.DOUYIN, "notices")
-        val state = vm.feeds[feedKey]
-        val isRefreshing = state?.load is Load.Loading
-
-        PullToRefreshBox(
-            isRefreshing = isRefreshing,
-            onRefresh = vm::refreshFollowFeed,
-            modifier = Modifier.weight(1f).fillMaxWidth(),
+    // Chat conversation viewer sheet (shows recent messages & clickable shared videos!)
+    val openChat = activeChat
+    if (openChat != null) {
+        ModalBottomSheet(
+            onDismissRequest = { activeChat = null },
+            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+            dragHandle = null,
+            containerColor = VersaColors.surface,
         ) {
-            when (val load = state?.load) {
-                null, Load.Loading -> LoadingView("正在加载抖音消息…")
-                is Load.Failed -> ErrorView(vm, load.error, retry = vm::refreshFollowFeed)
-                is Load.Ready -> {
-                    val all = load.value.items
-                    val shown = if (filterTag == "全部") all else all.filter {
-                        it.badge.contains(filterTag) || it.subtitle.contains(filterTag)
+            Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp)) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text(
+                        openChat.peerName.ifBlank { "聊天记录" },
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                        color = VersaColors.text,
+                    )
+                    IconButton(onClick = { activeChat = null }) {
+                        Icon(Icons.Outlined.Close, contentDescription = "关闭", tint = VersaColors.textDim)
                     }
-                    if (shown.isEmpty()) {
-                        StatusView(if (filterTag == "全部") "暂时还没有新消息" else "暂无「$filterTag」类消息")
-                    } else {
-                        LazyColumn(
-                            modifier = Modifier.fillMaxSize(),
-                            contentPadding = PaddingValues(vertical = 8.dp),
-                        ) {
-                            itemsIndexed(shown, key = { i, c -> "${c.id}:$i" }) { _, item ->
-                                val noticeTime = item.extra["noticeTime"]?.jsonPrimitive?.contentOrNull.orEmpty()
-                                val hasVideo = item.extra["hasVideo"]?.jsonPrimitive?.booleanOrNull == true
+                }
+                CupertinoHairline()
+                if (openChat.messages.isEmpty()) {
+                    Box(Modifier.fillMaxWidth().height(200.dp), contentAlignment = Alignment.Center) {
+                        Text("暂无最近消息内容", style = MaterialTheme.typography.bodyMedium, color = VersaColors.textDim)
+                    }
+                } else {
+                    LazyColumn(
+                        Modifier.fillMaxWidth().height(420.dp),
+                        contentPadding = PaddingValues(vertical = 10.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        itemsIndexed(openChat.messages, key = { i, _ -> i }) { _, msg ->
+                            if (msg.tip) {
+                                Text(
+                                    msg.text,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = VersaColors.textFaint,
+                                    textAlign = TextAlign.Center,
+                                    modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                                )
+                            } else {
                                 Row(
-                                    Modifier
-                                        .fillMaxWidth()
-                                        .clickable {
-                                            if (hasVideo) vm.openCard(item, listOf(item))
-                                        }
-                                        .padding(horizontal = 16.dp, vertical = 11.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                    Modifier.fillMaxWidth(),
+                                    horizontalArrangement = if (msg.mine) Arrangement.End else Arrangement.Start,
                                 ) {
-                                    Box(
-                                        Modifier
-                                            .size(48.dp)
-                                            .clip(CircleShape)
-                                            .background(VersaColors.surfaceHigh),
-                                        contentAlignment = Alignment.Center,
+                                    Surface(
+                                        shape = RoundedCornerShape(14.dp),
+                                        color = if (msg.mine) Color(0xFFFE2C55) else VersaColors.surfaceCard,
+                                        modifier = Modifier
+                                            .then(
+                                                if (msg.shareVideoId.isNotEmpty()) {
+                                                    Modifier.clickable {
+                                                        activeChat = null
+                                                        vm.openDouyinVideoById(msg.shareVideoId, msg.shareTitle, msg.shareCover)
+                                                    }
+                                                } else Modifier,
+                                            ),
                                     ) {
-                                        if (item.cover.isNotEmpty()) {
-                                            CoverImage(item.cover, Modifier.fillMaxSize())
-                                        } else {
-                                            Text(item.title.take(1).uppercase(), style = MaterialTheme.typography.titleMedium, color = VersaColors.text, fontWeight = FontWeight.Bold)
-                                        }
-                                    }
-                                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                                            Text(
-                                                item.title.ifBlank { "抖音用户" },
-                                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-                                                color = VersaColors.text,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis,
-                                                modifier = Modifier.weight(1f),
-                                            )
-                                            if (noticeTime.isNotEmpty()) {
-                                                Text(noticeTime, style = MaterialTheme.typography.labelSmall, color = VersaColors.textFaint)
+                                        Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                            if (!msg.mine && openChat.group && msg.senderName.isNotEmpty()) {
+                                                Text(msg.senderName, style = MaterialTheme.typography.labelSmall, color = VersaColors.textDim)
+                                            }
+                                            if (msg.shareVideoId.isNotEmpty()) {
+                                                Text(
+                                                    "▶ ${msg.shareTitle.ifBlank { "点击观看分享的视频" }}",
+                                                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+                                                    color = if (msg.mine) Color.White else VersaColors.text,
+                                                )
+                                            } else if (msg.text.isNotEmpty()) {
+                                                Text(
+                                                    msg.text,
+                                                    style = MaterialTheme.typography.bodyMedium,
+                                                    color = if (msg.mine) Color.White else VersaColors.text,
+                                                )
+                                            }
+                                            if (msg.timeText.isNotEmpty()) {
+                                                Text(
+                                                    msg.timeText,
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = if (msg.mine) Color(0xCCFFFFFF) else VersaColors.textFaint,
+                                                )
                                             }
                                         }
-                                        val msgLine = listOf(item.badge, item.subtitle).filter { it.isNotBlank() }.joinToString("：")
-                                        Text(
-                                            msgLine.ifBlank { "与你进行了互动" },
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = VersaColors.textDim,
-                                            maxLines = 2,
-                                            overflow = TextOverflow.Ellipsis,
-                                        )
                                     }
                                 }
-                                CupertinoHairline(insetStart = 76.dp)
                             }
                         }
                     }

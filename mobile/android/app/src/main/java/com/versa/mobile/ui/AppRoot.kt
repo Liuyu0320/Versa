@@ -215,7 +215,8 @@ private fun MobileMainContent(vm: MobileViewModel) {
             val entering = targetState != null && initialState == null
             val exiting = targetState == null && initialState != null
             val horizontal = targetState is OverlayRoute.Detail || targetState == OverlayRoute.Search ||
-                (exiting && (initialState is OverlayRoute.Detail || initialState == OverlayRoute.Search))
+                targetState is OverlayRoute.DouyinProfile ||
+                (exiting && (initialState is OverlayRoute.Detail || initialState == OverlayRoute.Search || initialState is OverlayRoute.DouyinProfile))
             when {
                 entering && horizontal ->
                     (slideInHorizontally(AppleOffsetSpring) { it } + fadeIn(tween(160)))
@@ -243,6 +244,7 @@ private fun MobileMainContent(vm: MobileViewModel) {
             is OverlayRoute.LongPlayer -> LongPlayerScreen(vm, live = top.live)
             OverlayRoute.ShortFeed -> ShortFeedScreen(vm)
             OverlayRoute.Reader -> ReaderScreen(vm)
+            is OverlayRoute.DouyinProfile -> DouyinProfileScreen(vm, top)
             null -> Unit
         }
     }

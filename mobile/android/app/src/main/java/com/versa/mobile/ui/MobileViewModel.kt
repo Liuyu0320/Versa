@@ -146,6 +146,7 @@ sealed interface OverlayRoute {
     data class LongPlayer(val live: Boolean) : OverlayRoute
     data object ShortFeed : OverlayRoute
     data object Reader : OverlayRoute
+    data class DouyinProfile(val secUid: String, val authorName: String = "", val avatarUrl: String = "") : OverlayRoute
 }
 
 enum class OpenAction { DETAIL, LONG_PLAYER, LIVE_PLAYER, SHORT_FEED }
@@ -324,6 +325,14 @@ class MobileViewModel(app: Application) : AndroidViewModel(app) {
     var collectionFolders by mutableStateOf(foldersStore.load())
         private set
     var videoDownloading by mutableStateOf(false)
+        private set
+    var douyinChats by mutableStateOf<Load<List<DouyinChat>>?>(null)
+        private set
+    var douyinShareFriends by mutableStateOf<Load<List<DouyinShareFriend>>?>(null)
+        private set
+    var douyinProfile by mutableStateOf<Load<DouyinProfile>?>(null)
+        private set
+    var commentPosting by mutableStateOf(false)
         private set
     var followChannelId by mutableStateOf<String?>(null)
         private set
@@ -655,6 +664,97 @@ class MobileViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    fun loadDouyinChats(force: Boolean = false) {
+        val c = client ?: return
+        if (!force && douyinChats is Load.Ready) return
+        douyinChats = Load.Loading
+        viewModelScope.launch {
+            douyinChats = runCatching { c.douyinChats() }.fold({ Load.Ready(it) }, { Load.Failed(errorOf(it)) })
+        }
+    }
+
+    fun loadDouyinShareFriends(force: Boolean = false) {
+        val c = client ?: return
+        if (!isSignedIn(Mode.DOUYIN)) return
+        if (!force && douyinShareFriends is Load.Ready) return
+        douyinShareFriends = Load.Loading
+        viewModelScope.launch {
+            douyinShareFriends = runCatching { c.douyinShareFriends() }.fold({ Load.Ready(it) }, { Load.Failed(errorOf(it)) })
+        }
+    }
+
+    fun sendDouyinShare(videoId: String, target: DouyinShareFriend) {
+        val c = client ?: return
+        if (videoId.isBlank()) return
+        viewModelScope.launch {
+            runCatching { c.sendDouyinShare(videoId, target) }
+                .onSuccess { showToast("已分享给 ${target.name}") }
+                .onFailure(::showError)
+        }
+    }
+
+    fun postDouyinComment(videoId: String, rawText: String, replyId: String = "", onPosted: () -> Unit = {}) {
+        val c = client ?: return
+        val text = rawText.trim()
+        if (text.isEmpty() || commentPosting) return
+        commentPosting = true
+        viewModelScope.launch {
+            val res = runCatching { c.postDouyinComment(videoId, text, replyId) }
+            commentPosting = false
+            res.onSuccess { newComment ->
+                val cur = (comments as? Load.Ready)?.value.orEmpty()
+                comments = Load.Ready(listOf(newComment) + cur)
+                showToast("评论已发送")
+                onPosted()
+            }.onFailure(::showError)
+        }
+    }
+
+    fun openDouyinVideoById(videoId: String, title: String = "", cover: String = "") {
+        val id = videoId.trim()
+        if (id.isEmpty()) return
+        val card = MediaCard(
+            source = Mode.DOUYIN,
+            id = id,
+            title = title,
+            cover = cover,
+            isVertical = true,
+        )
+        openCard(card, listOf(card))
+    }
+
+    fun openDouyinProfile(secUid: String, authorName: String = "", avatarUrl: String = "", reload: Boolean = false) {
+        val uid = secUid.trim()
+        if (uid.isEmpty()) {
+            showToast("暂无法获取该作者主页信息")
+            return
+        }
+        val route = OverlayRoute.DouyinProfile(uid, authorName, avatarUrl)
+        if (!reload && topOverlay != route) {
+            pauseInlineShortFeed()
+            overlays.add(route)
+        }
+        val c = client ?: return
+        douyinProfile = Load.Loading
+        viewModelScope.launch {
+            douyinProfile = runCatching { c.douyinProfile(uid) }.fold({ Load.Ready(it) }, { Load.Failed(errorOf(it)) })
+        }
+    }
+
+    fun toggleDouyinProfileFollow(p: DouyinProfile) {
+        val c = client ?: return
+        val targetFollow = p.followStatus <= 0
+        viewModelScope.launch {
+            runCatching {
+                c.interact(InteractRequest(Mode.DOUYIN, p.posts.firstOrNull()?.id.orEmpty(), InteractAction.FOLLOW, targetFollow, p.secUid))
+            }.onSuccess { res ->
+                val nextStatus = if (res.followed) 1 else 0
+                douyinProfile = Load.Ready(p.copy(followStatus = nextStatus))
+                showToast(if (res.followed) "已关注 ${p.name}" else "已取消关注")
+            }.onFailure(::showError)
+        }
+    }
+
     fun selectTab(next: HomeTab) {
         if (next == HomeTab.SETTINGS && tab == HomeTab.SETTINGS) {
             settingsSubPage = null
@@ -803,6 +903,7 @@ class MobileViewModel(app: Application) : AndroidViewModel(app) {
             }
             OverlayRoute.ShortFeed -> closePlayerInternal()
             OverlayRoute.Reader -> closeReaderInternal()
+            is OverlayRoute.DouyinProfile -> douyinProfile = null
             is OverlayRoute.Detail -> {
                 val prevDetail = overlays.lastOrNull { it is OverlayRoute.Detail } as? OverlayRoute.Detail
                 if (prevDetail != null) {

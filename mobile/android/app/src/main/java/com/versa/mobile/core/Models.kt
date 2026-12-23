@@ -469,6 +469,66 @@ data class ReadChapter(
 data class ReadProgress(val bookId: String, val itemId: String, val paragraph: Int)
 
 @Serializable
+data class DouyinCommentPostReq(val videoId: String, val text: String, val replyId: String = "")
+
+@Serializable
+data class DouyinChatMsg(
+    val mine: Boolean = false,
+    val tip: Boolean = false,
+    val senderName: String = "",
+    val senderAvatar: String = "",
+    val text: String = "",
+    val timeText: String = "",
+    val shareVideoId: String = "",
+    val shareTitle: String = "",
+    val shareCover: String = "",
+)
+
+@Serializable
+data class DouyinChat(
+    val id: String = "",
+    val group: Boolean = false,
+    val peerId: String = "",
+    val peerName: String = "",
+    val peerAvatar: String = "",
+    val lastText: String = "",
+    val lastTime: String = "",
+    val messages: List<DouyinChatMsg> = emptyList(),
+)
+
+@Serializable
+data class DouyinShareFriend(
+    val id: String = "",
+    val name: String = "",
+    val avatar: String = "",
+    val group: Boolean = false,
+)
+
+@Serializable
+data class DouyinShareSendReq(
+    val videoId: String,
+    val targetId: String,
+    val targetName: String = "",
+    val group: Boolean = false,
+)
+
+@Serializable
+data class DouyinProfile(
+    val secUid: String = "",
+    val name: String = "",
+    val avatar: String = "",
+    val signature: String = "",
+    val handle: String = "",
+    val place: String = "",
+    val followers: Int = 0,
+    val following: Int = 0,
+    val liked: Int = 0,
+    val works: Int = 0,
+    val followStatus: Int = 0,
+    val posts: List<MediaCard> = emptyList(),
+)
+
+@Serializable
 data class AuthModeStatus(val signedIn: Boolean = false, val account: String = "", val needsLogin: Boolean = false)
 
 @Serializable

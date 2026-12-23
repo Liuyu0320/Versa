@@ -187,9 +187,11 @@ func (m *dyMode) fetchNotices(_ context.Context, _ string) ([]MediaCard, string,
 			Aspect:   Aspect9x16,
 			Badge:    n.Action,
 			Extra: map[string]any{
-				"noticeTime": tStr,
-				"action":     n.Action,
-				"hasVideo":   n.VideoID != "",
+				"noticeTime":   tStr,
+				"action":       n.Action,
+				"hasVideo":     n.VideoID != "",
+				"videoId":      n.VideoID,
+				"authorSecUid": n.User.ID,
 			},
 		})
 	}

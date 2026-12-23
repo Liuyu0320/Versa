@@ -254,6 +254,23 @@ class CoreClient(
         }
     }
 
+    suspend fun postDouyinComment(videoId: String, text: String, replyId: String = ""): Comment =
+        post(v1("douyin", "comments"), DouyinCommentPostReq(videoId, text, replyId))
+
+    suspend fun douyinChats(): List<DouyinChat> = get(v1("douyin", "chats"))
+
+    suspend fun douyinShareFriends(): List<DouyinShareFriend> = get(v1("douyin", "share", "friends"))
+
+    suspend fun sendDouyinShare(videoId: String, target: DouyinShareFriend) {
+        post<DouyinShareSendReq, Unit>(
+            v1("douyin", "share", "send"),
+            DouyinShareSendReq(videoId, target.id, target.name, target.group),
+        )
+    }
+
+    suspend fun douyinProfile(secUid: String): DouyinProfile =
+        get(v1("douyin", "profile").addQueryParameter("secUid", secUid))
+
     fun bridgeSocket(listener: WebSocketListener): WebSocket =
         http.newWebSocket(Request.Builder().url(v1("native", "bridge").build()).build(), listener)
 
