@@ -544,6 +544,24 @@ data class DouyinProfile(
 )
 
 @Serializable
+data class DouyinFolder(
+    val id: String = "",
+    val name: String = "",
+    val cover: String = "",
+)
+
+@Serializable
+data class DouyinCreateFolderReq(val name: String)
+
+@Serializable
+data class DouyinPutFolderReq(
+    val videoId: String,
+    val folderId: String,
+    val folderName: String = "",
+    val selectedIds: List<String> = emptyList(),
+)
+
+@Serializable
 data class AuthModeStatus(val signedIn: Boolean = false, val account: String = "", val needsLogin: Boolean = false)
 
 @Serializable

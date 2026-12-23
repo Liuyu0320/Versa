@@ -47,6 +47,7 @@ import com.versa.mobile.core.Detail
 import com.versa.mobile.core.DiskEntry
 import com.versa.mobile.core.DouyinChat
 import com.versa.mobile.core.DouyinComment
+import com.versa.mobile.core.DouyinFolder
 import com.versa.mobile.core.DouyinProfile
 import com.versa.mobile.core.DouyinShareFriend
 import com.versa.mobile.core.ErrorAction
@@ -340,6 +341,8 @@ class MobileViewModel(app: Application) : AndroidViewModel(app) {
     var douyinShareFriends by mutableStateOf<Load<List<DouyinShareFriend>>?>(null)
         private set
     var douyinProfile by mutableStateOf<Load<DouyinProfile>?>(null)
+        private set
+    var douyinFolders by mutableStateOf<Load<List<DouyinFolder>>?>(null)
         private set
     var commentPosting by mutableStateOf(false)
         private set
@@ -673,8 +676,53 @@ class MobileViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    fun loadDouyinFolders(force: Boolean = false) {
+        val c = client ?: return
+        if (!isSignedIn(Mode.DOUYIN)) return
+        if (!force && douyinFolders is Load.Ready) return
+        douyinFolders = Load.Loading
+        viewModelScope.launch {
+            douyinFolders = runCatching { c.douyinFolders() }.fold({ Load.Ready(it) }, { Load.Failed(errorOf(it)) })
+        }
+    }
+
+    fun createDouyinFolder(rawName: String, onCreated: () -> Unit = {}) {
+        val c = client ?: return
+        val name = rawName.trim()
+        if (name.isEmpty()) return
+        viewModelScope.launch {
+            runCatching { c.createDouyinFolder(name) }
+                .onSuccess { created ->
+                    val cur = (douyinFolders as? Load.Ready)?.value.orEmpty()
+                    douyinFolders = Load.Ready(listOf(created) + cur)
+                    showToast("已新建抖音收藏夹「${created.name}」")
+                    onCreated()
+                }
+                .onFailure(::showError)
+        }
+    }
+
+    fun putVideoInDouyinFolder(videoId: String, folder: DouyinFolder, onDone: () -> Unit = {}) {
+        val c = client ?: return
+        if (videoId.isBlank()) return
+        viewModelScope.launch {
+            runCatching { c.putInDouyinFolder(videoId, folder) }
+                .onSuccess {
+                    playback.session?.let { s ->
+                        if (s.id == videoId) {
+                            playback.updateActions(s.actions.copy(collected = true))
+                        }
+                    }
+                    showToast("已收藏到「${folder.name}」")
+                    onDone()
+                }
+                .onFailure(::showError)
+        }
+    }
+
     fun openDouyinChat(chat: DouyinChat) {
         pauseInlineShortFeed()
+        loadDouyinEmojis()
         overlays.add(OverlayRoute.DouyinChatDetail(chat))
     }
 

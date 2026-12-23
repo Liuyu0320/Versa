@@ -71,6 +71,13 @@ type DouyinProfile struct {
 	Posts        []MediaCard `json:"posts"`
 }
 
+// DouyinFolder is one of the user's real Douyin cloud collection folders.
+type DouyinFolder struct {
+	ID    string `json:"id"`
+	Name  string `json:"name"`
+	Cover string `json:"cover"`
+}
+
 func (c *Core) dyAdapter() (*dyMode, error) {
 	a, err := c.modeLocked(ModeDouyin)
 	if err != nil {
@@ -336,4 +343,93 @@ func (c *Core) dyProfile(r *http.Request) (any, error) {
 		FollowStatus: u.FollowStatus,
 		Posts:        posts,
 	}, nil
+}
+
+// dyFolders is GET /api/v1/douyin/folders returning the user's real Douyin cloud collection folders.
+func (c *Core) dyFolders(*http.Request) (any, error) {
+	dm, err := c.dyAdapter()
+	if err != nil {
+		return nil, err
+	}
+	if !dm.signedIn() {
+		return nil, ErrNeedLogin("登录抖音后查看真实收藏夹")
+	}
+	raw, err := dm.c.CollectFolders()
+	if err != nil {
+		return nil, dyErr(err)
+	}
+	out := make([]DouyinFolder, 0, len(raw))
+	for _, f := range raw {
+		cover := ""
+		if len(f.Cover.URLs) > 0 {
+			cover = dm.e.ImageURL(ModeDouyin, f.Cover.URLs[0])
+		}
+		out = append(out, DouyinFolder{ID: f.ID, Name: f.Name, Cover: cover})
+	}
+	return out, nil
+}
+
+// dyCreateFolder is POST /api/v1/douyin/folders {name}.
+func (c *Core) dyCreateFolder(r *http.Request) (any, error) {
+	dm, err := c.dyAdapter()
+	if err != nil {
+		return nil, err
+	}
+	if !dm.signedIn() {
+		return nil, ErrNeedLogin("登录抖音后才能新建收藏夹")
+	}
+	var body struct {
+		Name string `json:"name"`
+	}
+	if err := decodeBody(r, &body); err != nil {
+		return nil, err
+	}
+	name := strings.TrimSpace(body.Name)
+	if name == "" {
+		return nil, errBadRequest("请输入收藏夹名称")
+	}
+	f, err := dm.c.CreateCollectFolder(name, false)
+	if err != nil {
+		return nil, dyErr(err)
+	}
+	cover := ""
+	if len(f.Cover.URLs) > 0 {
+		cover = dm.e.ImageURL(ModeDouyin, f.Cover.URLs[0])
+	}
+	return DouyinFolder{ID: f.ID, Name: f.Name, Cover: cover}, nil
+}
+
+// dyPutInFolder is POST /api/v1/douyin/folders/put {videoId, folderId, folderName, selectedIds}.
+func (c *Core) dyPutInFolder(r *http.Request) (any, error) {
+	dm, err := c.dyAdapter()
+	if err != nil {
+		return nil, err
+	}
+	if !dm.signedIn() {
+		return nil, ErrNeedLogin("登录抖音后才能收藏到收藏夹")
+	}
+	var body struct {
+		VideoID     string   `json:"videoId"`
+		FolderID    string   `json:"folderId"`
+		FolderName  string   `json:"folderName"`
+		SelectedIDs []string `json:"selectedIds"`
+	}
+	if err := decodeBody(r, &body); err != nil {
+		return nil, err
+	}
+	vid := strings.TrimSpace(body.VideoID)
+	fid := strings.TrimSpace(body.FolderID)
+	if vid == "" || fid == "" {
+		return nil, errBadRequest("缺少视频或收藏夹 ID")
+	}
+	// Ensure the video is saved in Douyin first before moving into a folder.
+	_ = dm.c.SetSaved(vid, 0, true)
+	sel := body.SelectedIDs
+	if len(sel) == 0 {
+		sel = []string{fid}
+	}
+	if err := dm.c.PutInCollectFolder(vid, dy.CollectFolder{ID: fid, Name: strings.TrimSpace(body.FolderName)}, sel); err != nil {
+		return nil, dyErr(err)
+	}
+	return map[string]bool{"ok": true}, nil
 }

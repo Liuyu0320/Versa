@@ -182,6 +182,12 @@ class ContractJsonTest {
         assertEquals(sReq, CoreJson.decodeFromString(DouyinShareSendReq.serializer(), CoreJson.encodeToString(DouyinShareSendReq.serializer(), sReq)))
         val prof = CoreJson.decodeFromString(DouyinProfile.serializer(), """{"secUid":"sec1","name":"创作者","followers":100}""")
         assertEquals(100, prof.followers)
+        val folder = CoreJson.decodeFromString(DouyinFolder.serializer(), """{"id":"f1","name":"学习","cover":""}""")
+        assertEquals("学习", folder.name)
+        val cfReq = DouyinCreateFolderReq("新文件夹")
+        assertEquals(cfReq, CoreJson.decodeFromString(DouyinCreateFolderReq.serializer(), CoreJson.encodeToString(DouyinCreateFolderReq.serializer(), cfReq)))
+        val pfReq = DouyinPutFolderReq("v1", "f1", "学习", listOf("f1"))
+        assertEquals(pfReq, CoreJson.decodeFromString(DouyinPutFolderReq.serializer(), CoreJson.encodeToString(DouyinPutFolderReq.serializer(), pfReq)))
     }
 
     @Test

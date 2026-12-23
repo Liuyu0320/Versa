@@ -276,6 +276,18 @@ class CoreClient(
     suspend fun douyinProfile(secUid: String): DouyinProfile =
         get(v1("douyin", "profile").addQueryParameter("secUid", secUid))
 
+    suspend fun douyinFolders(): List<DouyinFolder> = get(v1("douyin", "folders"))
+
+    suspend fun createDouyinFolder(name: String): DouyinFolder =
+        post(v1("douyin", "folders"), DouyinCreateFolderReq(name))
+
+    suspend fun putInDouyinFolder(videoId: String, folder: DouyinFolder) {
+        post<DouyinPutFolderReq, Unit>(
+            v1("douyin", "folders", "put"),
+            DouyinPutFolderReq(videoId, folder.id, folder.name, listOf(folder.id)),
+        )
+    }
+
     fun bridgeSocket(listener: WebSocketListener): WebSocket =
         http.newWebSocket(Request.Builder().url(v1("native", "bridge").build()).build(), listener)
 

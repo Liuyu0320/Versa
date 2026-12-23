@@ -183,6 +183,7 @@ fun ShortFeedPlayerContent(
 
     // Smooth finger-tracking vertical swipe physics (like native Douyin)
     val swipeOffsetY = remember { Animatable(0f) }
+    var doubleTapBurst by remember { mutableStateOf<Pair<Long, Offset>?>(null) }
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
 
@@ -295,11 +296,10 @@ fun ShortFeedPlayerContent(
                         var boosted = false
                         detectTapGestures(
                             onTap = { pb.togglePlayPause() },
-                            onDoubleTap = {
+                            onDoubleTap = { tapOffset ->
+                                doubleTapBurst = System.currentTimeMillis() to tapOffset
                                 if (session?.actions?.canLike == true && !session.actions.liked) {
                                     vm.interact(InteractAction.LIKE)
-                                } else {
-                                    pb.togglePlayPause()
                                 }
                             },
                             onLongPress = if (session != null) {
@@ -320,6 +320,15 @@ fun ShortFeedPlayerContent(
                             },
                         )
                     },
+            )
+        }
+
+        // Native Douyin double-tap floating red heart burst animation
+        doubleTapBurst?.let { (burstId, pos) ->
+            DouyinHeartBurstOverlay(
+                burstId = burstId,
+                center = pos,
+                onFinished = { if (doubleTapBurst?.first == burstId) doubleTapBurst = null },
             )
         }
 
@@ -498,19 +507,20 @@ fun ShortFeedPlayerContent(
                                 )
                             }
                         }
-                        if (actions.canFollow) {
+                        // Native Douyin rule: ONLY show the red '+' button when NOT yet followed; hide cleanly once followed!
+                        if (actions.canFollow && !actions.followed) {
                             Box(
                                 Modifier
                                     .align(Alignment.BottomCenter)
                                     .size(21.dp)
                                     .clip(CircleShape)
-                                    .background(if (actions.followed) Color(0xFF30D158) else Color(0xFFFE2C55))
+                                    .background(Color(0xFFFE2C55))
                                     .clickable { vm.interact(InteractAction.FOLLOW) },
                                 contentAlignment = Alignment.Center,
                             ) {
                                 Icon(
-                                    if (actions.followed) Icons.Filled.Check else Icons.Outlined.Add,
-                                    contentDescription = if (actions.followed) "已关注" else "关注",
+                                    Icons.Outlined.Add,
+                                    contentDescription = "关注",
                                     tint = Color.White,
                                     modifier = Modifier.size(13.dp),
                                 )
@@ -552,7 +562,7 @@ fun ShortFeedPlayerContent(
                     sheet = ShortSheet.COMMENTS
                 }
 
-                // Native rounded filled Star -> opens Collection Folders picker!
+                // Native rounded filled Star -> loads real Douyin cloud folders & opens Collection Folders picker!
                 if (!isHongguo) {
                     val inAnyFolder = card != null && vm.collectionFolders.any { f -> f.items.any { it.id == card.id && it.source == card.source } }
                     val collectedVisual = actions.collected || inAnyFolder
@@ -561,7 +571,10 @@ fun ShortFeedPlayerContent(
                         label = if (collectedVisual) "已收藏" else "收藏",
                         tint = if (collectedVisual) Color(0xFFFACE15) else Color(0xF5FFFFFF),
                         iconSize = 35.dp,
-                    ) { sheet = ShortSheet.COLLECT_FOLDERS }
+                    ) {
+                        if (activeMode == Mode.DOUYIN) vm.loadDouyinFolders(force = true)
+                        sheet = ShortSheet.COLLECT_FOLDERS
+                    }
                 }
 
                 // Share button right ABOVE Cast (in-Douyin friends/groups + system share + copy + download!)
@@ -916,18 +929,6 @@ private fun ShortSheetContent(
                     }
                 }
                 CupertinoHairline()
-                // Quick emoji bar + real working Douyin comment input composer
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    items(listOf("[赞]", "[玫瑰]", "[捂脸]", "[666]", "[比心]", "[哈哈]")) { em ->
-                        Surface(
-                            onClick = { commentInput += em },
-                            shape = RoundedCornerShape(12.dp),
-                            color = VersaColors.surfaceHigh,
-                        ) {
-                            Text(em, style = MaterialTheme.typography.labelSmall, color = VersaColors.textDim, modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp))
-                        }
-                    }
-                }
                 replyTarget?.let { (_, name) ->
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text("回复 @$name", style = MaterialTheme.typography.labelSmall, color = Color(0xFFFE2C55))
@@ -1188,69 +1189,159 @@ private fun ShortSheetContent(
                 }
             }
 
-            // Collection Folders Picker Sheet: choose folder(s) or create a new folder!
+            // Collection Folders Picker Sheet:
+            // - On Douyin: displays the user's REAL Douyin cloud collection folders (with real covers & cloud creation/save)!
+            // - On other platforms: uses local collection folders.
             ShortSheet.COLLECT_FOLDERS -> {
                 var newFolderName by remember { mutableStateOf("") }
-                val targetCard = card ?: MediaCard(
-                    source = s.source,
-                    id = s.id,
-                    title = s.title,
-                    author = s.author,
-                    cover = s.cover,
-                    durationSec = s.durationSec,
-                    isVertical = s.isVertical,
-                )
-                Text("选择收藏夹", style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold), color = VersaColors.text)
-                LazyColumn(Modifier.height(220.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    items(vm.collectionFolders, key = { it.id }) { folder ->
-                        val saved = vm.isCardInFolder(folder.id, targetCard)
-                        Row(
-                            Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(VersaColors.surfaceCard)
-                                .border(0.5.dp, if (saved) accent else VersaColors.glassBorder, RoundedCornerShape(12.dp))
-                                .clickable { vm.toggleCardInFolder(folder.id, targetCard) }
-                                .padding(horizontal = 14.dp, vertical = 12.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        ) {
-                            Icon(Icons.Outlined.Folder, contentDescription = null, tint = if (saved) accent else VersaColors.textDim)
-                            Column(Modifier.weight(1f)) {
-                                Text(folder.name, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold), color = VersaColors.text)
-                                Text("${folder.items.size} 个作品", style = MaterialTheme.typography.labelSmall, color = VersaColors.textDim)
+                if (s.source == Mode.DOUYIN) {
+                    Text("收藏到抖音收藏夹", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold), color = VersaColors.text)
+                    if (!vm.isSignedIn(Mode.DOUYIN)) {
+                        StatusView(
+                            message = "登录抖音账号后可同步真实云端收藏夹",
+                            actionLabel = "立即登录",
+                            onAction = { onDismiss(); vm.startLogin(Mode.DOUYIN) },
+                        )
+                    } else {
+                        Box(Modifier.fillMaxWidth().height(240.dp)) {
+                            when (val fl = vm.douyinFolders) {
+                                null, Load.Loading -> LoadingView("正在同步抖音收藏夹…")
+                                is Load.Failed -> StatusView(fl.error.message, actionLabel = "重试", onAction = { vm.loadDouyinFolders(force = true) })
+                                is Load.Ready -> if (fl.value.isEmpty()) {
+                                    StatusView("暂无自定义收藏夹，可在下方新建或直接默认收藏")
+                                } else {
+                                    LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        items(fl.value, key = { it.id }) { folder ->
+                                            Row(
+                                                Modifier
+                                                    .fillMaxWidth()
+                                                    .clip(RoundedCornerShape(12.dp))
+                                                    .background(VersaColors.surfaceCard)
+                                                    .border(0.5.dp, VersaColors.glassBorder, RoundedCornerShape(12.dp))
+                                                    .clickable {
+                                                        vm.putVideoInDouyinFolder(s.id, folder) { onDismiss() }
+                                                    }
+                                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                            ) {
+                                                Box(
+                                                    Modifier
+                                                        .size(44.dp)
+                                                        .clip(RoundedCornerShape(8.dp))
+                                                        .background(VersaColors.surfaceHigh),
+                                                    contentAlignment = Alignment.Center,
+                                                ) {
+                                                    if (folder.cover.isNotEmpty()) {
+                                                        CoverImage(folder.cover, Modifier.fillMaxSize())
+                                                    } else {
+                                                        Icon(Icons.Outlined.Folder, contentDescription = null, tint = VersaColors.textDim)
+                                                    }
+                                                }
+                                                Text(
+                                                    folder.name,
+                                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                                                    color = VersaColors.text,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                    modifier = Modifier.weight(1f),
+                                                )
+                                                Text("加入 ›", style = MaterialTheme.typography.labelMedium, color = Color(0xFFFE2C55))
+                                            }
+                                        }
+                                    }
+                                }
                             }
-                            if (saved) {
-                                Icon(Icons.Filled.Check, contentDescription = "已收藏", tint = accent)
+                        }
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            OutlinedTextField(
+                                value = newFolderName,
+                                onValueChange = { newFolderName = it.take(20) },
+                                placeholder = { Text("新建抖音收藏夹…") },
+                                singleLine = true,
+                                modifier = Modifier.weight(1f),
+                            )
+                            Button(
+                                onClick = {
+                                    if (newFolderName.isNotBlank()) {
+                                        vm.createDouyinFolder(newFolderName) { newFolderName = "" }
+                                    }
+                                },
+                                enabled = newFolderName.isNotBlank(),
+                                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFE2C55), contentColor = Color.White),
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier.height(52.dp),
+                            ) {
+                                Text("新建")
                             }
                         }
                     }
-                }
-                Row(
-                    Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    OutlinedTextField(
-                        value = newFolderName,
-                        onValueChange = { newFolderName = it.take(20) },
-                        placeholder = { Text("新建收藏夹名称…") },
-                        singleLine = true,
-                        modifier = Modifier.weight(1f),
+                } else {
+                    val targetCard = card ?: MediaCard(
+                        source = s.source,
+                        id = s.id,
+                        title = s.title,
+                        author = s.author,
+                        cover = s.cover,
+                        durationSec = s.durationSec,
+                        isVertical = s.isVertical,
                     )
-                    Button(
-                        onClick = {
-                            if (newFolderName.isNotBlank()) {
-                                vm.createCollectionFolder(newFolderName)
-                                newFolderName = ""
+                    Text("选择收藏夹", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold), color = VersaColors.text)
+                    LazyColumn(Modifier.height(220.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        items(vm.collectionFolders, key = { it.id }) { folder ->
+                            val saved = vm.isCardInFolder(folder.id, targetCard)
+                            Row(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(VersaColors.surfaceCard)
+                                    .border(0.5.dp, if (saved) accent else VersaColors.glassBorder, RoundedCornerShape(12.dp))
+                                    .clickable { vm.toggleCardInFolder(folder.id, targetCard) }
+                                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            ) {
+                                Icon(Icons.Outlined.Folder, contentDescription = null, tint = if (saved) accent else VersaColors.textDim)
+                                Column(Modifier.weight(1f)) {
+                                    Text(folder.name, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold), color = VersaColors.text)
+                                    Text("${folder.items.size} 个作品", style = MaterialTheme.typography.labelSmall, color = VersaColors.textDim)
+                                }
+                                if (saved) {
+                                    Icon(Icons.Filled.Check, contentDescription = "已收藏", tint = accent)
+                                }
                             }
-                        },
-                        enabled = newFolderName.isNotBlank(),
-                        colors = ButtonDefaults.buttonColors(containerColor = accent, contentColor = Color.White),
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier.height(52.dp),
+                        }
+                    }
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Text("新建")
+                        OutlinedTextField(
+                            value = newFolderName,
+                            onValueChange = { newFolderName = it.take(20) },
+                            placeholder = { Text("新建收藏夹名称…") },
+                            singleLine = true,
+                            modifier = Modifier.weight(1f),
+                        )
+                        Button(
+                            onClick = {
+                                if (newFolderName.isNotBlank()) {
+                                    vm.createCollectionFolder(newFolderName)
+                                    newFolderName = ""
+                                }
+                            },
+                            enabled = newFolderName.isNotBlank(),
+                            colors = ButtonDefaults.buttonColors(containerColor = accent, contentColor = Color.White),
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.height(52.dp),
+                        ) {
+                            Text("新建")
+                        }
                     }
                 }
             }
@@ -1469,4 +1560,47 @@ private fun SnapOpacitySlider(
             }
         }
     }
+}
+
+/** Native Douyin double-tap floating crimson heart burst animation at tap coordinates. */
+@Composable
+private fun DouyinHeartBurstOverlay(
+    burstId: Long,
+    center: Offset,
+    onFinished: () -> Unit,
+) {
+    val scale = remember(burstId) { Animatable(0.55f) }
+    val alpha = remember(burstId) { Animatable(1f) }
+    val rise = remember(burstId) { Animatable(0f) }
+    val tilt = remember(burstId) { if (burstId % 2L == 0L) -14f else 14f }
+
+    LaunchedEffect(burstId) {
+        launch { scale.animateTo(1.25f, spring(dampingRatio = 0.55f, stiffness = 500f)) }
+        launch {
+            kotlinx.coroutines.delay(220)
+            rise.animateTo(-72f, tween(340, easing = FastOutSlowInEasing))
+        }
+        launch {
+            kotlinx.coroutines.delay(220)
+            alpha.animateTo(0f, tween(340))
+            onFinished()
+        }
+    }
+
+    val halfPx = with(LocalDensity.current) { 46.dp.toPx() }
+    Icon(
+        imageVector = Icons.Rounded.Favorite,
+        contentDescription = null,
+        tint = Color(0xFFFE2C55),
+        modifier = Modifier
+            .size(92.dp)
+            .graphicsLayer {
+                translationX = center.x - halfPx
+                translationY = center.y - halfPx + rise.value
+                scaleX = scale.value
+                scaleY = scale.value
+                rotationZ = tilt
+                this.alpha = alpha.value
+            },
+    )
 }

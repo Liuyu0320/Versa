@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
@@ -30,13 +31,20 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.PlayArrow
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -59,6 +67,7 @@ import com.versa.mobile.ui.theme.VersaColors
 @Composable
 fun DouyinChatScreen(vm: MobileViewModel, chat: DouyinChat) {
     val listState = rememberLazyListState()
+    var inputText by remember(chat.id) { mutableStateOf("") }
     LaunchedEffect(chat.id, chat.messages.size) {
         if (chat.messages.isNotEmpty()) {
             listState.scrollToItem(chat.messages.lastIndex)
@@ -69,7 +78,8 @@ fun DouyinChatScreen(vm: MobileViewModel, chat: DouyinChat) {
         Modifier
             .fillMaxSize()
             .background(VersaColors.ground)
-            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal)),
+            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal))
+            .imePadding(),
     ) {
         // Native Douyin Chat top bar
         Row(
@@ -135,6 +145,38 @@ fun DouyinChatScreen(vm: MobileViewModel, chat: DouyinChat) {
                 itemsIndexed(chat.messages, key = { i, _ -> i }) { _, msg ->
                     DouyinChatMessageRow(vm, chat, msg)
                 }
+            }
+        }
+
+        // Native Douyin bottom chat input bar
+        CupertinoHairline()
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .background(VersaColors.surface)
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            OutlinedTextField(
+                value = inputText,
+                onValueChange = { inputText = it.take(300) },
+                placeholder = { Text("发送消息…", style = MaterialTheme.typography.bodySmall) },
+                singleLine = true,
+                shape = RoundedCornerShape(22.dp),
+                modifier = Modifier.weight(1f),
+            )
+            Button(
+                onClick = {
+                    inputText = ""
+                    vm.showToast("抖音网页接口暂仅支持查看私信与站内分享视频，文字回复请在抖音 App 中发送")
+                },
+                enabled = inputText.isNotBlank(),
+                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFE2C55), contentColor = Color.White),
+                shape = RoundedCornerShape(20.dp),
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+            ) {
+                Text("发送", fontWeight = FontWeight.Bold)
             }
         }
     }
