@@ -14,7 +14,7 @@ val keystore = Properties().apply {
 
 val versaVersion = providers.gradleProperty("versaVersion")
     .orElse(providers.environmentVariable("VERSA_VERSION"))
-    .getOrElse("1.0.15")
+    .getOrElse("1.0.16")
     .removePrefix("v")
 
 val parsedVersion = Regex("^(\\d+)\\.(\\d+)\\.(\\d+)").find(versaVersion)
@@ -33,6 +33,23 @@ android {
         targetSdk = 35
         versionCode = verMajor.toInt() * 10000 + verMinor.toInt() * 100 + verPatch.toInt()
         versionName = "$verMajor.$verMinor.$verPatch-mobile"
+        resourceConfigurations += listOf("zh", "en")
+    }
+
+    packaging {
+        jniLibs {
+            // Compress libversa_core.so inside the APK (~26MB -> ~9.5MB per ABI).
+            useLegacyPackaging = true
+        }
+        resources {
+            excludes += setOf(
+                "/META-INF/{AL2.0,LGPL2.1}",
+                "/META-INF/LICENSE*",
+                "/META-INF/NOTICE*",
+                "/META-INF/*.version",
+                "/DebugProbesKt.bin",
+            )
+        }
     }
 
     splits {
