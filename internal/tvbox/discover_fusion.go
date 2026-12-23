@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"regexp"
 	"strings"
 	"sync"
@@ -50,19 +51,35 @@ func (c *Client) fuseDiscover(ctx context.Context, catID string, page int, prima
 		})
 	}
 
-	// Global streaming hot charts (Apple TV / Hollywood & overseas streaming hits)
+	// Global streaming hot charts (Netflix + Apple TV / Hollywood & overseas hits)
 	switch catID {
 	case "movie_hot":
 		if page == 1 {
-			jobs = append(jobs, func(ctx context.Context) []DiscoverItem {
-				return fetchAppleTVDiscover(ctx, "tw", false, 14)
-			})
+			jobs = append(jobs,
+				func(ctx context.Context) []DiscoverItem { return fetchNetflixDiscover(ctx, c, false, 10) },
+				func(ctx context.Context) []DiscoverItem { return fetchAppleTVDiscover(ctx, "tw", false, 12) },
+			)
+		}
+	case "tv_hot":
+		if page == 1 {
+			jobs = append(jobs,
+				func(ctx context.Context) []DiscoverItem { return fetchNetflixDiscover(ctx, c, true, 12) },
+			)
+		}
+	case "tv_us":
+		if page == 1 {
+			jobs = append(jobs,
+				func(ctx context.Context) []DiscoverItem { return fetchNetflixDiscover(ctx, c, true, 14) },
+				func(ctx context.Context) []DiscoverItem { return fetchAppleTVDiscover(ctx, "us", true, 12) },
+			)
 		}
 	case "global_stream":
 		if page == 1 {
 			jobs = append(jobs,
-				func(ctx context.Context) []DiscoverItem { return fetchAppleTVDiscover(ctx, "tw", false, 24) },
-				func(ctx context.Context) []DiscoverItem { return fetchAppleTVDiscover(ctx, "us", true, 16) },
+				func(ctx context.Context) []DiscoverItem { return fetchNetflixDiscover(ctx, c, true, 16) },
+				func(ctx context.Context) []DiscoverItem { return fetchNetflixDiscover(ctx, c, false, 12) },
+				func(ctx context.Context) []DiscoverItem { return fetchAppleTVDiscover(ctx, "tw", false, 18) },
+				func(ctx context.Context) []DiscoverItem { return fetchAppleTVDiscover(ctx, "us", true, 14) },
 				func(ctx context.Context) []DiscoverItem {
 					items, _ := c.doubanShelf(ctx, true, "美剧", "recommend", 1)
 					return items
@@ -324,4 +341,293 @@ func fetchAppleTVDiscover(ctx context.Context, region string, isTV bool, limit i
 		})
 	}
 	return out
+}
+
+// interleaveDiscoverBuckets round-robin merges multiple DiscoverItem slices
+// while deduplicating by normalized title.
+func interleaveDiscoverBuckets(buckets [][]DiscoverItem) []DiscoverItem {
+	seen := make(map[string]bool)
+	var out []DiscoverItem
+	maxLen := 0
+	for _, b := range buckets {
+		if len(b) > maxLen {
+			maxLen = len(b)
+		}
+	}
+	for idx := 0; idx < maxLen; idx++ {
+		for _, b := range buckets {
+			if idx >= len(b) {
+				continue
+			}
+			it := b[idx]
+			k := NormalizeTitle(it.Title)
+			if k == "" || seen[k] {
+				continue
+			}
+			seen[k] = true
+			out = append(out, it)
+		}
+	}
+	return out
+}
+
+// searchMoodMultiPlatform concurrently queries Tencent Video, iQIYI, and
+// MangoTV for mood keywords so 气氛 shelves (悬疑烧脑, 科幻, 治愈, etc.) never
+// render empty when Douban rate-limits or returns no items.
+func searchMoodMultiPlatform(ctx context.Context, queries []string) []DiscoverItem {
+	// Pick up to 2 concise keywords for fast concurrent lookup.
+	var kws []string
+	for _, q := range queries {
+		q = strings.TrimSpace(q)
+		if q != "" {
+			kws = append(kws, q)
+			if len(kws) >= 2 {
+				break
+			}
+		}
+	}
+	if len(kws) == 0 {
+		return nil
+	}
+	primary := kws[0]
+	if len(kws) > 1 {
+		primary = kws[1] // e.g. for "悬疑烧脑", queries[1] is "悬疑" which yields far richer hits
+	}
+
+	buckets := make([][]DiscoverItem, 3)
+	var wg sync.WaitGroup
+	wg.Add(3)
+
+	go func() {
+		defer wg.Done()
+		sCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+		defer cancel()
+		clips, _, err := tencent.New().Search(sCtx, primary, 1)
+		if err != nil {
+			return
+		}
+		items := make([]DiscoverItem, 0, min(14, len(clips)))
+		for i, cl := range clips {
+			if i >= 14 {
+				break
+			}
+			if strings.TrimSpace(cl.Title) == "" || strings.TrimSpace(cl.CoverURL) == "" {
+				continue
+			}
+			items = append(items, DiscoverItem{
+				Source:   "tencent",
+				ID:       cl.ClipID,
+				Title:    cl.Title,
+				CoverURL: cl.CoverURL,
+				Overview: cl.Subtitle,
+				IsTV:     true,
+			})
+		}
+		buckets[0] = items
+	}()
+
+	go func() {
+		defer wg.Done()
+		sCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+		defer cancel()
+		clips, _, err := iqiyi.New().Search(sCtx, primary, 1)
+		if err != nil {
+			return
+		}
+		items := make([]DiscoverItem, 0, min(14, len(clips)))
+		for i, cl := range clips {
+			if i >= 14 {
+				break
+			}
+			if strings.TrimSpace(cl.Title) == "" || strings.TrimSpace(cl.CoverURL) == "" {
+				continue
+			}
+			items = append(items, DiscoverItem{
+				Source:   "iqiyi",
+				ID:       cl.ClipID,
+				Title:    cl.Title,
+				CoverURL: cl.CoverURL,
+				Overview: cl.Subtitle,
+				IsTV:     true,
+			})
+		}
+		buckets[1] = items
+	}()
+
+	go func() {
+		defer wg.Done()
+		sCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+		defer cancel()
+		clips, err := mgtv.NewClient().Search(sCtx, primary)
+		if err != nil {
+			return
+		}
+		items := make([]DiscoverItem, 0, min(14, len(clips)))
+		for i, cl := range clips {
+			if i >= 14 {
+				break
+			}
+			if strings.TrimSpace(cl.Title) == "" || strings.TrimSpace(cl.CoverURL) == "" {
+				continue
+			}
+			items = append(items, DiscoverItem{
+				Source:   "mgtv",
+				ID:       cl.ClipID,
+				Title:    cl.Title,
+				CoverURL: cl.CoverURL,
+				Overview: cl.Subtitle,
+				IsTV:     true,
+			})
+		}
+		buckets[2] = items
+	}()
+
+	wg.Wait()
+	return interleaveDiscoverBuckets(buckets)
+}
+
+type netflixSeed struct {
+	zhTitle string
+	enQuery string
+	year    string
+	score   string
+}
+
+var netflixTVSeeds = []netflixSeed{
+	{"怪奇物语", "Stranger Things", "2025", "9.1"},
+	{"鱿鱼游戏", "Squid Game", "2025", "8.2"},
+	{"星期三", "Wednesday", "2025", "8.3"},
+	{"三体", "3 Body Problem", "2024", "7.8"},
+	{"黑镜", "Black Mirror", "2025", "8.9"},
+	{"纸钞屋", "Money Heist", "2021", "8.6"},
+	{"暗黑", "Dark Netflix", "2020", "9.2"},
+	{"爱，死亡和机器人", "Love Death Robots", "2025", "9.0"},
+	{"黑暗荣耀", "The Glory", "2023", "8.9"},
+	{"弥留之国的爱丽丝", "Alice in Borderland", "2025", "8.4"},
+	{"怒呛人生", "Beef", "2023", "8.7"},
+	{"毒枭", "Narcos", "2017", "9.3"},
+	{"王冠", "The Crown", "2023", "9.2"},
+	{"猎魔人", "The Witcher", "2023", "7.9"},
+}
+
+var netflixMovieSeeds = []netflixSeed{
+	{"利刃出鞘：玻璃洋葱", "Glass Onion", "2022", "7.5"},
+	{"惊天营救", "Extraction", "2023", "7.4"},
+	{"不要抬头", "Don't Look Up", "2021", "7.6"},
+	{"西线无战事", "All Quiet on the Western Front", "2022", "8.5"},
+	{"爱尔兰人", "The Irishman", "2019", "8.8"},
+	{"红色通缉令", "Red Notice", "2021", "6.8"},
+	{"灰影人", "The Gray Man", "2022", "6.9"},
+	{"亚当计划", "The Adam Project", "2022", "7.0"},
+	{"罗马", "Roma Alfonso Cuaron", "2018", "8.2"},
+	{"婚姻故事", "Marriage Story", "2019", "8.6"},
+}
+
+// fetchNetflixDiscover returns hot Netflix series or movies: first querying
+// Douban's live Netflix tag, and seamlessly supplementing with HD poster lookups
+// from Apple iTunes Search when Douban is rate-limited or sparse.
+func fetchNetflixDiscover(ctx context.Context, c *Client, isTV bool, limit int) []DiscoverItem {
+	var out []DiscoverItem
+	seen := make(map[string]bool)
+
+	if c != nil {
+		if items, err := c.doubanShelf(ctx, isTV, "Netflix", "recommend", 1); err == nil {
+			for _, it := range items {
+				it.Source = "netflix"
+				k := NormalizeTitle(it.Title)
+				if k != "" && !seen[k] {
+					seen[k] = true
+					out = append(out, it)
+					if len(out) >= limit {
+						return out
+					}
+				}
+			}
+		}
+	}
+
+	seeds := netflixMovieSeeds
+	mediaType := "movie"
+	if isTV {
+		seeds = netflixTVSeeds
+		mediaType = "tvShow"
+	}
+	need := limit - len(out)
+	if need <= 0 {
+		return out
+	}
+	if need > len(seeds) {
+		need = len(seeds)
+	}
+
+	// Concurrently resolve crisp 600x900/600x600 posters via iTunes Search API.
+	resolved := make([]DiscoverItem, need)
+	var wg sync.WaitGroup
+	sem := make(chan struct{}, 6)
+	cli := &http.Client{Timeout: 5 * time.Second}
+	for i := 0; i < need; i++ {
+		i := i
+		sd := seeds[i]
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			sem <- struct{}{}
+			defer func() { <-sem }()
+			cover := lookupITunesPoster(ctx, cli, sd.enQuery, mediaType, isTV)
+			if cover == "" {
+				return
+			}
+			resolved[i] = DiscoverItem{
+				Source:   "netflix",
+				ID:       "nf:" + sd.enQuery,
+				Title:    sd.zhTitle,
+				CoverURL: cover,
+				Year:     sd.year,
+				Score: sd.score,
+				IsTV:  isTV,
+			}
+		}()
+	}
+	wg.Wait()
+	for _, it := range resolved {
+		if it.Title == "" {
+			continue
+		}
+		k := NormalizeTitle(it.Title)
+		if !seen[k] {
+			seen[k] = true
+			out = append(out, it)
+			if len(out) >= limit {
+				break
+			}
+		}
+	}
+	return out
+}
+
+func lookupITunesPoster(ctx context.Context, cli *http.Client, term, mediaType string, isTV bool) string {
+	endpoint := fmt.Sprintf("https://itunes.apple.com/search?term=%s&media=%s&limit=1&country=us",
+		url.QueryEscape(term), url.QueryEscape(mediaType))
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
+	if err != nil {
+		return ""
+	}
+	req.Header.Set("User-Agent", DefaultUserAgent)
+	resp, err := cli.Do(req)
+	if err != nil {
+		return ""
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return ""
+	}
+	var payload struct {
+		Results []struct {
+			ArtworkUrl100 string `json:"artworkUrl100"`
+		} `json:"results"`
+	}
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 256<<10)).Decode(&payload); err != nil || len(payload.Results) == 0 {
+		return ""
+	}
+	return upgradeAppleTVCover(payload.Results[0].ArtworkUrl100, isTV)
 }

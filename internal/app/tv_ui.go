@@ -1149,6 +1149,8 @@ func tvDiscoverSource(src string) string {
 		return "芒果"
 	case "appletv":
 		return "Apple TV"
+	case "netflix":
+		return "Netflix"
 	default:
 		return "豆瓣"
 	}

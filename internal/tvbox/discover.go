@@ -181,7 +181,15 @@ func (c *Client) SearchDiscover(ctx context.Context, query string, tmdbKey strin
 	for _, q := range queries {
 		jobs = append(jobs, func(ctx context.Context) ([]DiscoverItem, error) { return c.doubanSuggest(ctx, q) })
 	}
-	return runDiscoverJobs(ctx, jobs)
+	items, err := runDiscoverJobs(ctx, jobs)
+	if c.doubanBase == "" && c.tmdbBase == "" {
+		extra := searchMoodMultiPlatform(ctx, queries)
+		if len(extra) > 0 {
+			items = interleaveDiscoverBuckets([][]DiscoverItem{items, extra})
+			return items, nil
+		}
+	}
+	return items, err
 }
 
 type discoverJob func(context.Context) ([]DiscoverItem, error)

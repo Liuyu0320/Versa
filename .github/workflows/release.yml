@@ -30,7 +30,7 @@ jobs:
           $tag = $env:GITHUB_REF_NAME
           if (-not $tag -or -not $tag.StartsWith("v")) { $tag = "v1.0.2" }
           $ver = $tag.TrimStart("v")
-          go build -ldflags "-H=windowsgui -X douyin/internal/app.BuildVersion=$ver" -o Versa.exe .
+          go build -trimpath -ldflags "-s -w -H=windowsgui -X douyin/internal/app.BuildVersion=$ver" -o Versa.exe .
           Get-Item Versa.exe | Select-Object Name, Length
 
       - name: Publish GitHub Release
