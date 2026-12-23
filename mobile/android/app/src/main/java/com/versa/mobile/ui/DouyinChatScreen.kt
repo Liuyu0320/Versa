@@ -278,8 +278,9 @@ private fun DouyinChatMessageRow(vm: MobileViewModel, chat: DouyinChat, msg: Dou
                                 )
                                 .padding(horizontal = 13.dp, vertical = 9.dp),
                         ) {
-                            Text(
+                            DouyinRichText(
                                 text = msg.text.ifBlank { "[消息]" },
+                                emojis = vm.douyinEmojis,
                                 style = MaterialTheme.typography.bodyMedium.copy(lineHeight = 20.sp),
                                 color = if (msg.mine) Color.White else VersaColors.text,
                             )

@@ -4,11 +4,16 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -99,6 +104,7 @@ import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -123,6 +129,9 @@ import com.versa.mobile.core.PlaySession
 import com.versa.mobile.ui.BottomScrim
 import com.versa.mobile.ui.CoverImage
 import com.versa.mobile.ui.CupertinoHairline
+import com.versa.mobile.ui.DouyinCommentBubbleIcon
+import com.versa.mobile.ui.DouyinRichText
+import com.versa.mobile.ui.DouyinShareArrowIcon
 import com.versa.mobile.ui.InPlayerCastBanner
 import com.versa.mobile.ui.Load
 import com.versa.mobile.ui.LoadingView
@@ -181,23 +190,31 @@ fun ShortFeedPlayerContent(
     val showHud = !vm.inPictureInPicture && !lock.locked && !clean
     val textShadow = remember { Shadow(Color(0xB3000000), Offset(0f, 1.5f), 4f) }
 
-    // Smooth finger-tracking vertical swipe physics (like native Douyin)
+    // Preload Douyin official emoji map early so comments render real emojis instantly
+    LaunchedEffect(activeMode) {
+        if (activeMode == Mode.DOUYIN) vm.loadDouyinEmojis()
+    }
+
+    // Smooth finger-tracking head-to-tail vertical swipe physics (like native Douyin)
     val swipeOffsetY = remember { Animatable(0f) }
     var doubleTapBurst by remember { mutableStateOf<Pair<Long, Offset>?>(null) }
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
+    val queue = vm.playbackQueue
+    val prevCard = queue?.cards?.getOrNull(queue.index - 1)
+    val nextCard = queue?.cards?.getOrNull(queue.index + 1)
 
-    // Gently settle incoming video whenever the active card/session switches
-    LaunchedEffect(card?.id, session?.sessionId) {
+    // Ensure offset resets cleanly if video changes externally
+    LaunchedEffect(card?.id) {
         if (swipeOffsetY.value != 0f) {
-            swipeOffsetY.animateTo(0f, spring(dampingRatio = 0.88f, stiffness = 460f))
+            swipeOffsetY.snapTo(0f)
         }
     }
 
     BoxWithConstraints(Modifier.fillMaxSize().background(Color.Black)) {
         val portrait = maxHeight >= maxWidth
         val stageHeightPx = with(density) { maxHeight.toPx().coerceAtLeast(1f) }
-        val swipeThresholdPx = with(density) { 88.dp.toPx() }
+        val swipeThresholdPx = stageHeightPx * 0.22f
         val commentsOpen = sheet == ShortSheet.COMMENTS
         val videoHeightFraction by animateFloatAsState(
             targetValue = if (commentsOpen) 0.36f else 1f,
@@ -205,9 +222,23 @@ fun ShortFeedPlayerContent(
             label = "commentsVideoShift",
         )
         val touchScale = if (commentsOpen) VideoScale.FIT else if (portrait) touchShortVideoScale(maxWidth, maxHeight, pb.videoAspect) else VideoScale.FIT
+        val dragAlpha = (1f - (kotlin.math.abs(swipeOffsetY.value) / stageHeightPx) * 1.35f).coerceIn(0.25f, 1f)
 
-        // Video stage moves smoothly with user's finger during vertical swipe AND shifts cleanly
-        // into the upper 36% area when Comments are open so the video is never blocked!
+        // Head-to-tail 3-page continuous vertical stage:
+        // - Previous video sits directly ABOVE at (-stageHeightPx + swipeOffsetY)
+        // - Current video sits at (swipeOffsetY)
+        // - Next video sits directly BELOW at (+stageHeightPx + swipeOffsetY)
+        // ZERO black gap while dragging or settling!
+        if (!commentsOpen && prevCard != null && swipeOffsetY.value > 1f) {
+            AdjacentShortCardStage(
+                card = prevCard,
+                coverUrl = LocalCoverUrl.current(prevCard),
+                modifier = Modifier
+                    .matchParentSize()
+                    .graphicsLayer { translationY = -stageHeightPx + swipeOffsetY.value },
+            )
+        }
+
         Box(
             Modifier
                 .align(Alignment.TopCenter)
@@ -232,6 +263,16 @@ fun ShortFeedPlayerContent(
             }
         }
 
+        if (!commentsOpen && nextCard != null && swipeOffsetY.value < -1f) {
+            AdjacentShortCardStage(
+                card = nextCard,
+                coverUrl = LocalCoverUrl.current(nextCard),
+                modifier = Modifier
+                    .matchParentSize()
+                    .graphicsLayer { translationY = stageHeightPx + swipeOffsetY.value },
+            )
+        }
+
         DanmakuOverlay(
             pb = pb,
             settings = vm.settings,
@@ -253,42 +294,53 @@ fun ShortFeedPlayerContent(
                 .padding(bottom = if (showHud) 120.dp else 28.dp),
         )
 
-        // Interactive vertical drag + tap/double-tap/long-press gesture layer
+        // Interactive head-to-tail vertical drag (with VelocityTracker fast-flick + rubber-band bounds)
         if (!vm.inPictureInPicture && !lock.locked) {
             Box(
                 Modifier
                     .matchParentSize()
-                    .pointerInput(session?.sessionId, card?.id, stageHeightPx) {
+                    .pointerInput(session?.sessionId, card?.id, stageHeightPx, prevCard?.id, nextCard?.id) {
+                        val velocityTracker = VelocityTracker()
                         detectVerticalDragGestures(
+                            onDragStart = { velocityTracker.resetTracking() },
                             onDragEnd = {
                                 val current = swipeOffsetY.value
+                                val velocityY = velocityTracker.calculateVelocity().y
+                                val canNext = nextCard != null || (session != null && session.episodes.size > 1)
+                                val canPrev = prevCard != null || (session != null && session.episodes.size > 1)
                                 val step = when {
-                                    current <= -swipeThresholdPx -> +1
-                                    current >= swipeThresholdPx -> -1
+                                    canNext && (current <= -swipeThresholdPx || (velocityY < -650f && current < -18f)) -> +1
+                                    canPrev && (current >= swipeThresholdPx || (velocityY > 650f && current > 18f)) -> -1
                                     else -> 0
                                 }
                                 scope.launch {
                                     if (step != 0) {
-                                        val exitTarget = if (step > 0) -stageHeightPx * 0.42f else stageHeightPx * 0.42f
-                                        swipeOffsetY.animateTo(exitTarget, tween(130, easing = FastOutSlowInEasing))
+                                        // Slide seamlessly all the way to full screen so the adjacent card fills 100% BEFORE switching!
+                                        val fullTarget = if (step > 0) -stageHeightPx else stageHeightPx
+                                        swipeOffsetY.animateTo(fullTarget, tween(210, easing = FastOutSlowInEasing))
                                         vm.shortStep(step)
-                                        swipeOffsetY.snapTo(if (step > 0) stageHeightPx * 0.24f else -stageHeightPx * 0.24f)
-                                        swipeOffsetY.animateTo(0f, spring(dampingRatio = 0.88f, stiffness = 460f))
+                                        swipeOffsetY.snapTo(0f)
                                     } else {
-                                        swipeOffsetY.animateTo(0f, spring(dampingRatio = 0.84f, stiffness = 420f))
+                                        swipeOffsetY.animateTo(0f, spring(dampingRatio = 0.86f, stiffness = 440f))
                                     }
                                 }
                             },
                             onDragCancel = {
                                 scope.launch {
-                                    swipeOffsetY.animateTo(0f, spring(dampingRatio = 0.84f, stiffness = 420f))
+                                    swipeOffsetY.animateTo(0f, spring(dampingRatio = 0.86f, stiffness = 440f))
                                 }
                             },
-                        ) { _, dragAmount ->
+                        ) { change, dragAmount ->
+                            velocityTracker.addPosition(change.uptimeMillis, change.position)
                             scope.launch {
-                                val next = (swipeOffsetY.value + dragAmount * 0.92f)
-                                    .coerceIn(-stageHeightPx * 0.65f, stageHeightPx * 0.65f)
-                                swipeOffsetY.snapTo(next)
+                                val raw = swipeOffsetY.value + dragAmount
+                                // Smooth rubber-band resistance at top/bottom boundary when no adjacent card exists
+                                val clamped = when {
+                                    raw > 0f && prevCard == null -> (swipeOffsetY.value + dragAmount * 0.28f).coerceIn(0f, stageHeightPx * 0.25f)
+                                    raw < 0f && nextCard == null -> (swipeOffsetY.value + dragAmount * 0.28f).coerceIn(-stageHeightPx * 0.25f, 0f)
+                                    else -> raw.coerceIn(-stageHeightPx, stageHeightPx)
+                                }
+                                swipeOffsetY.snapTo(clamped)
                             }
                         }
                     }
@@ -343,17 +395,22 @@ fun ShortFeedPlayerContent(
                 strokeWidth = 2.5.dp,
                 modifier = Modifier.align(Alignment.Center).size(34.dp),
             )
-        } else if (!pb.isPlaying && session != null && !lock.locked) {
+        }
+        AnimatedVisibility(
+            visible = !waitingFirstFrame && !pb.buffering && !pb.isPlaying && session != null && !lock.locked && !commentsOpen,
+            enter = fadeIn(tween(140)) + scaleIn(spring(dampingRatio = 0.72f, stiffness = 460f), initialScale = 0.82f),
+            exit = fadeOut(tween(110)) + scaleOut(tween(110), targetScale = 0.88f),
+            modifier = Modifier.align(Alignment.Center),
+        ) {
             Box(
                 Modifier
-                    .align(Alignment.Center)
                     .size(66.dp)
                     .clip(CircleShape)
-                    .background(Color(0x4D000000))
+                    .background(Color(0x45000000))
                     .clickable { pb.togglePlayPause() },
                 contentAlignment = Alignment.Center,
             ) {
-                Icon(Icons.Outlined.PlayArrow, contentDescription = "继续播放", tint = Color(0xEEFFFFFF), modifier = Modifier.size(44.dp))
+                Icon(Icons.Outlined.PlayArrow, contentDescription = "继续播放", tint = Color(0xE6FFFFFF), modifier = Modifier.size(46.dp))
             }
         }
 
@@ -475,7 +532,8 @@ fun ShortFeedPlayerContent(
                         if (embedded) Modifier
                         else Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.End)),
                     )
-                    .padding(end = 10.dp, bottom = railBottomPad),
+                    .padding(end = 10.dp, bottom = railBottomPad)
+                    .graphicsLayer { alpha = dragAlpha },
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(15.dp),
             ) {
@@ -539,27 +597,33 @@ fun ShortFeedPlayerContent(
                     ) { sheet = ShortSheet.COLLECT_FOLDERS }
                 }
 
-                // Native rounded filled Heart
+                // Native rounded filled Heart with tactile spring bounce on like
+                val heartScale by animateFloatAsState(
+                    targetValue = if (actions.liked) 1.0f else 0.99f,
+                    animationSpec = spring(dampingRatio = 0.45f, stiffness = 420f),
+                    label = "heartBounce",
+                )
                 ShortActionIcon(
                     icon = Icons.Rounded.Favorite,
                     label = if (actions.likeCount > 0) formatCount(actions.likeCount) else "赞",
                     tint = if (actions.liked) Color(0xFFFE2C55) else Color(0xF5FFFFFF),
-                    iconSize = 35.dp,
+                    iconSize = 36.dp,
+                    scale = heartScale,
                 ) {
                     if (actions.canLike) vm.interact(InteractAction.LIKE)
                     else vm.showToast("登录后可点赞")
                 }
 
-                // Native rounded filled Comment bubble
-                ShortActionIcon(
-                    icon = Icons.Rounded.ChatBubble,
+                // Native Douyin rounded 3-dot Comment bubble
+                ShortCustomAction(
                     label = if (actions.commentCount > 0) formatCount(actions.commentCount) else "评论",
-                    tint = Color(0xF5FFFFFF),
-                    iconSize = 31.dp,
+                    onClick = {
+                        if (activeMode == Mode.DOUYIN) vm.loadDouyinComments(session.id)
+                        else vm.loadComments()
+                        sheet = ShortSheet.COMMENTS
+                    },
                 ) {
-                    if (activeMode == Mode.DOUYIN) vm.loadDouyinComments(session.id)
-                    else vm.loadComments()
-                    sheet = ShortSheet.COMMENTS
+                    DouyinCommentBubbleIcon(tint = Color(0xF5FFFFFF), size = 33.dp)
                 }
 
                 // Native rounded filled Star -> loads real Douyin cloud folders & opens Collection Folders picker!
@@ -570,22 +634,22 @@ fun ShortFeedPlayerContent(
                         icon = Icons.Rounded.Star,
                         label = if (collectedVisual) "已收藏" else "收藏",
                         tint = if (collectedVisual) Color(0xFFFACE15) else Color(0xF5FFFFFF),
-                        iconSize = 35.dp,
+                        iconSize = 36.dp,
                     ) {
                         if (activeMode == Mode.DOUYIN) vm.loadDouyinFolders(force = true)
                         sheet = ShortSheet.COLLECT_FOLDERS
                     }
                 }
 
-                // Share button right ABOVE Cast (in-Douyin friends/groups + system share + copy + download!)
-                ShortActionIcon(
-                    icon = Icons.Rounded.Share,
+                // Native Douyin curved forward-share arrow icon!
+                ShortCustomAction(
                     label = "分享",
-                    tint = Color(0xF5FFFFFF),
-                    iconSize = 30.dp,
+                    onClick = {
+                        if (activeMode == Mode.DOUYIN) vm.loadDouyinShareFriends()
+                        sheet = ShortSheet.SHARE
+                    },
                 ) {
-                    if (activeMode == Mode.DOUYIN) vm.loadDouyinShareFriends()
-                    sheet = ShortSheet.SHARE
+                    DouyinShareArrowIcon(tint = Color(0xF5FFFFFF), size = 33.dp)
                 }
 
                 if (session.episodes.size > 1) {
@@ -771,11 +835,81 @@ fun ShortFeedPlayerContent(
 }
 
 @Composable
+private fun AdjacentShortCardStage(
+    card: MediaCard,
+    coverUrl: String,
+    modifier: Modifier = Modifier,
+) {
+    val textShadow = remember { Shadow(Color(0xB3000000), Offset(0f, 1.5f), 4f) }
+    Box(modifier.background(Color.Black)) {
+        if (coverUrl.isNotEmpty()) {
+            CoverImage(coverUrl, Modifier.matchParentSize(), contentScale = ContentScale.Crop)
+        }
+        Column(
+            Modifier
+                .align(Alignment.BottomStart)
+                .fillMaxWidth()
+                .background(BottomScrim)
+                .padding(start = 14.dp, end = 78.dp, top = 28.dp, bottom = 22.dp),
+            verticalArrangement = Arrangement.spacedBy(5.dp),
+        ) {
+            if (card.author.isNotEmpty()) {
+                Text(
+                    text = "@${card.author}",
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold, fontSize = 16.sp, shadow = textShadow),
+                    color = Color.White,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            if (card.title.isNotEmpty()) {
+                Text(
+                    text = card.title,
+                    style = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.sp, lineHeight = 20.sp, shadow = textShadow),
+                    color = Color(0xF5FFFFFF),
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ShortCustomAction(
+    label: String,
+    onClick: () -> Unit,
+    iconContent: @Composable () -> Unit,
+) {
+    val shadow = remember { Shadow(Color(0xC0000000), Offset(0f, 1.5f), 4f) }
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = Modifier
+            .clip(RoundedCornerShape(12.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 4.dp, vertical = 1.dp),
+    ) {
+        iconContent()
+        Spacer(Modifier.height(2.dp))
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall.copy(
+                fontSize = 11.sp,
+                fontWeight = FontWeight.SemiBold,
+                shadow = shadow,
+            ),
+            color = Color.White,
+        )
+    }
+}
+
+@Composable
 private fun ShortActionIcon(
     icon: ImageVector,
     label: String,
     tint: Color = Color.White,
     iconSize: Dp = 30.dp,
+    scale: Float = 1f,
     onClick: () -> Unit,
 ) {
     val shadow = remember { Shadow(Color(0xC0000000), Offset(0f, 1.5f), 4f) }
@@ -786,7 +920,10 @@ private fun ShortActionIcon(
             .clickable(onClick = onClick)
             .padding(horizontal = 4.dp, vertical = 1.dp),
     ) {
-        Box(contentAlignment = Alignment.Center) {
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier.graphicsLayer { scaleX = scale; scaleY = scale },
+        ) {
             // Subtle dark silhouette offset behind filled icon for native Douyin depth over bright video
             Icon(
                 icon,
@@ -1377,8 +1514,6 @@ private fun ShareActionTile(
     }
 }
 
-private val EMOJI_TOKEN_REGEX = Regex("\\[[^\\[\\]]{1,12}]")
-
 /**
  * Renders one Douyin comment with real inline official `[表情]` images AND any attached
  * comment sticker/photo images underneath.
@@ -1390,41 +1525,6 @@ private fun DouyinCommentItemRow(
     onAvatarClick: () -> Unit,
     onReply: () -> Unit,
 ) {
-    val inlineMap = remember(cm.text, emojis) {
-        if (emojis.isEmpty()) emptyMap()
-        else {
-            val found = LinkedHashMap<String, InlineTextContent>()
-            EMOJI_TOKEN_REGEX.findAll(cm.text).forEach { m ->
-                val token = m.value
-                val url = emojis[token]
-                if (!url.isNullOrBlank() && !found.containsKey(token)) {
-                    found[token] = InlineTextContent(
-                        Placeholder(width = 18.sp, height = 18.sp, placeholderVerticalAlign = PlaceholderVerticalAlign.Center),
-                    ) {
-                        CoverImage(url, Modifier.fillMaxSize())
-                    }
-                }
-            }
-            found
-        }
-    }
-    val annotatedText = remember(cm.text, inlineMap) {
-        buildAnnotatedString {
-            var cursor = 0
-            EMOJI_TOKEN_REGEX.findAll(cm.text).forEach { m ->
-                if (m.range.first > cursor) append(cm.text.substring(cursor, m.range.first))
-                val token = m.value
-                if (inlineMap.containsKey(token)) {
-                    appendInlineContent(token, token)
-                } else {
-                    append(token)
-                }
-                cursor = m.range.last + 1
-            }
-            if (cursor < cm.text.length) append(cm.text.substring(cursor))
-        }
-    }
-
     Row(
         Modifier
             .fillMaxWidth()
@@ -1455,9 +1555,9 @@ private fun DouyinCommentItemRow(
                 overflow = TextOverflow.Ellipsis,
             )
             if (cm.text.isNotEmpty()) {
-                Text(
-                    text = annotatedText,
-                    inlineContent = inlineMap,
+                DouyinRichText(
+                    text = cm.text,
+                    emojis = emojis,
                     style = MaterialTheme.typography.bodyMedium.copy(lineHeight = 20.sp),
                     color = VersaColors.text,
                 )
