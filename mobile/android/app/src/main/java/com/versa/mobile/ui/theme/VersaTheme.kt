@@ -42,6 +42,118 @@ enum class AppThemeStyle(
     val previewAccent: Color,
     val palette: VersaPalette,
 ) {
+    // --- Light Themes (Daytime / Bright) ---
+    PORCELAIN_LIGHT(
+        id = "porcelain_light",
+        title = "极净瓷白",
+        subtitle = "经典清爽日间白，随各平台自动切换高亮色",
+        previewAccent = Color(0xFFFB7299),
+        palette = VersaPalette(
+            isLight = true,
+            ground = Color(0xFFF3F4F7),
+            surface = Color(0xFFFFFFFF),
+            surfaceCard = Color(0xFFFFFFFF),
+            surfaceHigh = Color(0xFFEBECEF),
+            pillFill = Color(0xFFDDE0E7),
+            glass = Color(0xF5FFFFFF),
+            glassBorder = Color(0x16000000),
+            separator = Color(0x18000000),
+            outline = Color(0x26000000),
+            text = Color(0xFF18191C),
+            textDim = Color(0xFF61666D),
+            textFaint = Color(0xFF9499A0),
+        ),
+    ),
+    SAKURA_LIGHT(
+        id = "sakura_light",
+        title = "樱花粉雾",
+        subtitle = "柔和淡樱浅底，轻盈甜美 B 站风",
+        previewAccent = Color(0xFFFB7299),
+        palette = VersaPalette(
+            isLight = true,
+            ground = Color(0xFFFFF5F8),
+            surface = Color(0xFFFFFFFF),
+            surfaceCard = Color(0xFFFFFFFF),
+            surfaceHigh = Color(0xFFFCE7EE),
+            pillFill = Color(0xFFF8D0DE),
+            glass = Color(0xF5FFFDFE),
+            glassBorder = Color(0x1EFB7299),
+            separator = Color(0x20FB7299),
+            outline = Color(0x30FB7299),
+            text = Color(0xFF26171D),
+            textDim = Color(0xFF7A5A66),
+            textFaint = Color(0xFFA88994),
+            accentOverride = Color(0xFFFB7299),
+        ),
+    ),
+    SKY_LIGHT(
+        id = "sky_light",
+        title = "晴空天蓝",
+        subtitle = "通透海盐浅蓝底，清爽明亮耐看",
+        previewAccent = Color(0xFF2563EB),
+        palette = VersaPalette(
+            isLight = true,
+            ground = Color(0xFFF0F6FF),
+            surface = Color(0xFFFFFFFF),
+            surfaceCard = Color(0xFFFFFFFF),
+            surfaceHigh = Color(0xFFE1EDFE),
+            pillFill = Color(0xFFCADDFC),
+            glass = Color(0xF5FAFCFF),
+            glassBorder = Color(0x1E2563EB),
+            separator = Color(0x1F2563EB),
+            outline = Color(0x302563EB),
+            text = Color(0xFF131D30),
+            textDim = Color(0xFF536687),
+            textFaint = Color(0xFF8A9BB8),
+            accentOverride = Color(0xFF2563EB),
+        ),
+    ),
+    MINT_LIGHT(
+        id = "mint_light",
+        title = "青柠薄荷",
+        subtitle = "清透护眼薄荷白，久看轻松不刺眼",
+        previewAccent = Color(0xFF059669),
+        palette = VersaPalette(
+            isLight = true,
+            ground = Color(0xFFF0FAF6),
+            surface = Color(0xFFFFFFFF),
+            surfaceCard = Color(0xFFFFFFFF),
+            surfaceHigh = Color(0xFFDDF4EC),
+            pillFill = Color(0xFFC2E9DB),
+            glass = Color(0xF5FAFFFD),
+            glassBorder = Color(0x1E059669),
+            separator = Color(0x1F059669),
+            outline = Color(0x30059669),
+            text = Color(0xFF10241E),
+            textDim = Color(0xFF4C6E63),
+            textFaint = Color(0xFF83A197),
+            accentOverride = Color(0xFF059669),
+        ),
+    ),
+    WARM_CREAM(
+        id = "warm_cream",
+        title = "暖阳米白",
+        subtitle = "纸质感暖调米白，追剧阅读皆宜",
+        previewAccent = Color(0xFFEA580C),
+        palette = VersaPalette(
+            isLight = true,
+            ground = Color(0xFFFAF6F0),
+            surface = Color(0xFFFFFDF9),
+            surfaceCard = Color(0xFFFFFFFF),
+            surfaceHigh = Color(0xFFF2EAE0),
+            pillFill = Color(0xFFE6D9C9),
+            glass = Color(0xF5FFFDF9),
+            glassBorder = Color(0x1E9A6B3E),
+            separator = Color(0x1F9A6B3E),
+            outline = Color(0x2E9A6B3E),
+            text = Color(0xFF241B14),
+            textDim = Color(0xFF6E5C4D),
+            textFaint = Color(0xFF9E8C7D),
+            accentOverride = Color(0xFFEA580C),
+        ),
+    ),
+
+    // --- Dark Themes (Night / Immersive) ---
     BILI_DARK(
         id = "bili_dark",
         title = "哔哩深夜",
@@ -127,50 +239,9 @@ enum class AppThemeStyle(
             textFaint = Color(0xFF7D7265),
             accentOverride = Color(0xFFF5A623),
         ),
-    ),
-    EMERALD_DARK(
-        id = "emerald_dark",
-        title = "翡翠森绿",
-        subtitle = "沉静暗绿护眼，柔和耐看",
-        previewAccent = Color(0xFF10B981),
-        palette = VersaPalette(
-            isLight = false,
-            ground = Color(0xFF09120F),
-            surface = Color(0xFF101D18),
-            surfaceCard = Color(0xFF162721),
-            surfaceHigh = Color(0xFF1F362E),
-            pillFill = Color(0xFF2B4A3F),
-            glass = Color(0xF50C1713),
-            glassBorder = Color(0x2234D399),
-            separator = Color(0x2634D399),
-            outline = Color(0x3334D399),
-            text = Color(0xFFF0FDF8),
-            textDim = Color(0xFF94B8AA),
-            textFaint = Color(0xFF5F8275),
-            accentOverride = Color(0xFF10B981),
-        ),
-    ),
-    PORCELAIN_LIGHT(
-        id = "porcelain_light",
-        title = "极净瓷白",
-        subtitle = "清爽日间浅色模式，白天观影更舒适",
-        previewAccent = Color(0xFFFB7299),
-        palette = VersaPalette(
-            isLight = true,
-            ground = Color(0xFFF3F4F7),
-            surface = Color(0xFFFFFFFF),
-            surfaceCard = Color(0xFFFFFFFF),
-            surfaceHigh = Color(0xFFEBECEF),
-            pillFill = Color(0xFFDDE0E7),
-            glass = Color(0xF5FFFFFF),
-            glassBorder = Color(0x16000000),
-            separator = Color(0x1A000000),
-            outline = Color(0x26000000),
-            text = Color(0xFF18191C),
-            textDim = Color(0xFF61666D),
-            textFaint = Color(0xFF9499A0),
-        ),
     );
+
+    val isLight: Boolean get() = palette.isLight
 
     companion object {
         fun fromId(id: String?): AppThemeStyle =
@@ -178,10 +249,6 @@ enum class AppThemeStyle(
     }
 }
 
-/**
- * Snapshot-backed theme palette so switching between any of the 6 themes
- * (including Porcelain Light) updates every screen reactively with zero restart.
- */
 object VersaColors {
     internal var activePalette by mutableStateOf(AppThemeStyle.BILI_DARK.palette)
 
@@ -259,7 +326,6 @@ fun VersaMobileTheme(
             VersaColors.activePalette = palette
         }
     }
-    // Also update synchronously on composition so first frame uses the exact palette
     if (VersaColors.activePalette != palette) {
         VersaColors.activePalette = palette
     }

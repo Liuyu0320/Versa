@@ -364,7 +364,12 @@ class MobileViewModel(app: Application) : AndroidViewModel(app) {
     internal var playOrigin by mutableStateOf<MediaCard?>(null)
         private set
     private var resolveJob: Job? = null
+    private var routePrefetchJob: Job? = null
     private val prefetched = HashMap<String, PlaySession>()
+    var readyRouteIds by mutableStateOf<Set<String>>(emptySet())
+        private set
+    private val triedRouteIds = LinkedHashSet<String>()
+    private var lastRequestedStartSec: Int = 0
     var comments by mutableStateOf<Load<List<Comment>>?>(null)
         private set
     var relatedWorks by mutableStateOf<Load<List<MediaCard>>?>(null)
@@ -695,6 +700,7 @@ class MobileViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun closePlayerInternal() {
         resolveJob?.cancel()
+        routePrefetchJob?.cancel()
         relatedWorksJob?.cancel()
         playerDetailJob?.cancel()
         playback.close()
@@ -707,6 +713,9 @@ class MobileViewModel(app: Application) : AndroidViewModel(app) {
         playerDetailForKey = null
         playOrigin = null
         prefetched.clear()
+        readyRouteIds = emptySet()
+        triedRouteIds.clear()
+        lastRequestedStartSec = 0
         refreshHistory()
     }
 
@@ -1042,6 +1051,8 @@ class MobileViewModel(app: Application) : AndroidViewModel(app) {
     private fun resolve(request: PlayRequest, startAtSec: Int? = null) {
         val c = client ?: return
         resolveJob?.cancel()
+        lastRequestedStartSec = startAtSec ?: 0
+        if (request.routeId.isNotEmpty()) triedRouteIds.add(request.routeId)
         resolveJob = viewModelScope.launch {
             val cached = prefetched.remove(keyOf(request))
             val r = if (cached != null) Result.success(cached) else runCatching { c.play(request) }
@@ -1066,6 +1077,10 @@ class MobileViewModel(app: Application) : AndroidViewModel(app) {
                         prefetchNext()
                     } else if (topOverlay is OverlayRoute.LongPlayer && !s.isLive) {
                         ensurePlayerDetail(s)
+                        if (s.source == Mode.TVBOX && s.routes.size > 1) {
+                            s.routes.firstOrNull { it.active }?.let { triedRouteIds.add(it.id) }
+                            prefetchAlternateRoutes(request, s)
+                        }
                     }
                 }
             }.onFailure { e ->
@@ -1073,6 +1088,42 @@ class MobileViewModel(app: Application) : AndroidViewModel(app) {
                 playback.failSwitch(errorOf(e).message)
                 if (playback.session == null && (topOverlay is OverlayRoute.LongPlayer || topOverlay == OverlayRoute.ShortFeed)) {
                     popOverlay()
+                }
+            }
+        }
+    }
+
+    /**
+     * Silently pre-resolves alternate TVbox routes for the current episode in the background
+     * so switching sources on stall/buffering is near-instant and preserves episode & timestamp.
+     */
+    private fun prefetchAlternateRoutes(currentReq: PlayRequest, session: PlaySession) {
+        val c = client ?: return
+        val alts = session.routes.filter { !it.active }.take(6)
+        if (alts.isEmpty()) return
+        routePrefetchJob?.cancel()
+        readyRouteIds = emptySet()
+        routePrefetchJob = viewModelScope.launch {
+            delay(600) // Let active stream start first before background preloading
+            for (alt in alts) {
+                ensureActive()
+                val altReq = currentReq.copy(
+                    routeId = alt.id,
+                    episodeIndex = session.currentEpisodeIndex,
+                    episodeId = "",
+                )
+                val k = keyOf(altReq)
+                if (prefetched.containsKey(k)) {
+                    readyRouteIds = readyRouteIds + alt.id
+                    continue
+                }
+                val resolved = withTimeoutOrNull(10_000L) {
+                    runCatching { c.play(altReq) }.getOrNull()
+                }
+                ensureActive()
+                if (resolved != null && resolved.url.isNotBlank()) {
+                    prefetched[k] = resolved
+                    readyRouteIds = readyRouteIds + alt.id
                 }
             }
         }
@@ -1088,14 +1139,49 @@ class MobileViewModel(app: Application) : AndroidViewModel(app) {
 
     fun switchRoute(id: String) {
         val r = playback.request ?: return
-        val resumeSec = if (playback.session?.isLive == true) null else (playback.positionMs() / 1000).toInt()
-        resolve(r.copy(routeId = id), resumeSec)
+        val s = playback.session
+        val curEp = s?.currentEpisodeIndex ?: r.episodeIndex
+        val posSec = if (s?.isLive == true) {
+            null
+        } else {
+            val livePos = (playback.positionMs() / 1000).toInt()
+            if (livePos > 0) livePos else lastRequestedStartSec
+        }
+        val targetName = s?.routes?.firstOrNull { it.id == id }?.name.orEmpty()
+        if (targetName.isNotEmpty() && posSec != null) {
+            showToast("切换至「$targetName」（第 ${curEp + 1} 集 · ${formatTime(posSec.toLong())}）")
+        }
+        resolve(r.copy(routeId = id, episodeIndex = curEp, episodeId = ""), posSec)
+    }
+
+    /**
+     * Picks the best alternate route (preferring silently pre-warmed untried routes first)
+     * and switches seamlessly while preserving the exact episode index and playback timestamp.
+     */
+    fun switchToNextAvailableRoute(): Boolean {
+        val s = playback.session ?: return false
+        if (s.routes.size <= 1) return false
+        val activeId = s.routes.firstOrNull { it.active }?.id ?: playback.request?.routeId.orEmpty()
+        val candidates = s.routes.filter { it.id != activeId }
+        if (candidates.isEmpty()) return false
+        val next = candidates.firstOrNull { it.id in readyRouteIds && it.id !in triedRouteIds }
+            ?: candidates.firstOrNull { it.id !in triedRouteIds }
+            ?: run {
+                triedRouteIds.clear()
+                if (activeId.isNotEmpty()) triedRouteIds.add(activeId)
+                candidates.firstOrNull { it.id in readyRouteIds } ?: candidates.first()
+            }
+        switchRoute(next.id)
+        return true
     }
 
     fun playEpisode(index: Int) {
         val s = playback.session ?: return
         val r = playback.request ?: return
         val ep = s.episodes.firstOrNull { it.index == index } ?: return
+        routePrefetchJob?.cancel()
+        readyRouteIds = emptySet()
+        triedRouteIds.clear()
         playback.prepareSwitch()
         resolve(r.copy(episodeIndex = ep.index, episodeId = ep.id), 0)
     }

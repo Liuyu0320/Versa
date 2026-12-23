@@ -1,6 +1,7 @@
 package com.versa.mobile.player
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -30,6 +31,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.Comment
 import androidx.compose.material.icons.automirrored.outlined.FormatListBulleted
+import androidx.compose.material.icons.filled.Bookmark
+import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Bookmark
 import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.Cast
@@ -37,6 +41,7 @@ import androidx.compose.material.icons.outlined.CastConnected
 import androidx.compose.material.icons.outlined.Favorite
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.MovieFilter
+import androidx.compose.material.icons.outlined.MusicNote
 import androidx.compose.material.icons.outlined.Pause
 import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.Tune
@@ -252,9 +257,10 @@ fun ShortFeedScreen(vm: MobileViewModel) {
             }
         }
 
-        // Right-side vertical interaction column (classic phone short-video ergonomics)
+        // Right-side native Douyin / TikTok / Hongguo vertical interaction column
         if (showHud && session != null) {
             val actions = session.actions
+            val authorName = session.author.ifBlank { card?.author.orEmpty() }
             Column(
                 Modifier
                     .align(Alignment.BottomEnd)
@@ -263,18 +269,45 @@ fun ShortFeedScreen(vm: MobileViewModel) {
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
+                // Iconic Douyin/TikTok circular author avatar + red '+' follow badge
+                if (authorName.isNotEmpty() && session.source != Mode.HONGGUO) {
+                    Box(Modifier.size(width = 48.dp, height = 56.dp), contentAlignment = Alignment.TopCenter) {
+                        Box(
+                            Modifier
+                                .size(46.dp)
+                                .clip(CircleShape)
+                                .background(Color(0xCC222530))
+                                .border(1.5.dp, Color.White, CircleShape),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                authorName.take(1).uppercase(),
+                                style = MaterialTheme.typography.titleMedium,
+                                color = Color.White,
+                                fontWeight = FontWeight.Bold,
+                            )
+                        }
+                        if (actions.canFollow && !actions.followed) {
+                            Box(
+                                Modifier
+                                    .align(Alignment.BottomCenter)
+                                    .size(20.dp)
+                                    .clip(CircleShape)
+                                    .background(Color(0xFFFE2C55))
+                                    .clickable { vm.interact(InteractAction.FOLLOW) },
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(Icons.Outlined.Add, contentDescription = "关注", tint = Color.White, modifier = Modifier.size(14.dp))
+                            }
+                        }
+                    }
+                }
                 if (actions.canLike) {
                     ShortActionIcon(
-                        icon = if (actions.liked) Icons.Outlined.Favorite else Icons.Outlined.FavoriteBorder,
+                        icon = if (actions.liked) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
                         label = if (actions.likeCount > 0) formatCount(actions.likeCount) else "点赞",
-                        tint = if (actions.liked) Color(0xFFFF3B5C) else Color.White,
+                        tint = if (actions.liked) Color(0xFFFE2C55) else Color.White,
                     ) { vm.interact(InteractAction.LIKE) }
-                }
-                if (session.episodes.size > 1) {
-                    ShortActionIcon(
-                        icon = Icons.AutoMirrored.Outlined.FormatListBulleted,
-                        label = "选集",
-                    ) { sheet = ShortSheet.EPISODES }
                 }
                 ShortActionIcon(
                     icon = Icons.AutoMirrored.Outlined.Comment,
@@ -285,10 +318,16 @@ fun ShortFeedScreen(vm: MobileViewModel) {
                 }
                 if (actions.canCollect) {
                     ShortActionIcon(
-                        icon = if (actions.collected) Icons.Outlined.Bookmark else Icons.Outlined.BookmarkBorder,
+                        icon = if (actions.collected) Icons.Filled.Bookmark else Icons.Outlined.BookmarkBorder,
                         label = if (actions.collected) "已收藏" else "收藏",
                         tint = if (actions.collected) Color(0xFFFFD166) else Color.White,
                     ) { vm.interact(InteractAction.COLLECT) }
+                }
+                if (session.episodes.size > 1) {
+                    ShortActionIcon(
+                        icon = Icons.AutoMirrored.Outlined.FormatListBulleted,
+                        label = "选集",
+                    ) { sheet = ShortSheet.EPISODES }
                 }
                 if (session.source == Mode.HONGGUO) {
                     ShortActionIcon(
@@ -305,6 +344,19 @@ fun ShortFeedScreen(vm: MobileViewModel) {
                     tint = if (vm.cast.active) LocalAccent.current else Color.White,
                 ) {
                     if (vm.cast.active) vm.openCastRemote() else vm.openCastPicker(fromReader = false)
+                }
+                // Classic Douyin / TikTok music vinyl disc badge at bottom of rail
+                if (session.source == Mode.DOUYIN || session.source == Mode.TIKTOK) {
+                    Box(
+                        Modifier
+                            .size(40.dp)
+                            .clip(CircleShape)
+                            .background(Color(0xCC18181C))
+                            .border(5.dp, Color(0xFF2D2D34), CircleShape),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(Icons.Outlined.MusicNote, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
+                    }
                 }
             }
         }

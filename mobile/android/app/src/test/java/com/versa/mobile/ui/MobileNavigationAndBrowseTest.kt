@@ -112,6 +112,8 @@ class MobileNavigationAndBrowseTest {
         assertEquals("vod-2", merged.first().card.id)
 
         assertEquals(com.versa.mobile.ui.theme.AppThemeStyle.PORCELAIN_LIGHT, com.versa.mobile.ui.theme.AppThemeStyle.fromId("porcelain_light"))
+        assertEquals(com.versa.mobile.ui.theme.AppThemeStyle.SAKURA_LIGHT, com.versa.mobile.ui.theme.AppThemeStyle.fromId("sakura_light"))
+        assertTrue(com.versa.mobile.ui.theme.AppThemeStyle.entries.count { it.isLight } >= 5)
         assertEquals(com.versa.mobile.ui.theme.AppThemeStyle.BILI_DARK, com.versa.mobile.ui.theme.AppThemeStyle.fromId("unknown"))
     }
 }

@@ -344,6 +344,9 @@ private fun SettingsSubPageContainer(vm: MobileViewModel, page: SettingsSubPage)
 @Composable
 private fun ThemeSubPage(vm: MobileViewModel) {
     val current = vm.themeStyle
+    val lightThemes = remember { AppThemeStyle.entries.filter { it.isLight } }
+    val darkThemes = remember { AppThemeStyle.entries.filter { !it.isLight } }
+
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(14.dp),
@@ -351,65 +354,75 @@ private fun ThemeSubPage(vm: MobileViewModel) {
     ) {
         item("hint") {
             Text(
-                "选择你喜欢的界面风格，实时生效且自动记住（支持深色、纯黑 OLED 与日间瓷白模式）。",
+                "提供 5 套亮色日间主题与 4 套深色暗夜主题，点击立即生效并自动记忆。",
                 style = MaterialTheme.typography.bodySmall,
                 color = VersaColors.textDim,
                 modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
             )
         }
-        AppThemeStyle.entries.forEach { style ->
-            item(style.id) {
-                val selected = style == current
-                Surface(
-                    onClick = { vm.setAppTheme(style) },
-                    shape = RoundedCornerShape(14.dp),
-                    color = VersaColors.surfaceCard,
-                    modifier = Modifier
+        item("light-header") {
+            Text("亮色主题（日间清爽）", style = MaterialTheme.typography.titleSmall, color = VersaColors.textDim, modifier = Modifier.padding(start = 4.dp, top = 4.dp))
+        }
+        lightThemes.forEach { style ->
+            item(style.id) { ThemeOptionCard(style, selected = style == current) { vm.setAppTheme(style) } }
+        }
+        item("dark-header") {
+            Text("深色主题（暗夜沉浸）", style = MaterialTheme.typography.titleSmall, color = VersaColors.textDim, modifier = Modifier.padding(start = 4.dp, top = 8.dp))
+        }
+        darkThemes.forEach { style ->
+            item(style.id) { ThemeOptionCard(style, selected = style == current) { vm.setAppTheme(style) } }
+        }
+    }
+}
+
+@Composable
+private fun ThemeOptionCard(style: AppThemeStyle, selected: Boolean, onClick: () -> Unit) {
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(14.dp),
+        color = VersaColors.surfaceCard,
+        modifier = Modifier
+            .fillMaxWidth()
+            .border(
+                width = if (selected) 1.5.dp else 0.5.dp,
+                color = if (selected) style.previewAccent else VersaColors.glassBorder,
+                shape = RoundedCornerShape(14.dp),
+            ),
+    ) {
+        Row(
+            Modifier.padding(14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Box(
+                Modifier
+                    .size(44.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(style.palette.ground)
+                    .border(0.8.dp, style.palette.outline, RoundedCornerShape(10.dp)),
+            ) {
+                Box(
+                    Modifier
+                        .align(Alignment.BottomCenter)
                         .fillMaxWidth()
-                        .border(
-                            width = if (selected) 1.5.dp else 0.5.dp,
-                            color = if (selected) style.previewAccent else VersaColors.glassBorder,
-                            shape = RoundedCornerShape(14.dp),
-                        ),
-                ) {
-                    Row(
-                        Modifier.padding(14.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        // Mini theme swatch preview (ground + card + accent dot)
-                        Box(
-                            Modifier
-                                .size(44.dp)
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(style.palette.ground)
-                                .border(0.8.dp, style.palette.outline, RoundedCornerShape(10.dp)),
-                        ) {
-                            Box(
-                                Modifier
-                                    .align(Alignment.BottomCenter)
-                                    .fillMaxWidth()
-                                    .height(20.dp)
-                                    .background(style.palette.surfaceCard),
-                            )
-                            Box(
-                                Modifier
-                                    .align(Alignment.TopEnd)
-                                    .padding(5.dp)
-                                    .size(12.dp)
-                                    .clip(CircleShape)
-                                    .background(style.previewAccent),
-                            )
-                        }
-                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Text(style.title, style = MaterialTheme.typography.titleMedium, color = VersaColors.text)
-                            Text(style.subtitle, style = MaterialTheme.typography.bodySmall, color = VersaColors.textDim)
-                        }
-                        if (selected) {
-                            Icon(Icons.Outlined.CheckCircle, contentDescription = "当前主题", tint = style.previewAccent, modifier = Modifier.size(22.dp))
-                        }
-                    }
-                }
+                        .height(20.dp)
+                        .background(style.palette.surfaceCard),
+                )
+                Box(
+                    Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(5.dp)
+                        .size(12.dp)
+                        .clip(CircleShape)
+                        .background(style.previewAccent),
+                )
+            }
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(style.title, style = MaterialTheme.typography.titleMedium, color = VersaColors.text)
+                Text(style.subtitle, style = MaterialTheme.typography.bodySmall, color = VersaColors.textDim)
+            }
+            if (selected) {
+                Icon(Icons.Outlined.CheckCircle, contentDescription = "当前主题", tint = style.previewAccent, modifier = Modifier.size(22.dp))
             }
         }
     }

@@ -111,6 +111,7 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import com.versa.mobile.core.InteractAction
 import com.versa.mobile.core.MediaCard
+import com.versa.mobile.core.Mode
 import com.versa.mobile.core.PlaySession
 import com.versa.mobile.ui.BottomScrim
 import com.versa.mobile.ui.CoverImage
@@ -175,6 +176,28 @@ private fun BilibiliStyleVideoPlayerScreen(vm: MobileViewModel, live: Boolean) {
     var boosting2x by remember { mutableStateOf(false) }
     var videoScale by rememberSaveable { mutableStateOf(VideoScale.FIT) }
     var portraitTab by rememberSaveable(session?.id) { mutableStateOf(PortraitTab.INTRO) }
+    var showStallSwitchSource by remember(session?.sessionId) { mutableStateOf(false) }
+
+    val isTvboxVod = !live && (session?.source == Mode.TVBOX || vm.playOrigin?.source == Mode.TVBOX)
+    val hasAlternateRoutes = (session?.routes?.size ?: 0) > 1
+
+    // Detect stall / slow loading on TVbox and automatically pop up the "更换源" quick-switch button.
+    LaunchedEffect(session?.sessionId, pb.buffering, pb.renderedFirstFrame, pb.error, isTvboxVod, hasAlternateRoutes) {
+        if (!isTvboxVod || !hasAlternateRoutes) {
+            showStallSwitchSource = false
+            return@LaunchedEffect
+        }
+        if (pb.error != null) {
+            showStallSwitchSource = true
+            return@LaunchedEffect
+        }
+        if (session == null || pb.buffering || !pb.renderedFirstFrame) {
+            delay(4_500L)
+            showStallSwitchSource = true
+        } else {
+            showStallSwitchSource = false
+        }
+    }
 
     // System clock + battery for Bilibili fullscreen top-right status
     var clockText by remember { mutableStateOf("") }
@@ -463,6 +486,58 @@ private fun BilibiliStyleVideoPlayerScreen(vm: MobileViewModel, live: Boolean) {
             pb.error?.let { err ->
                 Surface(shape = RoundedCornerShape(10.dp), color = Color(0xD9200C0C), modifier = Modifier.align(Alignment.Center).padding(20.dp)) {
                     Text(err, style = MaterialTheme.typography.bodySmall, color = VersaColors.danger, modifier = Modifier.padding(12.dp))
+                }
+            }
+
+            // Stall / slow-loading auto-popup "更换源" pill for TVbox (seamlessly preserves episode & timestamp)
+            AnimatedVisibility(
+                visible = showStallSwitchSource && hasAlternateRoutes && !vm.inPictureInPicture,
+                enter = fadeIn(),
+                exit = fadeOut(),
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(bottom = if (showChrome) (if (fullscreenStage) 102.dp else 50.dp) else 16.dp),
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(22.dp),
+                    color = Color(0xE6141722),
+                    modifier = Modifier.border(0.8.dp, accent.copy(alpha = 0.7f), RoundedCornerShape(22.dp)),
+                ) {
+                    Row(
+                        Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Text(
+                            text = if (pb.error != null) "当前源播放失败" else "加载缓慢或卡顿",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = Color(0xEEFFFFFF),
+                        )
+                        Surface(
+                            onClick = {
+                                showStallSwitchSource = false
+                                vm.switchToNextAvailableRoute()
+                            },
+                            shape = RoundedCornerShape(14.dp),
+                            color = accent,
+                        ) {
+                            Text(
+                                text = if (vm.readyRouteIds.isNotEmpty()) "更换源（秒切）" else "更换源",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = Color.White,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                            )
+                        }
+                        Text(
+                            text = "选源 ›",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = Color(0xCCFFFFFF),
+                            modifier = Modifier
+                                .clickable { activePanel = LongSheetKind.ROUTE }
+                                .padding(horizontal = 4.dp, vertical = 4.dp),
+                        )
+                    }
                 }
             }
 
@@ -1106,24 +1181,38 @@ private fun BilibiliPortraitIntroPane(
             }
         }
 
-        // Quick Route Switcher Strip
+        // Quick Route Switcher Strip (shows pre-warmed status for instant switching)
         if (session != null && session.routes.size > 1) {
             item("route-strip") {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text("切换片源 / 线路", style = MaterialTheme.typography.titleSmall, color = VersaColors.textDim)
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        Text("切换片源 / 线路", style = MaterialTheme.typography.titleSmall, color = VersaColors.textDim)
+                        if (vm.readyRouteIds.isNotEmpty()) {
+                            Text("已静默预热 ${vm.readyRouteIds.size} 个备用源", style = MaterialTheme.typography.labelSmall, color = VersaColors.ok)
+                        }
+                    }
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         items(session.routes, key = { it.id }) { r ->
+                            val prewarmed = !r.active && r.id in vm.readyRouteIds
                             Surface(
                                 onClick = { vm.switchRoute(r.id) },
                                 shape = RoundedCornerShape(8.dp),
                                 color = if (r.active) accent.copy(alpha = 0.2f) else VersaColors.surfaceCard,
                             ) {
-                                Text(
-                                    r.name,
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = if (r.active) accent else VersaColors.textDim,
-                                    modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp),
-                                )
+                                Row(
+                                    Modifier.padding(horizontal = 11.dp, vertical = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                ) {
+                                    Text(
+                                        r.name,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = if (r.active) accent else VersaColors.textDim,
+                                    )
+                                    if (prewarmed) {
+                                        Text("秒切", style = MaterialTheme.typography.labelSmall, color = VersaColors.ok)
+                                    }
+                                }
                             }
                         }
                     }

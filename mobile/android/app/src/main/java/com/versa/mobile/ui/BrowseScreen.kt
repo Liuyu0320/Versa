@@ -409,7 +409,8 @@ private fun FeedPane(vm: MobileViewModel, tab: ChannelTab) {
 private fun ShelvesFeed(vm: MobileViewModel, key: String, page: FeedPage) {
     val continueRow = vm.history.valueOrNull?.filter { it.source == vm.mode && it.progressSec > 0 }.orEmpty()
     val shelves = buildList {
-        if (!vm.mode.vertical && continueRow.isNotEmpty()) {
+        // Requirement: Do not show "继续观看" shelf on Renren or TVbox homepages.
+        if (!vm.mode.vertical && vm.mode != Mode.TVBOX && vm.mode != Mode.RENREN && continueRow.isNotEmpty()) {
             add(Shelf("continue", "继续观看", Aspect.LANDSCAPE, continueRow.take(15)))
         }
         addAll(page.shelves.filter { it.items.isNotEmpty() })
@@ -590,10 +591,11 @@ private fun GridFeed(vm: MobileViewModel, key: String, tab: ChannelTab, page: Fe
         BoxWithConstraints(Modifier.fillMaxSize()) {
             val singleColYouTube = mode == Mode.YOUTUBE && maxWidth < 600.dp
             val singleColFanqie = mode == Mode.FANQIE && maxWidth < 600.dp
-            val twoColShort = (mode == Mode.DOUYIN || mode == Mode.TIKTOK || mode == Mode.HONGGUO) && maxWidth < 600.dp
+            val twoColDouyin = (mode == Mode.DOUYIN || mode == Mode.TIKTOK) && maxWidth < 600.dp
+            val twoColHongguo = mode == Mode.HONGGUO && maxWidth < 600.dp
             val columns = when {
                 singleColYouTube || singleColFanqie -> 1
-                twoColShort -> 2
+                twoColDouyin || twoColHongguo -> 2
                 else -> phoneGridColumns(maxWidth, aspect)
             }
             val grid = rememberLazyGridState()
@@ -625,7 +627,8 @@ private fun GridFeed(vm: MobileViewModel, key: String, tab: ChannelTab, page: Fe
                     when {
                         singleColYouTube -> YouTubeFeedCard(card) { vm.openCard(card, items, key) }
                         singleColFanqie -> FanqieBookRowCard(card) { vm.openCard(card, items, key) }
-                        twoColShort -> DouyinVerticalCard(card) { vm.openCard(card, items, key) }
+                        twoColHongguo -> HongguoDramaCard(card) { vm.openCard(card, items, key) }
+                        twoColDouyin -> DouyinVerticalCard(card) { vm.openCard(card, items, key) }
                         mode == Mode.XIMALAYA -> XimalayaAlbumCard(card) { vm.openCard(card, items, key) }
                         else -> MediaPosterCard(
                             card = card,
@@ -709,15 +712,15 @@ private fun YouTubeFeedCard(card: MediaCard, onClick: () -> Unit) {
     }
 }
 
-/** Douyin / TikTok / Hongguo immersive 2-column vertical card with bottom-overlaid title & author. */
+/** Douyin / TikTok native 2-column immersive card: tall 9:14 cover + circular author badge & bottom scrim. */
 @Composable
 private fun DouyinVerticalCard(card: MediaCard, onClick: () -> Unit) {
     Box(
         Modifier
             .fillMaxWidth()
             .aspectRatio(9f / 14f)
-            .clip(RoundedCornerShape(10.dp))
-            .background(VersaColors.surfaceCard)
+            .clip(RoundedCornerShape(8.dp))
+            .background(Color(0xFF121216))
             .clickable(onClick = onClick),
     ) {
         CoverImage(LocalCoverUrl.current(card), Modifier.fillMaxSize())
@@ -727,18 +730,18 @@ private fun DouyinVerticalCard(card: MediaCard, onClick: () -> Unit) {
                 Modifier
                     .align(Alignment.TopStart)
                     .padding(7.dp)
-                    .background(if (card.isLive) VersaColors.danger else Color(0xAA000000), RoundedCornerShape(5.dp))
+                    .background(if (card.isLive) Color(0xFFFE2C55) else Color(0x99000000), RoundedCornerShape(4.dp))
                     .padding(horizontal = 6.dp, vertical = 2.dp),
             ) {
-                Text(if (card.isLive) "● 直播" else card.badge, style = MaterialTheme.typography.labelSmall, color = Color.White)
+                Text(if (card.isLive) "● 直播中" else card.badge, style = MaterialTheme.typography.labelSmall, color = Color.White, fontWeight = FontWeight.SemiBold)
             }
         }
         Column(
             Modifier
                 .align(Alignment.BottomStart)
                 .fillMaxWidth()
-                .padding(horizontal = 9.dp, vertical = 9.dp),
-            verticalArrangement = Arrangement.spacedBy(3.dp),
+                .padding(horizontal = 8.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(5.dp),
         ) {
             Text(
                 card.title.ifBlank { "未命名" },
@@ -747,9 +750,104 @@ private fun DouyinVerticalCard(card: MediaCard, onClick: () -> Unit) {
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
-            val sub = listOf(card.author, card.subtitle).filter { it.isNotBlank() }.joinToString(" · ")
-            if (sub.isNotEmpty()) {
-                Text(sub, style = MaterialTheme.typography.labelSmall, color = Color(0xCCFFFFFF), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Row(
+                Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
+            ) {
+                if (card.author.isNotEmpty()) {
+                    Box(
+                        Modifier
+                            .size(16.dp)
+                            .clip(CircleShape)
+                            .background(Color(0x55FFFFFF)),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(card.author.take(1), style = MaterialTheme.typography.labelSmall, color = Color.White)
+                    }
+                }
+                Text(
+                    card.author.ifBlank { card.subtitle },
+                    style = MaterialTheme.typography.labelSmall,
+                    color = Color(0xDDFFFFFF),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+                if (card.durationSec > 0 && !card.isLive) {
+                    Text(formatTime(card.durationSec.toLong()), style = MaterialTheme.typography.labelSmall, color = Color(0xBBFFFFFF))
+                }
+            }
+        }
+    }
+}
+
+/** Hongguo Short Drama native app 2-column card: warm crimson hot badge + episode count + crisp drama info below. */
+@Composable
+private fun HongguoDramaCard(card: MediaCard, onClick: () -> Unit) {
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(10.dp),
+        color = VersaColors.surfaceCard,
+        modifier = Modifier
+            .fillMaxWidth()
+            .border(0.5.dp, VersaColors.glassBorder, RoundedCornerShape(10.dp)),
+    ) {
+        Column(Modifier.fillMaxWidth()) {
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .aspectRatio(3f / 4f)
+                    .background(VersaColors.surfaceHigh),
+            ) {
+                CoverImage(LocalCoverUrl.current(card), Modifier.fillMaxSize())
+                Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(42.dp).background(CardBottomScrim))
+                Box(
+                    Modifier
+                        .align(Alignment.TopStart)
+                        .padding(6.dp)
+                        .background(Color(0xE6FF3B30), RoundedCornerShape(4.dp))
+                        .padding(horizontal = 6.dp, vertical = 2.dp),
+                ) {
+                    Text(
+                        card.badge.ifBlank { "免费看" },
+                        style = MaterialTheme.typography.labelSmall,
+                        color = Color.White,
+                        fontWeight = FontWeight.Bold,
+                    )
+                }
+                Row(
+                    Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .padding(horizontal = 7.dp, vertical = 5.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = if (card.totalEpisodes > 0) "全${card.totalEpisodes}集" else "热播短剧",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = Color.White,
+                        fontWeight = FontWeight.Medium,
+                    )
+                    if (card.score.isNotEmpty()) {
+                        Text("★ ${card.score}", style = MaterialTheme.typography.labelSmall, color = VersaColors.gold, fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+            Column(Modifier.padding(horizontal = 8.dp, vertical = 7.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Text(
+                    card.title.ifBlank { "未命名短剧" },
+                    style = MaterialTheme.typography.titleSmall,
+                    color = VersaColors.text,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                val sub = listOf(card.subtitle, card.author).firstOrNull { it.isNotBlank() }.orEmpty()
+                if (sub.isNotEmpty()) {
+                    Text(sub, style = MaterialTheme.typography.labelSmall, color = VersaColors.textDim, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
             }
         }
     }

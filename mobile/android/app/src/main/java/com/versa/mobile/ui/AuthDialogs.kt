@@ -1,7 +1,14 @@
 package com.versa.mobile.ui
 
 import android.annotation.SuppressLint
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.ContentValues
+import android.content.Context
 import android.graphics.Bitmap
+import android.os.Build
+import android.os.Environment
+import android.provider.MediaStore
 import android.view.View
 import android.view.ViewGroup
 import android.webkit.CookieManager
@@ -37,6 +44,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -44,20 +52,34 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.google.zxing.BarcodeFormat
+import com.google.zxing.EncodeHintType
+import com.google.zxing.qrcode.QRCodeWriter
+import com.google.zxing.qrcode.decoder.ErrorCorrectionLevel
 import com.versa.mobile.core.CompanionPeer
 import com.versa.mobile.core.DESKTOP_CHROME_USER_AGENT
 import com.versa.mobile.core.Mode
 import com.versa.mobile.ui.theme.LocalAccent
 import com.versa.mobile.ui.theme.VersaColors
+import kotlinx.coroutines.delay
 
-private const val OFF_SITE_LOGIN = "不支持在内置窗口跳转第三方 OAuth，请直接使用手机号、账号密码或扫码登录。"
+private const val MOBILE_CHROME_USER_AGENT =
+    "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36"
+private const val OFF_SITE_LOGIN = "不支持在内置窗口跳转第三方 OAuth，请直接使用手机号验证码、账号密码或扫码登录。"
 
+/**
+ * Mobile-first WebView login:
+ * - Defaults to Mobile Chrome User-Agent so login pages fit phone screens naturally
+ *   (SMS / password login) with a 1-tap toggle to Desktop view if needed.
+ * - Automatically polls CookieManager and imports credentials the instant login succeeds!
+ */
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
 fun WebLoginDialog(vm: MobileViewModel) {
@@ -65,22 +87,50 @@ fun WebLoginDialog(vm: MobileViewModel) {
     val site = login.site
     key(site) {
         var pageError by remember { mutableStateOf("") }
+        var desktopUa by remember { mutableStateOf(false) }
+        var webViewRef by remember { mutableStateOf<WebView?>(null) }
+        var autoTriggered by remember { mutableStateOf(false) }
+
+        // Automatically detect login cookies so mobile users don't have to hunt for a submit button.
+        LaunchedEffect(site, login.importing) {
+            while (!login.importing && !autoTriggered) {
+                delay(1_800)
+                val raw = runCatching { CookieManager.getInstance().getCookie(site.cookieUrl) }.getOrNull()
+                if (!raw.isNullOrBlank() && site.cookiesForImport(raw) != null) {
+                    autoTriggered = true
+                    vm.finishWebLogin(raw)
+                    break
+                }
+            }
+        }
+
         Dialog(onDismissRequest = vm::closeWebLogin, properties = DialogProperties(usePlatformDefaultWidth = false)) {
             Column(
                 Modifier
-                    .fillMaxWidth(0.96f)
-                    .fillMaxHeight(0.92f)
+                    .fillMaxWidth(0.98f)
+                    .fillMaxHeight(0.94f)
                     .background(VersaColors.surface, RoundedCornerShape(20.dp))
-                    .padding(14.dp),
+                    .padding(12.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                    Text("网页登录 · ${vm.modeInfo(site.mode).label}", style = MaterialTheme.typography.titleLarge, color = VersaColors.text)
-                    TextButton(onClick = { vm.openCookieImport(site.mode) }) {
-                        Text("改用 Cookie")
+                    Text("手机登录 · ${vm.modeInfo(site.mode).label}", style = MaterialTheme.typography.titleMedium, color = VersaColors.text)
+                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                        TextButton(onClick = {
+                            desktopUa = !desktopUa
+                            webViewRef?.let { wv ->
+                                wv.settings.userAgentString = if (desktopUa) DESKTOP_CHROME_USER_AGENT else MOBILE_CHROME_USER_AGENT
+                                wv.loadUrl(site.loginUrl)
+                            }
+                        }) {
+                            Text(if (desktopUa) "切手机版" else "切电脑版")
+                        }
+                        TextButton(onClick = { vm.openCookieImport(site.mode) }) {
+                            Text("Cookie")
+                        }
                     }
                 }
-                Text("在下方网页登录完成后，点击右下角「完成登录」自动同步凭证。", style = MaterialTheme.typography.bodySmall, color = VersaColors.textDim)
+                Text("使用手机号验证码或账号密码登录，验证通过后将自动同步并关闭窗口。", style = MaterialTheme.typography.bodySmall, color = VersaColors.textDim)
                 AndroidView<View>(
                     factory = { context ->
                         val view = runCatching { WebView(context) }.getOrElse {
@@ -88,10 +138,11 @@ fun WebLoginDialog(vm: MobileViewModel) {
                             null
                         }
                         view?.apply {
+                            webViewRef = this
                             layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
                             settings.javaScriptEnabled = true
                             settings.domStorageEnabled = true
-                            settings.userAgentString = DESKTOP_CHROME_USER_AGENT
+                            settings.userAgentString = MOBILE_CHROME_USER_AGENT
                             settings.useWideViewPort = true
                             settings.loadWithOverviewMode = true
                             settings.allowFileAccess = false
@@ -112,8 +163,17 @@ fun WebLoginDialog(vm: MobileViewModel) {
                                         pageError = ""
                                     }
                                 }
+                                override fun onPageFinished(view: WebView, url: String) {
+                                    if (!autoTriggered && !login.importing) {
+                                        val raw = runCatching { CookieManager.getInstance().getCookie(site.cookieUrl) }.getOrNull()
+                                        if (!raw.isNullOrBlank() && site.cookiesForImport(raw) != null) {
+                                            autoTriggered = true
+                                            vm.finishWebLogin(raw)
+                                        }
+                                    }
+                                }
                                 override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
-                                    if (request.isForMainFrame) pageError = "登录页加载失败，请关闭重试或检查网络。"
+                                    if (request.isForMainFrame) pageError = "登录页加载失败，请检查网络或切换手机/电脑版重试。"
                                 }
                             }
                             loadUrl(site.loginUrl)
@@ -121,6 +181,7 @@ fun WebLoginDialog(vm: MobileViewModel) {
                     },
                     modifier = Modifier.fillMaxWidth().weight(1f),
                     onRelease = { v ->
+                        webViewRef = null
                         if (v is WebView) {
                             v.stopLoading()
                             v.webViewClient = WebViewClient()
@@ -130,10 +191,12 @@ fun WebLoginDialog(vm: MobileViewModel) {
                 )
                 val msg = login.error.ifEmpty { pageError }
                 if (msg.isNotEmpty()) Text(msg, style = MaterialTheme.typography.bodySmall, color = VersaColors.danger)
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.End)) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End), verticalAlignment = Alignment.CenterVertically) {
                     if (login.importing) {
-                        Text("正在导入登录状态…", style = MaterialTheme.typography.bodyMedium, color = VersaColors.textDim)
+                        Text("检测到登录凭证，正在同步…", style = MaterialTheme.typography.bodyMedium, color = LocalAccent.current)
                     } else {
+                        TextButton(onClick = { vm.closeWebLogin(); vm.companionSheetOpen = true }) { Text("伴侣同步") }
+                        Spacer(Modifier.weight(1f))
                         OutlinedButton(onClick = vm::closeWebLogin) { Text("取消") }
                         Button(
                             onClick = {
@@ -141,7 +204,7 @@ fun WebLoginDialog(vm: MobileViewModel) {
                                 vm.finishWebLogin(cookies)
                             },
                             colors = ButtonDefaults.buttonColors(containerColor = LocalAccent.current),
-                        ) { Text("完成登录") }
+                        ) { Text("已完成，同步") }
                     }
                 }
             }
@@ -154,6 +217,7 @@ fun WebLoginDialog(vm: MobileViewModel) {
 fun QrLoginSheet(vm: MobileViewModel) {
     val login = vm.qrLogin ?: return
     val uriHandler = LocalUriHandler.current
+    val context = LocalContext.current
     ModalBottomSheet(
         onDismissRequest = vm::closeQrLogin,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
@@ -173,33 +237,86 @@ fun QrLoginSheet(vm: MobileViewModel) {
                     val link = q.qrUrl.ifEmpty { q.verificationUrl }
                     if (link.isNotEmpty() && !login.retry) {
                         QrCodeImage(link, 200.dp)
+                        OutlinedButton(onClick = {
+                            if (saveQrToGallery(context, link, "versa_login_${login.mode.id}.png")) {
+                                vm.showToast("已保存二维码到相册，打开对应 App 扫一扫选相册即可登录")
+                            } else {
+                                vm.showToast("保存失败，请直接截图后用对应 App 扫码")
+                            }
+                        }) {
+                            Text("保存二维码到相册（单手机扫码）")
+                        }
                     }
                     if (q.userCode.isNotEmpty()) {
                         Text("设备授权码", style = MaterialTheme.typography.labelMedium, color = VersaColors.textDim)
-                        Text(q.userCode, style = MaterialTheme.typography.headlineMedium, color = LocalAccent.current)
-                    }
-                    if (q.verificationUrl.isNotEmpty()) {
-                        OutlinedButton(onClick = { runCatching { uriHandler.openUri(q.verificationUrl) } }) {
-                            Text("在浏览器中打开授权页")
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(q.userCode, style = MaterialTheme.typography.headlineMedium, color = LocalAccent.current)
+                            OutlinedButton(onClick = {
+                                val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                                cm?.setPrimaryClip(ClipData.newPlainText("Versa Auth Code", q.userCode))
+                                vm.showToast("已复制授权码 ${q.userCode}")
+                            }) { Text("复制") }
                         }
                     }
-                    Text(q.hint.ifEmpty { "使用对应 App 扫码或打开上方授权页完成登录" }, style = MaterialTheme.typography.bodySmall, color = VersaColors.textDim, textAlign = TextAlign.Center)
+                    if (q.verificationUrl.isNotEmpty()) {
+                        Button(
+                            onClick = { runCatching { uriHandler.openUri(q.verificationUrl) } },
+                            colors = ButtonDefaults.buttonColors(containerColor = LocalAccent.current),
+                        ) {
+                            Text("在手机浏览器中一键授权")
+                        }
+                    }
+                    Text(q.hint.ifEmpty { "单手机用户可先保存二维码到相册，再用对应 App 扫一扫识别" }, style = MaterialTheme.typography.bodySmall, color = VersaColors.textDim, textAlign = TextAlign.Center)
                     Text(login.message.ifEmpty { "等待确认…" }, style = MaterialTheme.typography.bodyMedium, color = VersaColors.text)
                 }
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (login.retry || login.start is Load.Failed) {
                     Button(
                         onClick = { vm.startQrLogin(login.mode) },
                         colors = ButtonDefaults.buttonColors(containerColor = LocalAccent.current),
                     ) { Text("刷新") }
                 }
-                OutlinedButton(onClick = { vm.openCookieImport(login.mode) }) { Text("粘贴 Cookie") }
+                OutlinedButton(onClick = { vm.closeQrLogin(); vm.companionSheetOpen = true }) { Text("伴侣同步") }
+                OutlinedButton(onClick = { vm.openCookieImport(login.mode) }) { Text("Cookie") }
                 OutlinedButton(onClick = vm::closeQrLogin) { Text("关闭") }
             }
         }
     }
 }
+
+private fun saveQrToGallery(context: Context, content: String, fileName: String): Boolean = runCatching {
+    val hints = mapOf(
+        EncodeHintType.ERROR_CORRECTION to ErrorCorrectionLevel.M,
+        EncodeHintType.MARGIN to 2,
+    )
+    val matrix = QRCodeWriter().encode(content, BarcodeFormat.QR_CODE, 600, 600, hints)
+    val bmp = Bitmap.createBitmap(matrix.width, matrix.height, Bitmap.Config.ARGB_8888)
+    for (y in 0 until matrix.height) {
+        for (x in 0 until matrix.width) {
+            bmp.setPixel(x, y, if (matrix[x, y]) android.graphics.Color.BLACK else android.graphics.Color.WHITE)
+        }
+    }
+    val values = ContentValues().apply {
+        put(MediaStore.Images.Media.DISPLAY_NAME, fileName)
+        put(MediaStore.Images.Media.MIME_TYPE, "image/png")
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            put(MediaStore.Images.Media.RELATIVE_PATH, Environment.DIRECTORY_PICTURES + "/Versa")
+            put(MediaStore.Images.Media.IS_PENDING, 1)
+        }
+    }
+    val resolver = context.contentResolver
+    val uri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values) ?: return false
+    resolver.openOutputStream(uri)?.use { out ->
+        bmp.compress(Bitmap.CompressFormat.PNG, 100, out)
+    } ?: return false
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+        values.clear()
+        values.put(MediaStore.Images.Media.IS_PENDING, 0)
+        resolver.update(uri, values, null, null)
+    }
+    true
+}.getOrDefault(false)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
