@@ -1,7 +1,7 @@
 {
-  "version": "1.0.10",
+  "version": "1.0.11",
   "tag": "android-latest",
-  "notes": "Versa 安卓手机版 v1.0.10 已发布，支持国内免代理多镜像自动容灾更新、固定签名覆盖安装、6 套主题风格、各平台原生样式与全平台后台投屏。",
+  "notes": "Versa 安卓手机版 v1.0.11 已发布，支持国内免代理多镜像自动容灾更新、固定签名覆盖安装、6 套主题风格、各平台原生样式与全平台后台投屏。",
   "mirrors": [
     "https://hk.gh-proxy.com/",
     "https://gh-proxy.org/",
@@ -10,20 +10,20 @@
     "https://gh-proxy.com/"
   ],
   "assets": {
-    "versa-android-1.0.10-arm64-v8a.apk": {
-      "sha256": "7fcf04b208938a84996556c645ad60cb063e43c3b337e8eee46e61ad7fb237dc",
+    "versa-android-1.0.11-arm64-v8a.apk": {
+      "sha256": "15b2ba356b1e7abe9d1bf02279a41e3a083f79b1f7e74da5d854304e620ac730",
       "size": 53214678,
-      "url": "https://github.com/Liuyu0320/Versa/releases/download/android-latest/versa-android-1.0.10-arm64-v8a.apk"
+      "url": "https://github.com/Liuyu0320/Versa/releases/download/android-latest/versa-android-1.0.11-arm64-v8a.apk"
     },
-    "versa-android-1.0.10-armeabi-v7a.apk": {
-      "sha256": "68808cfac8b03e4157039a8013921887c8e2b4acf7c3c0901e1dbeef9749c864",
+    "versa-android-1.0.11-armeabi-v7a.apk": {
+      "sha256": "8e40028ac0563a7b1ebfcc58fd8b3ac1db49f8eb2bedf8b0158d1c2305b38384",
       "size": 53031630,
-      "url": "https://github.com/Liuyu0320/Versa/releases/download/android-latest/versa-android-1.0.10-armeabi-v7a.apk"
+      "url": "https://github.com/Liuyu0320/Versa/releases/download/android-latest/versa-android-1.0.11-armeabi-v7a.apk"
     },
-    "versa-android-1.0.10-universal.apk": {
-      "sha256": "46bebb212395c3e1a9c76d7dedd1d3a0135e325a44bc8961568e5d14d623c5de",
+    "versa-android-1.0.11-universal.apk": {
+      "sha256": "b6de0ed86347d0c4975fb38f137903ac1c1e2b237313e5ad6b48a2489754a39d",
       "size": 80563141,
-      "url": "https://github.com/Liuyu0320/Versa/releases/download/android-latest/versa-android-1.0.10-universal.apk"
+      "url": "https://github.com/Liuyu0320/Versa/releases/download/android-latest/versa-android-1.0.11-universal.apk"
     }
   }
 }
