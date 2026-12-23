@@ -66,11 +66,18 @@ type tvPlayer struct {
 	wantEp        int
 	favorite      bool
 
-	// 片源: the same title on other sites or netdisks, from 同片归并.
-	altSources  []tvbox.Vod
-	altIdx      int
-	triedRoutes map[int]bool
-	triedAlts   map[int]bool
+	// 片源: the same title on other sites or netdisks, from 同片归并 or silent prefetch.
+	altSources         []tvbox.Vod
+	altIdx             int
+	triedRoutes        map[int]bool
+	triedAlts          map[int]bool
+	altPrefetchStarted bool
+	prefetchedDetails  map[string]*tvbox.VodDetail
+
+	// Stall / slow-loading detection for floating 「更换源」 prompt.
+	stallSince     time.Time
+	stallLastPos   time.Duration
+	stallDismissed bool
 
 	// OpenList / WebDAV files resolve without a site. Directory episodes
 	// keep their own cover, title and history, keyed by server path.
@@ -691,6 +698,7 @@ func (a *app) tvOpenVodAt(siteKey string, v tvbox.Vod, epIdx int, route string, 
 	}
 	a.tvPushPlayer(&tvPage{kind: tvPagePlayer, title: tp.title()}, tp)
 	a.tvLoadDetail(tp)
+	a.tvStartAltPrefetch(tp)
 }
 
 // tvOpenConfigCard opens a config center's card that has no action. 王二小's
@@ -753,7 +761,147 @@ func (a *app) tvOpenMergedVod(m tvbox.MergedVod) {
 	a.tvOpenVod(m.Hits[pick])
 	if tp := t.player; tp != nil && tp != prev && len(m.Hits) > 1 {
 		tp.altSources, tp.altIdx = m.Hits, pick
+		a.tvPrefetchAltDetails(tp)
 	}
+}
+
+func tvAltDetailKey(siteKey, vodID string) string {
+	return siteKey + ":" + vodID
+}
+
+// tvStartAltPrefetch silently discovers matching alternate sources across other
+// loaded TVbox sites in the background when a video is opened, then prefetches
+// their route/episode details so switching sources later is instantaneous.
+func (a *app) tvStartAltPrefetch(tp *tvPlayer) {
+	t := a.tv
+	if t == nil || tp == nil || tp.live || tp.remoteLib != nil || t.svc == nil || tp.altPrefetchStarted {
+		return
+	}
+	tp.altPrefetchStarted = true
+	if len(tp.altSources) > 1 {
+		a.tvPrefetchAltDetails(tp)
+		return
+	}
+	title := strings.TrimSpace(tp.vod.Title)
+	wantKey := tvbox.NormalizeTitle(title)
+	if title == "" || wantKey == "" {
+		return
+	}
+	var otherSites []tvbox.Site
+	for _, s := range t.sites() {
+		if s.Key != tp.site.Key && s.Searchable != 0 {
+			otherSites = append(otherSites, s)
+			if len(otherSites) >= 14 {
+				break
+			}
+		}
+	}
+	if len(otherSites) == 0 {
+		return
+	}
+	svc := t.svc
+	curVod := tp.vod
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 12*time.Second)
+		defer cancel()
+		rawHits := svc.SearchSites(ctx, otherSites, title, nil)
+		alts := []tvbox.Vod{curVod}
+		seen := map[string]bool{tvAltDetailKey(curVod.SiteKey, curVod.ID): true}
+		for _, h := range rawHits {
+			for _, v := range h.Items {
+				if v.ID == "" {
+					continue
+				}
+				if v.SiteKey == "" {
+					v.SiteKey = h.SiteKey
+				}
+				if v.SiteName == "" {
+					v.SiteName = h.SiteName
+				}
+				if tvbox.NormalizeTitle(v.Title) != wantKey {
+					continue
+				}
+				k := tvAltDetailKey(v.SiteKey, v.ID)
+				if !seen[k] {
+					seen[k] = true
+					alts = append(alts, v)
+				}
+			}
+		}
+		if len(alts) <= 1 {
+			return
+		}
+		a.post(func() {
+			if a.tv != t || t.player != tp {
+				return
+			}
+			if len(tp.altSources) <= 1 {
+				tp.altSources = alts
+				tp.altIdx = 0
+				a.tvPrefetchAltDetails(tp)
+				a.redraw()
+			}
+		})
+	}()
+}
+
+// tvPrefetchAltDetails silently resolves VodDetail for up to 4 alternate
+// sources in the background so switching sources skips the detail wait.
+func (a *app) tvPrefetchAltDetails(tp *tvPlayer) {
+	t := a.tv
+	if t == nil || tp == nil || t.svc == nil || len(tp.altSources) <= 1 {
+		return
+	}
+	if tp.prefetchedDetails == nil {
+		tp.prefetchedDetails = make(map[string]*tvbox.VodDetail)
+	}
+	type job struct {
+		site tvbox.Site
+		vod  tvbox.Vod
+		key  string
+	}
+	var jobs []job
+	for i, v := range tp.altSources {
+		if i == tp.altIdx || v.ID == "" {
+			continue
+		}
+		k := tvAltDetailKey(v.SiteKey, v.ID)
+		if _, exists := tp.prefetchedDetails[k]; exists {
+			continue
+		}
+		site, ok := t.site(v.SiteKey)
+		if !ok {
+			continue
+		}
+		jobs = append(jobs, job{site: site, vod: v, key: k})
+		if len(jobs) >= 4 {
+			break
+		}
+	}
+	if len(jobs) == 0 {
+		return
+	}
+	svc := t.svc
+	go func() {
+		for _, jb := range jobs {
+			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			d, err := svc.Detail(ctx, jb.site, jb.vod.ID)
+			cancel()
+			if err != nil || d == nil {
+				continue
+			}
+			key, detail := jb.key, d
+			a.post(func() {
+				if a.tv != t || t.player != tp {
+					return
+				}
+				if tp.prefetchedDetails == nil {
+					tp.prefetchedDetails = make(map[string]*tvbox.VodDetail)
+				}
+				tp.prefetchedDetails[key] = detail
+			})
+		}
+	}()
 }
 
 // tvQuickSwitchSource seamlessly cycles to the next available route or
@@ -800,7 +948,16 @@ func (a *app) tvSwitchAltSource(tp *tvPlayer, idx int) {
 	a.tvOpenVodAt(v.SiteKey, v, ep, "", pos)
 	if nt := t.player; nt != nil && nt != tp {
 		nt.altSources, nt.altIdx = alts, idx
+		nt.altPrefetchStarted = true
+		nt.prefetchedDetails = tp.prefetchedDetails
 		nt.drawerOpen, nt.drawerInit, nt.drawerTab = tp.drawerOpen, true, tvDrawerEpisodes
+		// If this alternate source's detail was already prefetched in the
+		// background, apply it immediately without waiting for another fetch.
+		if cached := nt.prefetchedDetails[tvAltDetailKey(v.SiteKey, v.ID)]; cached != nil {
+			nt.detailGen++
+			a.tvShowDetail(nt, cached, nil)
+		}
+		a.tvPrefetchAltDetails(nt)
 	}
 }
 
@@ -2202,6 +2359,63 @@ func (a *app) tvStageStatus(c *ui.Context, tp *tvPlayer) {
 				ui.Text(c, tl(tvFirst(tp.status, "正在载入影片详情…"))).FontSize(13).TextColor(white).PassThrough()
 			})
 		})
+	}
+
+	// Stall / slow-loading detection: pop up a floating 「更换源」 button when
+	// loading or playback freezes for >= 4.5s and alternate routes/sources exist.
+	const tvStallThreshold = 4500 * time.Millisecond
+	hasAlt := !tp.live && (len(tp.detail.Routes) > 1 || len(tp.altSources) > 1)
+	if !hasAlt || tp.paused || tp.finished {
+		tp.stallSince = time.Time{}
+		tp.stallDismissed = false
+	} else {
+		now := c.Now()
+		at := tp.currentPos()
+		if tp.loading || tp.detailLoading {
+			if tp.stallSince.IsZero() {
+				tp.stallSince = now
+			}
+		} else if tp.pl.vp != nil {
+			if at != tp.stallLastPos {
+				tp.stallLastPos = at
+				tp.stallSince = time.Time{}
+				tp.stallDismissed = false
+			} else if tp.stallSince.IsZero() {
+				tp.stallSince = now
+			}
+		}
+		if !tp.stallSince.IsZero() && !tp.stallDismissed {
+			elapsed := now.Sub(tp.stallSince)
+			if elapsed < tvStallThreshold {
+				c.After(tvStallThreshold - elapsed)
+			} else {
+				ui.Row(c.Key("tv-stall-banner-wrap")).Absolute().Bottom(84).Left(0).Right(0).
+					Justify(ui.Center).AlignItems(ui.Center).PassThrough().ZIndex(18).Children(func() {
+					ui.Row(c.Key("tv-stall-banner")).Height(40).Padding(0, 10, 0, 16).Gap(10).Radius(20).
+						AlignItems(ui.Center).Background(ui.RGBA(18, 20, 26, 0.88)).
+						Border(1, ui.RGBA(255, 255, 255, 0.16)).Shadow(0, 8, 24, -6, ui.RGBA(0, 0, 0, 0.45)).Children(func() {
+						ui.Text(c, tl("当前视频源加载较慢或卡顿")).FontSize(12.5).TextColor(white.Alpha(0.92)).SingleLine()
+						btn := ui.ButtonBase(c.Key("tv-stall-switch")).Height(26).PaddingX(12).Radius(13).
+							Center().FocusRing(false).Cursor(ui.CursorPointer).Label(tl("更换源")).
+							Background(pal.accent)
+						if btn.Hovered() {
+							btn.Background(pal.accent.Alpha(0.88))
+						}
+						btn.Children(func() {
+							ui.Text(c, tl("更换源")).FontSize(12).FontWeight(600).TextColor(white).SingleLine()
+						})
+						if btn.Clicked() {
+							tp.stallSince = time.Time{}
+							tp.stallDismissed = false
+							a.tvQuickSwitchSource(tp)
+						}
+						if iconButton(c.Key("tv-stall-dismiss"), iconClose, 12, white.Alpha(0.65), "关闭提示").Clicked() {
+							tp.stallDismissed = true
+						}
+					})
+				})
+			}
+		}
 	}
 }
 
