@@ -1,7 +1,7 @@
 {
-  "version": "1.0.8",
+  "version": "1.0.9",
   "tag": "android-latest",
-  "notes": "Versa 安卓手机版 v1.0.8 已发布，支持国内免代理多镜像自动容灾更新、固定签名覆盖安装、6 套主题风格、各平台原生样式与全平台后台投屏。",
+  "notes": "Versa 安卓手机版 v1.0.9 已发布，支持国内免代理多镜像自动容灾更新、固定签名覆盖安装、6 套主题风格、各平台原生样式与全平台后台投屏。",
   "mirrors": [
     "https://ghfast.top/",
     "https://gh-proxy.com/",
@@ -9,20 +9,20 @@
     "https://mirror.ghproxy.com/"
   ],
   "assets": {
-    "versa-android-1.0.8-arm64-v8a.apk": {
-      "sha256": "37ebbcb8c37307ca664392a71a5445063d6deb12ddeed07bc5804c16bb0c2249",
-      "size": 53094326,
-      "url": "https://github.com/Liuyu0320/Versa/releases/download/android-latest/versa-android-1.0.8-arm64-v8a.apk"
+    "versa-android-1.0.9-arm64-v8a.apk": {
+      "sha256": "965dd73dc910bee227e1ef998721123aa958511c3b917000441ebf61f0b8c827",
+      "size": 53159866,
+      "url": "https://github.com/Liuyu0320/Versa/releases/download/android-latest/versa-android-1.0.9-arm64-v8a.apk"
     },
-    "versa-android-1.0.8-armeabi-v7a.apk": {
-      "sha256": "2c71a8960685fadc5aaa485770935c88dca355b97227793e7e1b8674119b4ac3",
-      "size": 52908926,
-      "url": "https://github.com/Liuyu0320/Versa/releases/download/android-latest/versa-android-1.0.8-armeabi-v7a.apk"
+    "versa-android-1.0.9-armeabi-v7a.apk": {
+      "sha256": "75522129ad9cc60b3d8c702a539c66e55b87ffd54e483f7f6ca118b53fd4c917",
+      "size": 52974466,
+      "url": "https://github.com/Liuyu0320/Versa/releases/download/android-latest/versa-android-1.0.9-armeabi-v7a.apk"
     },
-    "versa-android-1.0.8-universal.apk": {
-      "sha256": "a845a5e56b6bd54725efc7d5115a01119860034b8f01aa5c04317b13dfa11589",
-      "size": 80432069,
-      "url": "https://github.com/Liuyu0320/Versa/releases/download/android-latest/versa-android-1.0.8-universal.apk"
+    "versa-android-1.0.9-universal.apk": {
+      "sha256": "8358287d140cba818e7803eeae8672276b9573f1bb346dbea0edbde90785d1ef",
+      "size": 80497609,
+      "url": "https://github.com/Liuyu0320/Versa/releases/download/android-latest/versa-android-1.0.9-universal.apk"
     }
   }
 }
