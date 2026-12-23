@@ -460,15 +460,17 @@ fun ShortFeedPlayerContent(
                         sheet = ShortSheet.RELATED
                     }
                 }
-                ShortActionIcon(
-                    icon = if (vm.cast.active) Icons.Outlined.CastConnected else Icons.Outlined.Cast,
-                    label = if (vm.cast.active) "投屏中" else "投屏",
-                    tint = if (vm.cast.active) LocalAccent.current else Color.White,
-                    iconSize = 27.dp,
-                ) {
-                    if (vm.cast.active) vm.openCastRemote() else vm.openCastPicker(fromReader = false)
-                }
+                // Only show Cast on the right rail when embedded (Douyin/TikTok homepage has no top-right Cast button);
+                // overlay players (e.g. Hongguo Short Drama) already have Cast in the top-right bar to avoid duplicates.
                 if (embedded) {
+                    ShortActionIcon(
+                        icon = if (vm.cast.active) Icons.Outlined.CastConnected else Icons.Outlined.Cast,
+                        label = if (vm.cast.active) "投屏中" else "投屏",
+                        tint = if (vm.cast.active) LocalAccent.current else Color.White,
+                        iconSize = 27.dp,
+                    ) {
+                        if (vm.cast.active) vm.openCastRemote() else vm.openCastPicker(fromReader = false)
+                    }
                     ShortActionIcon(
                         icon = Icons.Outlined.Tune,
                         label = "倍速",

@@ -855,7 +855,14 @@ class MobileViewModel(app: Application) : AndroidViewModel(app) {
             channels = result.fold({ Load.Ready(it) }, { Load.Failed(errorOf(it)) })
             val list = channels.valueOrNull.orEmpty()
             if (channelId == null || list.none { it.id == channelId }) {
-                list.firstOrNull()?.let { selectChannel(it, showFeed = false) }
+                val initial = if (m == Mode.LIVE) {
+                    list.firstOrNull { it.id == "rec_bili" }
+                        ?: list.firstOrNull { it.id == "rec_dy" }
+                        ?: list.firstOrNull()
+                } else {
+                    list.firstOrNull()
+                }
+                initial?.let { selectChannel(it, showFeed = false) }
             }
         }
     }

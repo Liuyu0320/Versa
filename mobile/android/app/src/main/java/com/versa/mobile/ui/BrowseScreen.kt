@@ -509,11 +509,17 @@ private fun FeedPane(vm: MobileViewModel, tab: ChannelTab) {
 private fun ShelvesFeed(vm: MobileViewModel, key: String, page: FeedPage) {
     val continueRow = vm.history.valueOrNull?.filter { it.source == vm.mode && it.progressSec > 0 }.orEmpty()
     val shelves = buildList {
-        // Requirement: Do not show "继续观看" shelf on Renren or TVbox homepages.
-        if (!vm.mode.vertical && vm.mode != Mode.TVBOX && vm.mode != Mode.RENREN && continueRow.isNotEmpty()) {
+        // Requirement: Do not show "继续观看" shelf on Renren or TVbox homepages (filter both local and server shelves).
+        val hideContinue = vm.mode == Mode.TVBOX || vm.mode == Mode.RENREN
+        if (!vm.mode.vertical && !hideContinue && continueRow.isNotEmpty()) {
             add(Shelf("continue", "继续观看", Aspect.LANDSCAPE, continueRow.take(15)))
         }
-        addAll(page.shelves.filter { it.items.isNotEmpty() })
+        addAll(
+            page.shelves.filter { sh ->
+                sh.items.isNotEmpty() &&
+                    !(hideContinue && (sh.id.equals("history", ignoreCase = true) || sh.id.equals("continue", ignoreCase = true) || sh.title.contains("继续观看")))
+            },
+        )
         if (page.items.isNotEmpty()) add(Shelf("all", "猜你喜欢", page.items.first().aspect, page.items))
     }
     if (shelves.isEmpty()) {
@@ -544,15 +550,20 @@ private fun ShelvesFeed(vm: MobileViewModel, key: String, page: FeedPage) {
                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    itemsIndexed(shelf.items, key = { i, c -> "${c.source.id}:${c.id}:$i" }) { _, card ->
-                        if (vm.mode == Mode.XIMALAYA) {
-                            XimalayaAlbumCard(
+                    itemsIndexed(shelf.items, key = { i, c -> "${c.source.id}:${c.id}:$i" }) { idx, card ->
+                        when (vm.mode) {
+                            Mode.XIMALAYA -> XimalayaAlbumCard(
                                 card = card,
                                 width = cardW,
                                 onClick = { vm.openCard(card, shelf.items, if (shelf.id == "all") key else null) },
                             )
-                        } else {
-                            MediaPosterCard(
+                            Mode.FANQIE -> FanqieShelfBookCard(
+                                card = card,
+                                rank = if (shelf.title.contains("榜") || shelf.title.contains("热")) idx + 1 else 0,
+                                width = 104.dp,
+                                onClick = { vm.openCard(card, shelf.items, if (shelf.id == "all") key else null) },
+                            )
+                            else -> MediaPosterCard(
                                 card = card,
                                 aspect = aspect,
                                 width = cardW,
@@ -693,10 +704,11 @@ private fun GridFeed(vm: MobileViewModel, key: String, tab: ChannelTab, page: Fe
             val singleColFanqie = mode == Mode.FANQIE && maxWidth < 600.dp
             val twoColDouyin = (mode == Mode.DOUYIN || mode == Mode.TIKTOK) && maxWidth < 600.dp
             val threeColHongguo = mode == Mode.HONGGUO && maxWidth < 600.dp
+            val threeColXimalaya = mode == Mode.XIMALAYA && maxWidth < 600.dp
             val columns = when {
                 singleColYouTube || singleColFanqie -> 1
                 twoColDouyin -> 2
-                threeColHongguo -> 3
+                threeColHongguo || threeColXimalaya -> 3
                 else -> phoneGridColumns(maxWidth, aspect)
             }
             val grid = rememberLazyGridState()
@@ -956,69 +968,155 @@ private fun HongguoDramaCard(card: MediaCard, onClick: () -> Unit) {
     }
 }
 
-/** Fanqie Novel native bookstore horizontal card (left 3:4 book cover + right title, gold score, author, synopsis). */
+/** Fanqie Novel native bookstore horizontal card (left 3:4 book cover + bold title, warm gold score, synopsis, tags & 阅读 pill). */
 @Composable
 private fun FanqieBookRowCard(card: MediaCard, onClick: () -> Unit) {
-    Surface(
-        onClick = onClick,
-        shape = RoundedCornerShape(10.dp),
-        color = VersaColors.surfaceCard,
+    val accent = LocalAccent.current
+    Row(
         modifier = Modifier
             .fillMaxWidth()
-            .border(0.5.dp, VersaColors.glassBorder, RoundedCornerShape(10.dp)),
+            .clip(RoundedCornerShape(12.dp))
+            .background(VersaColors.surfaceCard)
+            .border(0.5.dp, VersaColors.glassBorder, RoundedCornerShape(12.dp))
+            .clickable(onClick = onClick)
+            .padding(11.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Row(
-            Modifier.padding(10.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            verticalAlignment = Alignment.CenterVertically,
+        Box(
+            Modifier
+                .size(width = 76.dp, height = 102.dp)
+                .clip(RoundedCornerShape(8.dp))
+                .background(VersaColors.surfaceHigh),
         ) {
-            CoverImage(
-                LocalCoverUrl.current(card),
-                Modifier.size(width = 74.dp, height = 98.dp).clip(RoundedCornerShape(7.dp)),
-            )
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(
-                        card.title.ifBlank { "未命名" },
-                        style = MaterialTheme.typography.titleMedium,
-                        color = VersaColors.text,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f),
-                    )
-                    if (card.score.isNotEmpty()) {
-                        Text("${card.score}分", style = MaterialTheme.typography.labelLarge, color = VersaColors.gold, fontWeight = FontWeight.Bold)
-                    }
+            CoverImage(LocalCoverUrl.current(card), Modifier.fillMaxSize())
+            if (card.badge.isNotEmpty()) {
+                Box(
+                    Modifier
+                        .align(Alignment.TopStart)
+                        .background(Color(0xDDFF5A36), RoundedCornerShape(bottomEnd = 6.dp))
+                        .padding(horizontal = 5.dp, vertical = 1.5.dp),
+                ) {
+                    Text(card.badge, fontSize = 9.sp, lineHeight = 11.sp, color = Color.White, fontWeight = FontWeight.Bold, maxLines = 1)
                 }
-                if (card.subtitle.isNotEmpty()) {
+            }
+        }
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(
+                    card.title.ifBlank { "未命名" },
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                    color = VersaColors.text,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+                if (card.score.isNotEmpty()) {
                     Text(
-                        card.subtitle,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = VersaColors.textDim,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
+                        "${card.score}分",
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                        color = Color(0xFFFF7A00),
                     )
                 }
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    if (card.author.isNotEmpty()) {
-                        Text(card.author, style = MaterialTheme.typography.labelSmall, color = VersaColors.textFaint, maxLines = 1)
-                    }
-                    if (card.badge.isNotEmpty()) {
-                        Surface(shape = RoundedCornerShape(4.dp), color = LocalAccent.current.copy(alpha = 0.16f)) {
-                            Text(card.badge, style = MaterialTheme.typography.labelSmall, color = LocalAccent.current, modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp))
-                        }
-                    }
+            }
+            if (card.subtitle.isNotEmpty()) {
+                Text(
+                    card.subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = VersaColors.textDim,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            Row(
+                Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Text(
+                    card.author.ifBlank { "免费小说" },
+                    style = MaterialTheme.typography.labelSmall,
+                    color = VersaColors.textFaint,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+                Box(
+                    Modifier
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(accent.copy(alpha = 0.14f))
+                        .padding(horizontal = 8.dp, vertical = 2.5.dp),
+                ) {
+                    Text("免费读 ›", fontSize = 10.sp, lineHeight = 12.sp, color = accent, fontWeight = FontWeight.SemiBold)
                 }
             }
         }
     }
 }
 
-/** Ximalaya native square 1:1 podcast/audiobook album cover card. */
+/** Fanqie Novel native vertical bookstore shelf card with optional TOP 1/2/3 rank badge and warm gold score. */
+@Composable
+private fun FanqieShelfBookCard(card: MediaCard, rank: Int = 0, width: Dp = 104.dp, onClick: () -> Unit) {
+    Column(
+        Modifier
+            .width(width)
+            .clickable(onClick = onClick),
+        verticalArrangement = Arrangement.spacedBy(5.dp),
+    ) {
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .aspectRatio(3f / 4f)
+                .clip(RoundedCornerShape(8.dp))
+                .background(VersaColors.surfaceHigh),
+        ) {
+            CoverImage(LocalCoverUrl.current(card), Modifier.fillMaxSize())
+            if (rank in 1..3) {
+                val badgeBg = when (rank) {
+                    1 -> Color(0xFFE63946)
+                    2 -> Color(0xFFFF7A00)
+                    else -> Color(0xFFD99B26)
+                }
+                Box(
+                    Modifier
+                        .align(Alignment.TopStart)
+                        .background(badgeBg, RoundedCornerShape(bottomEnd = 6.dp))
+                        .padding(horizontal = 6.dp, vertical = 2.dp),
+                ) {
+                    Text("TOP $rank", fontSize = 9.sp, lineHeight = 11.sp, color = Color.White, fontWeight = FontWeight.Bold)
+                }
+            }
+            if (card.score.isNotEmpty()) {
+                Box(
+                    Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(4.dp)
+                        .background(Color(0xB8000000), RoundedCornerShape(4.dp))
+                        .padding(horizontal = 4.dp, vertical = 1.dp),
+                ) {
+                    Text("${card.score}分", fontSize = 9.sp, lineHeight = 11.sp, color = Color(0xFFFFB703), fontWeight = FontWeight.Bold)
+                }
+            }
+        }
+        Text(
+            card.title.ifBlank { "未命名" },
+            style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
+            color = VersaColors.text,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
+        val sub = card.badge.ifBlank { card.author }
+        if (sub.isNotEmpty()) {
+            Text(sub, fontSize = 10.sp, lineHeight = 12.sp, color = VersaColors.textDim, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+    }
+}
+
+/** Ximalaya native square 1:1 audio/podcast album card with headphone count pill and circular play badge. */
 @Composable
 private fun XimalayaAlbumCard(card: MediaCard, width: Dp? = null, onClick: () -> Unit) {
     val mod = if (width != null) Modifier.width(width) else Modifier.fillMaxWidth()
-    Column(mod.clip(RoundedCornerShape(10.dp)).clickable(onClick = onClick)) {
+    Column(mod.clickable(onClick = onClick), verticalArrangement = Arrangement.spacedBy(5.dp)) {
         Box(
             Modifier
                 .fillMaxWidth()
@@ -1027,23 +1125,49 @@ private fun XimalayaAlbumCard(card: MediaCard, width: Dp? = null, onClick: () ->
                 .background(VersaColors.surfaceCard),
         ) {
             CoverImage(LocalCoverUrl.current(card), Modifier.fillMaxSize())
-            Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(32.dp).background(CardBottomScrim))
+            Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(36.dp).background(CardBottomScrim))
             Row(
-                Modifier.align(Alignment.BottomStart).padding(6.dp),
+                Modifier
+                    .align(Alignment.BottomStart)
+                    .padding(start = 6.dp, bottom = 5.dp, end = 28.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(3.dp),
             ) {
-                Icon(Icons.Outlined.Headphones, contentDescription = null, tint = Color.White, modifier = Modifier.size(12.dp))
+                Icon(Icons.Outlined.Headphones, contentDescription = null, tint = Color.White, modifier = Modifier.size(11.dp))
                 Text(
                     card.badge.ifBlank { if (card.totalEpisodes > 0) "${card.totalEpisodes}集" else "有声书" },
-                    style = MaterialTheme.typography.labelSmall,
+                    fontSize = 10.sp,
+                    lineHeight = 12.sp,
                     color = Color.White,
+                    fontWeight = FontWeight.Medium,
                     maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
+            // Signature native Ximalaya translucent play circle on bottom-right of album cover
+            Box(
+                Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(5.dp)
+                    .size(22.dp)
+                    .clip(CircleShape)
+                    .background(Color(0xCCFFFFFF)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(Icons.Outlined.PlayArrow, contentDescription = null, tint = Color(0xFFF86442), modifier = Modifier.size(15.dp))
+            }
         }
-        Spacer(Modifier.height(5.dp))
-        Text(card.title.ifBlank { "未命名" }, style = MaterialTheme.typography.titleSmall, color = VersaColors.text, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        Text(
+            card.title.ifBlank { "未命名" },
+            style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
+            color = VersaColors.text,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
+        val sub = card.author.ifBlank { card.subtitle }
+        if (sub.isNotEmpty()) {
+            Text(sub, fontSize = 10.sp, lineHeight = 12.sp, color = VersaColors.textDim, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
     }
 }
 
