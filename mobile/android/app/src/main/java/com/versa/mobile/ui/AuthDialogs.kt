@@ -139,24 +139,7 @@ fun LoginHubSheet(vm: MobileViewModel) {
                 color = VersaColors.textDim,
             )
 
-            // Path 1 / 2: One-tap official App confirmation or YouTube Chrome Custom Tab
-            if (hasQr) {
-                val isYouTube = mode == Mode.YOUTUBE
-                LoginPathCard(
-                    icon = if (isYouTube) Icons.Outlined.OpenInNew else Icons.Outlined.QrCode2,
-                    tint = accent,
-                    badge = "推荐",
-                    title = if (isYouTube) "复制激活码 + Chrome 浏览器授权" else "一键唤起 ${info.label} App 确认登录",
-                    subtitle = if (isYouTube) {
-                        "自动复制 8 位授权码并拉起 Chrome 标签页，直接使用手机已登录的 Google 账号授权"
-                    } else {
-                        "免截屏扫自己：优先直接跳转官方 App 确认页，也支持一键存相册再扫"
-                    },
-                    onClick = { vm.startQrLogin(mode) },
-                )
-            }
-
-            // Path 3: Native phone number input -> SMS verification flow
+            // Path 1: Phone + SMS verification login (explicit entry for all web-capable platforms)
             if (hasWeb) {
                 Surface(
                     shape = RoundedCornerShape(14.dp),
@@ -168,7 +151,10 @@ fun LoginHubSheet(vm: MobileViewModel) {
                     Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             Icon(Icons.Outlined.PhoneAndroid, contentDescription = null, tint = VersaColors.systemBlue, modifier = Modifier.size(20.dp))
-                            Text("手机号 + 短信验证码登录", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold), color = VersaColors.text)
+                            Text("手机号验证码登录", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold), color = VersaColors.text)
+                            Surface(shape = RoundedCornerShape(6.dp), color = accent.copy(alpha = 0.18f)) {
+                                Text("推荐", style = MaterialTheme.typography.labelSmall, color = accent, modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp))
+                            }
                         }
                         Row(
                             Modifier.fillMaxWidth(),
@@ -178,7 +164,7 @@ fun LoginHubSheet(vm: MobileViewModel) {
                             OutlinedTextField(
                                 value = phone,
                                 onValueChange = { phone = it.filter { ch -> ch.isDigit() || ch == '+' }.take(15) },
-                                placeholder = { Text("输入手机号（可自动填入）") },
+                                placeholder = { Text("输入手机号（自动填入）") },
                                 singleLine = true,
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
                                 modifier = Modifier.weight(1f),
@@ -193,15 +179,51 @@ fun LoginHubSheet(vm: MobileViewModel) {
                             }
                         }
                         Text(
-                            "自动屏蔽“下载 App”遮挡弹窗，验证通过后秒级自动同步。",
+                            "支持手机号短信验证码快速登录，验证通过后自动同步并关闭窗口。",
                             style = MaterialTheme.typography.labelSmall,
                             color = VersaColors.textDim,
                         )
                     }
                 }
+
+                // Path 2: Explicit Account + Password login entry
+                LoginPathCard(
+                    icon = Icons.Outlined.Language,
+                    tint = VersaColors.systemIndigo,
+                    badge = "账号密码",
+                    title = "账号密码登录",
+                    subtitle = "使用 ${info.label} 账号/邮箱与密码在全屏登录页直接登录，支持自动填充与电脑版切换",
+                    onClick = { vm.openWebLogin(mode, prefillPhone = "", smsFirst = false) },
+                )
             }
 
-            // Path 4a: Desktop Companion one-scan sync for ALL platforms
+            // Path 3: Official App QR / Direct Auth / YouTube Chrome Custom Tab
+            if (hasQr) {
+                val isYouTube = mode == Mode.YOUTUBE
+                val supportsDirectConfirm = mode == Mode.BILI
+                LoginPathCard(
+                    icon = if (isYouTube) Icons.Outlined.OpenInNew else Icons.Outlined.QrCode2,
+                    tint = accent,
+                    badge = when {
+                        isYouTube -> "推荐"
+                        supportsDirectConfirm -> "一键确认"
+                        else -> "扫码"
+                    },
+                    title = when {
+                        isYouTube -> "Google 账号密码 / Chrome 浏览器授权"
+                        supportsDirectConfirm -> "一键唤起 ${info.label} App 确认登录"
+                        else -> "${info.label} App 扫码登录（支持存相册扫）"
+                    },
+                    subtitle = when {
+                        isYouTube -> "自动复制 8 位授权码并拉起 Chrome 标签页，直接使用手机已登录的 Google 账号授权"
+                        supportsDirectConfirm -> "免扫屏幕：直接跳转官方 App 确认页，点确认后自动返回"
+                        else -> "生成官方登录二维码，可一键保存到相册后在 ${info.label} 扫一扫中选相册识别，或用另一台手机直接扫"
+                    },
+                    onClick = { vm.startQrLogin(mode) },
+                )
+            }
+
+            // Path 4: Desktop Companion one-scan sync + Cookie import
             LoginPathCard(
                 icon = Icons.Outlined.Devices,
                 tint = VersaColors.ok,
@@ -214,28 +236,14 @@ fun LoginHubSheet(vm: MobileViewModel) {
                 },
             )
 
-            // Path 4b: Full-screen web login & Cookie import
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                if (hasWeb) {
-                    OutlinedButton(
-                        onClick = { vm.openWebLogin(mode) },
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier.weight(1f),
-                    ) {
-                        Icon(Icons.Outlined.Language, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text("全屏网页登录")
-                    }
-                }
-                OutlinedButton(
-                    onClick = { vm.openCookieImport(mode) },
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier.weight(1f),
-                ) {
-                    Icon(Icons.Outlined.Key, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text("导入 Cookie")
-                }
+            OutlinedButton(
+                onClick = { vm.openCookieImport(mode) },
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Icon(Icons.Outlined.Key, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(6.dp))
+                Text("手动导入 Cookie")
             }
         }
     }
@@ -533,9 +541,16 @@ fun QrLoginSheet(vm: MobileViewModel) {
                         }
                     }
 
-                    // Path 1: Official App DeepLink confirmation (no self-scanning!)
+                    // Path 1: Official App confirmation (direct DeepLink only for platforms that genuinely support it, e.g. Bilibili;
+                    // for Douyin / Hongguo / Ximalaya whose official apps require scanning from Gallery, save real QR PNG + open App!)
+                    if (link.isEmpty() && !isDeviceCodeFlow && !login.retry) {
+                        Text("正在生成 $modeLabel 官方二维码，请稍候…", style = MaterialTheme.typography.bodyMedium, color = VersaColors.textDim)
+                    }
                     if (link.isNotEmpty() && !login.retry) {
-                        if (!isDeviceCodeFlow) {
+                        val canDirectDeepLink = !isDeviceCodeFlow &&
+                            login.mode == Mode.BILI &&
+                            link.startsWith("https://", ignoreCase = true)
+                        if (canDirectDeepLink) {
                             Button(
                                 onClick = {
                                     val launched = launchOfficialAppAuth(context, login.mode, link)
@@ -560,36 +575,52 @@ fun QrLoginSheet(vm: MobileViewModel) {
                                 Text("打开 $modeLabel App 一键确认登录", fontWeight = FontWeight.SemiBold)
                             }
                         }
-                        QrCodeImage(link, 190.dp)
+                        QrCodeImage(link, 200.dp)
                         if (!isDeviceCodeFlow) {
-                            OutlinedButton(
+                            Button(
                                 onClick = {
                                     val saved = saveQrToGallery(context, link, "versa_login_${login.mode.id}.png")
                                     val opened = launchOfficialAppHome(context, login.mode)
                                     vm.showToast(
                                         when {
-                                            saved && opened -> "已保存二维码并打开 $modeLabel，请在扫一扫中选相册"
-                                            saved -> "已保存二维码到相册，请打开 $modeLabel 扫一扫识别"
-                                            else -> "保存失败，请直接截图后用 $modeLabel 扫码"
+                                            saved && opened -> "二维码已存相册！请在 $modeLabel 点「扫一扫 → 相册」选中最新图片确认"
+                                            saved -> "二维码已存相册！请打开 $modeLabel「扫一扫 → 相册」识别"
+                                            else -> "保存失败，请直接截图后用 $modeLabel 扫一扫识别"
                                         },
                                     )
                                 },
-                                modifier = Modifier.fillMaxWidth(),
+                                colors = if (canDirectDeepLink) {
+                                    ButtonDefaults.buttonColors(containerColor = VersaColors.surfaceHigh, contentColor = VersaColors.text)
+                                } else {
+                                    ButtonDefaults.buttonColors(containerColor = LocalAccent.current, contentColor = Color.White)
+                                },
+                                shape = RoundedCornerShape(14.dp),
+                                modifier = Modifier.fillMaxWidth().height(46.dp),
                             ) {
-                                Text("保存二维码到相册并打开 $modeLabel")
+                                Text("保存二维码到相册并打开 $modeLabel 扫一扫", fontWeight = FontWeight.SemiBold)
                             }
                         }
                     }
                     Text(
-                        q.hint.ifEmpty {
-                            if (isDeviceCodeFlow) "点上方按钮会自动复制授权码并打开 Chrome，授权后自动返回"
-                            else "优先点上方按钮直达官方 App 确认；如未安装可直接用另一台设备扫码"
+                        when {
+                            isDeviceCodeFlow -> "点上方按钮会自动复制授权码并打开 Chrome，用 Google 账号确认后自动返回"
+                            login.mode == Mode.BILI -> "优先点上方按钮直达 B站 App 确认；也可保存二维码后用 B站扫一扫相册识别"
+                            else -> "单手机用户点上方按钮保存二维码到相册，在 $modeLabel 点「扫一扫 → 相册」选中刚保存的图片确认即可"
                         },
                         style = MaterialTheme.typography.bodySmall,
                         color = VersaColors.textDim,
                         textAlign = TextAlign.Center,
                     )
                     Text(login.message.ifEmpty { "等待确认…" }, style = MaterialTheme.typography.bodyMedium, color = VersaColors.text)
+                }
+            }
+            if (WebLoginSite.forMode(login.mode) != null) {
+                OutlinedButton(
+                    onClick = { vm.openWebLogin(login.mode, smsFirst = false) },
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text("改用手机号验证码 / 账号密码登录")
                 }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -682,17 +713,7 @@ private fun launchOfficialAppHome(context: Context, mode: Mode): Boolean {
 }
 
 private fun saveQrToGallery(context: Context, content: String, fileName: String): Boolean = runCatching {
-    val hints = mapOf(
-        EncodeHintType.ERROR_CORRECTION to ErrorCorrectionLevel.M,
-        EncodeHintType.MARGIN to 2,
-    )
-    val matrix = QRCodeWriter().encode(content, BarcodeFormat.QR_CODE, 600, 600, hints)
-    val bmp = Bitmap.createBitmap(matrix.width, matrix.height, Bitmap.Config.ARGB_8888)
-    for (y in 0 until matrix.height) {
-        for (x in 0 until matrix.width) {
-            bmp.setPixel(x, y, if (matrix[x, y]) android.graphics.Color.BLACK else android.graphics.Color.WHITE)
-        }
-    }
+    val bmp = decodeOrGenerateQrBitmap(content, 600) ?: return false
     val values = ContentValues().apply {
         put(MediaStore.Images.Media.DISPLAY_NAME, fileName)
         put(MediaStore.Images.Media.MIME_TYPE, "image/png")

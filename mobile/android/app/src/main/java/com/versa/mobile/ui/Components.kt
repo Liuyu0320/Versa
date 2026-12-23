@@ -1,6 +1,8 @@
 package com.versa.mobile.ui
 
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.util.Base64
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
@@ -561,7 +563,7 @@ fun ErrorView(vm: MobileViewModel, error: ErrorDetail, modifier: Modifier = Modi
 
 @Composable
 fun QrCodeImage(content: String, size: Dp, modifier: Modifier = Modifier) {
-    val bmp = remember(content) { generateQrBitmap(content, 480) }
+    val bmp = remember(content) { decodeOrGenerateQrBitmap(content, 480)?.asImageBitmap() }
     if (bmp != null) {
         Surface(shape = RoundedCornerShape(16.dp), color = Color.White, modifier = modifier.size(size)) {
             Image(
@@ -574,19 +576,31 @@ fun QrCodeImage(content: String, size: Dp, modifier: Modifier = Modifier) {
     }
 }
 
-private fun generateQrBitmap(text: String, size: Int): ImageBitmap? = runCatching {
+/**
+ * Decodes a `data:image/...;base64,...` QR image directly (used by Douyin & Hongguo),
+ * or encodes a text/URL payload into a crisp QR bitmap via ZXing.
+ */
+internal fun decodeOrGenerateQrBitmap(content: String, size: Int = 600): Bitmap? = runCatching {
+    val trimmed = content.trim()
+    if (trimmed.startsWith("data:image/", ignoreCase = true)) {
+        val comma = trimmed.indexOf(',')
+        if (comma > 0) {
+            val bytes = Base64.decode(trimmed.substring(comma + 1), Base64.DEFAULT)
+            return@runCatching BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+        }
+    }
     val hints = mapOf(
         EncodeHintType.ERROR_CORRECTION to ErrorCorrectionLevel.M,
-        EncodeHintType.MARGIN to 1,
+        EncodeHintType.MARGIN to 2,
     )
-    val matrix = QRCodeWriter().encode(text, BarcodeFormat.QR_CODE, size, size, hints)
+    val matrix = QRCodeWriter().encode(trimmed, BarcodeFormat.QR_CODE, size, size, hints)
     val bmp = Bitmap.createBitmap(matrix.width, matrix.height, Bitmap.Config.ARGB_8888)
     for (y in 0 until matrix.height) {
         for (x in 0 until matrix.width) {
             bmp.setPixel(x, y, if (matrix[x, y]) android.graphics.Color.BLACK else android.graphics.Color.WHITE)
         }
     }
-    bmp.asImageBitmap()
+    bmp
 }.getOrNull()
 
 @Composable
