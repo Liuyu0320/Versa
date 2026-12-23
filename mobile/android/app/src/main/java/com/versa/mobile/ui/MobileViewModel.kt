@@ -387,6 +387,13 @@ class MobileViewModel(app: Application) : AndroidViewModel(app) {
     private var playerDetailForKey: String? = null
     private var playerDetailJob: Job? = null
 
+    /** True when Douyin / TikTok is playing edge-to-edge directly inside the Browse tab. */
+    val inlineShortFeedActive: Boolean
+        get() = tab == HomeTab.BROWSE &&
+            (mode == Mode.DOUYIN || mode == Mode.TIKTOK) &&
+            currentChannel()?.kind != ChannelKind.LIVE &&
+            topOverlay == null
+
     /** True when Ximalaya audio is playing while the player overlay is minimized to the mini bar. */
     val hasMiniAudioBar: Boolean
         get() = topOverlay !is OverlayRoute.LongPlayer && playback.isAudioSession && playback.session != null
@@ -1094,7 +1101,8 @@ class MobileViewModel(app: Application) : AndroidViewModel(app) {
             val r = if (cached != null) Result.success(cached) else runCatching { c.play(request) }
             ensureActive()
             r.onSuccess { s ->
-                if (topOverlay is OverlayRoute.LongPlayer || topOverlay == OverlayRoute.ShortFeed || playback.isAudioSession) {
+                val inShortFeed = topOverlay == OverlayRoute.ShortFeed || inlineShortFeedActive
+                if (topOverlay is OverlayRoute.LongPlayer || inShortFeed || playback.isAudioSession) {
                     val forwardToCast = shouldAutoForwardSessionToCast(cast.status, s)
                     playback.open(s, request, startAtSec, playOrigin, autoPlay = !forwardToCast)
                     if (forwardToCast) {
@@ -1102,7 +1110,7 @@ class MobileViewModel(app: Application) : AndroidViewModel(app) {
                             startSessionCast(dev, s, startAtSec ?: 0)
                         }
                     }
-                    if (topOverlay == OverlayRoute.ShortFeed) {
+                    if (inShortFeed) {
                         comments = null
                         if (relatedWorksForId != s.id) {
                             relatedWorksJob?.cancel()
@@ -1236,7 +1244,7 @@ class MobileViewModel(app: Application) : AndroidViewModel(app) {
     private fun onPlaybackEnded() {
         val s = playback.session ?: return
         when {
-            topOverlay == OverlayRoute.ShortFeed -> shortStep(+1)
+            topOverlay == OverlayRoute.ShortFeed || inlineShortFeedActive -> shortStep(+1)
             settings.autoplayNext && s.episodes.any { it.index > s.currentEpisodeIndex } -> episodeStep(+1)
             settings.autoplayNext && s.nextCard != null -> s.nextCard.let {
                 playOrigin = it
@@ -2581,7 +2589,7 @@ class MobileViewModel(app: Application) : AndroidViewModel(app) {
                         turnChapter(+1)
                     settings.autoplayNext && playback.session?.let { s -> s.episodes.any { it.index > s.currentEpisodeIndex } } == true ->
                         episodeStep(+1)
-                    settings.autoplayNext && topOverlay == OverlayRoute.ShortFeed && playbackQueue?.step(+1) != null ->
+                    settings.autoplayNext && (topOverlay == OverlayRoute.ShortFeed || inlineShortFeedActive) && playbackQueue?.step(+1) != null ->
                         shortStep(+1)
                 }
             }
