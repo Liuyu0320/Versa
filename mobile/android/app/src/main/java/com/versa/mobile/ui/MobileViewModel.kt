@@ -180,6 +180,15 @@ data class FeedState(
     val loadingMore: Boolean = false,
 )
 
+data class DouyinProfileTabState(
+    val items: List<MediaCard> = emptyList(),
+    val nextCursor: String = "",
+    val hasMore: Boolean = false,
+    val initial: Load<Unit> = Load.Loading,
+    val loadingMore: Boolean = false,
+    val moreError: ErrorDetail? = null,
+)
+
 data class DetailUi(
     val card: MediaCard,
     val load: Load<Detail> = Load.Loading,
@@ -346,7 +355,7 @@ class MobileViewModel(app: Application) : AndroidViewModel(app) {
         private set
     var douyinMe by mutableStateOf<Load<DouyinProfile>?>(null)
         private set
-    val douyinProfileTabs = mutableStateMapOf<String, FeedState>()
+    val douyinProfileTabs = mutableStateMapOf<String, DouyinProfileTabState>()
     val douyinCommentReplies = mutableStateMapOf<String, Load<List<DouyinComment>>>()
     var douyinFolders by mutableStateOf<Load<List<DouyinFolder>>?>(null)
         private set
@@ -850,7 +859,7 @@ class MobileViewModel(app: Application) : AndroidViewModel(app) {
             val res = runCatching { c.douyinMe() }
             douyinMe = res.fold({ Load.Ready(it) }, { Load.Failed(errorOf(it)) })
             res.onSuccess { p ->
-                douyinProfileTabs["me:myposts"] = FeedState(
+                douyinProfileTabs["me:myposts"] = DouyinProfileTabState(
                     items = p.posts,
                     nextCursor = p.nextCursor,
                     hasMore = p.nextCursor.isNotEmpty(),
@@ -869,14 +878,14 @@ class MobileViewModel(app: Application) : AndroidViewModel(app) {
         douyinProfileTabs[cacheKey] = if (more && existing != null) {
             existing.copy(loadingMore = true, moreError = null)
         } else {
-            FeedState(initial = Load.Loading)
+            DouyinProfileTabState(initial = Load.Loading)
         }
         viewModelScope.launch {
             runCatching { c.douyinProfileTab(secUid, tab, cursor) }
                 .onSuccess { page ->
                     val prev = if (more) douyinProfileTabs[cacheKey]?.items.orEmpty() else emptyList()
                     val merged = (prev + page.items).distinctBy { it.id }
-                    douyinProfileTabs[cacheKey] = FeedState(
+                    douyinProfileTabs[cacheKey] = DouyinProfileTabState(
                         items = merged,
                         nextCursor = page.nextCursor,
                         hasMore = page.hasMore && page.nextCursor.isNotEmpty() && page.items.isNotEmpty(),
@@ -889,7 +898,7 @@ class MobileViewModel(app: Application) : AndroidViewModel(app) {
                     douyinProfileTabs[cacheKey] = if (more && existing != null) {
                         existing.copy(loadingMore = false, moreError = err)
                     } else {
-                        FeedState(initial = Load.Failed(err))
+                        DouyinProfileTabState(initial = Load.Failed(err))
                     }
                 }
         }
@@ -999,7 +1008,7 @@ class MobileViewModel(app: Application) : AndroidViewModel(app) {
             val res = runCatching { c.douyinProfile(uid) }
             douyinProfile = res.fold({ Load.Ready(it) }, { Load.Failed(errorOf(it)) })
             res.onSuccess { p ->
-                douyinProfileTabs["profile:$uid:posts"] = FeedState(
+                douyinProfileTabs["profile:$uid:posts"] = DouyinProfileTabState(
                     items = p.posts,
                     nextCursor = p.nextCursor,
                     hasMore = p.nextCursor.isNotEmpty(),
