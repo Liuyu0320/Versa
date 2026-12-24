@@ -33,9 +33,9 @@ on:
           - release
           - debug
       version:
-        description: 'Version number (e.g. 1.0.23)'
+        description: 'Version number (e.g. 1.0.24)'
         required: false
-        default: '1.0.23'
+        default: '1.0.24'
 
 permissions:
   contents: write
@@ -108,7 +108,7 @@ jobs:
             VAR="release"
           else
             VER="${{ inputs.version }}"
-            VER="${VER:-1.0.23}"
+            VER="${VER:-1.0.24}"
             VER="${VER#v}"
             VAR="${{ inputs.variant }}"
             VAR="${VAR:-release}"
@@ -285,11 +285,15 @@ jobs:
               }
 
           mirrors = [
+              "https://ghproxy.cn/",
+              "https://wget.la/",
+              "https://gh.nxnow.top/",
+              "https://ghproxy.net/",
               "https://hk.gh-proxy.com/",
               "https://gh-proxy.org/",
               "https://edgeone.gh-proxy.org/",
-              "https://gh.ddlc.top/",
               "https://gh-proxy.com/",
+              "https://gh.ddlc.top/",
           ]
           # Preserve any manually tuned mirror list already committed in releases/android-mobile.json.
           if os.path.isfile(out_path):

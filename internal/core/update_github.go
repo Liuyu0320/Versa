@@ -14,6 +14,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -28,21 +29,32 @@ var (
 	// versaDefaultMirrors are domestic GitHub Release acceleration proxies used
 	// automatically for China-mainland users without VPN. Downloads via any mirror
 	// ALWAYS require a verified SHA-256 checksum.
+	// This fallback list is dynamically superseded by the auto-rotated "mirrors"
+	// array in releases/android-mobile.json (refreshed every 12h by GitHub Actions).
 	versaDefaultMirrors = []string{
+		"https://ghproxy.cn/",
+		"https://wget.la/",
+		"https://gh.nxnow.top/",
+		"https://ghproxy.net/",
 		"https://hk.gh-proxy.com/",
 		"https://gh-proxy.org/",
 		"https://edgeone.gh-proxy.org/",
-		"https://gh.ddlc.top/",
 		"https://gh-proxy.com/",
+		"https://gh.ddlc.top/",
 	}
 
-	// versaManifestURLs are checked in order to fetch releases/android-mobile.json
-	// without requiring VPN or hitting api.github.com rate limits.
+	// versaManifestURLs are raced CONCURRENTLY to fetch releases/android-mobile.json
+	// so mainland users get an answer in ~1-2s from whichever mirror/CDN is fastest.
 	versaManifestURLs = []string{
+		"https://ghproxy.cn/https://raw.githubusercontent.com/Liuyu0320/Versa/main/releases/android-mobile.json",
+		"https://wget.la/https://raw.githubusercontent.com/Liuyu0320/Versa/main/releases/android-mobile.json",
+		"https://gh.nxnow.top/https://raw.githubusercontent.com/Liuyu0320/Versa/main/releases/android-mobile.json",
+		"https://ghproxy.net/https://raw.githubusercontent.com/Liuyu0320/Versa/main/releases/android-mobile.json",
+		"https://jsd.onmicrosoft.cn/gh/Liuyu0320/Versa@main/releases/android-mobile.json",
 		"https://fastly.jsdelivr.net/gh/Liuyu0320/Versa@main/releases/android-mobile.json",
 		"https://gcore.jsdelivr.net/gh/Liuyu0320/Versa@main/releases/android-mobile.json",
+		"https://cdn.jsdelivr.net/gh/Liuyu0320/Versa@main/releases/android-mobile.json",
 		"https://hk.gh-proxy.com/https://raw.githubusercontent.com/Liuyu0320/Versa/main/releases/android-mobile.json",
-		"https://gh-proxy.org/https://raw.githubusercontent.com/Liuyu0320/Versa/main/releases/android-mobile.json",
 		"https://raw.githubusercontent.com/Liuyu0320/Versa/main/releases/android-mobile.json",
 	}
 
@@ -114,14 +126,22 @@ func checkMobileGitHubUpdate(ctx context.Context, currentVersion string, abis []
 	}
 
 	// Channel 2 & 3: GitHub Releases API -> GitHub Web (direct & mirrored).
+	// If Channel 1 already returned a valid manifest (up-to-date), cap the
+	// fallback check to 4s so mainland users without VPN never wait 20s+.
+	fbCtx := ctx
+	var fbCancel context.CancelFunc
+	if best.latest != "" {
+		fbCtx, fbCancel = context.WithTimeout(ctx, 4*time.Second)
+		defer fbCancel()
+	}
 	var ghErr error
-	if apiPlan, err := checkMobileGitHubAPI(ctx, currentVersion, abis); err == nil {
+	if apiPlan, err := checkMobileGitHubAPI(fbCtx, currentVersion, abis); err == nil {
 		if best.latest == "" || compareVersions(apiPlan.latest, best.latest) > 0 {
 			best = apiPlan
 		}
 	} else {
 		ghErr = err
-		if webPlan, webErr := checkMobileGitHubWeb(ctx, currentVersion, abis, manifestMirrors); webErr == nil {
+		if webPlan, webErr := checkMobileGitHubWeb(fbCtx, currentVersion, abis, manifestMirrors); webErr == nil {
 			if best.latest == "" || compareVersions(webPlan.latest, best.latest) > 0 {
 				best = webPlan
 			}
@@ -141,74 +161,107 @@ func checkMobileGitHubUpdate(ctx context.Context, currentVersion string, abis []
 }
 
 func checkMobileCDNManifest(ctx context.Context, currentVersion string, abis []string) (mobileUpdatePlan, error) {
+	urls := make([]string, 0, len(versaManifestURLs))
+	for _, u := range versaManifestURLs {
+		if s := strings.TrimSpace(u); s != "" {
+			urls = append(urls, s)
+		}
+	}
+	if len(urls) == 0 {
+		return mobileUpdatePlan{}, errors.New("无可用 CDN 清单地址")
+	}
+
+	// Race all manifest URLs concurrently; the first valid JSON wins immediately
+	// and cancels all slower/blocked mirrors!
+	raceCtx, cancel := context.WithTimeout(ctx, 8*time.Second)
+	defer cancel()
+
+	type probeRes struct {
+		plan mobileUpdatePlan
+		err  error
+	}
+	ch := make(chan probeRes, len(urls))
+	var wg sync.WaitGroup
+	for _, rawURL := range urls {
+		wg.Add(1)
+		go func(target string) {
+			defer wg.Done()
+			plan, err := fetchOneMobileManifest(raceCtx, target, currentVersion, abis)
+			ch <- probeRes{plan: plan, err: err}
+		}(rawURL)
+	}
+	go func() {
+		wg.Wait()
+		close(ch)
+	}()
+
 	var lastErr error
-	for _, rawURL := range versaManifestURLs {
-		rawURL = strings.TrimSpace(rawURL)
-		if rawURL == "" {
-			continue
-		}
-		mctx, cancel := context.WithTimeout(ctx, 6*time.Second)
-		resp, err := directUpdateGet(mctx, rawURL, currentVersion)
-		if err != nil {
+	for res := range ch {
+		if res.err == nil && res.plan.latest != "" {
 			cancel()
-			lastErr = err
-			continue
+			return res.plan, nil
 		}
-		var payload mobileManifestPayload
-		decErr := json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&payload)
-		_ = resp.Body.Close()
-		cancel()
-		if decErr != nil {
-			lastErr = decErr
-			continue
+		if res.err != nil {
+			lastErr = res.err
 		}
-		ver := strings.TrimPrefix(strings.TrimPrefix(strings.TrimSpace(payload.Version), "v"), "V")
-		ver, _, _ = strings.Cut(ver, "-")
-		if _, ok := parseVersion(ver); !ok || len(payload.Assets) == 0 {
-			lastErr = errors.New("manifest missing valid version/assets")
-			continue
-		}
-		sums := make(map[string]string, len(payload.Assets))
-		urls := make(map[string]string, len(payload.Assets))
-		tag := strings.TrimSpace(payload.Tag)
-		if tag == "" {
-			tag = "android-latest"
-		}
-		webBase := strings.TrimRight(versaGitHubWebBase, "/")
-		for name, info := range payload.Assets {
-			name = strings.TrimSpace(name)
-			if name == "" {
-				continue
-			}
-			sums[name] = strings.ToLower(strings.TrimSpace(info.SHA256))
-			u := strings.TrimSpace(info.URL)
-			if u == "" {
-				u = fmt.Sprintf("%s/%s/releases/download/%s/%s", webBase, versaGitHubRepo, url.PathEscape(tag), name)
-			}
-			urls[name] = u
-		}
-		asset := pickMobileGitHubAPK(sums, ver, abis)
-		if asset == "" {
-			lastErr = errors.New("manifest has no matching ABI APK")
-			continue
-		}
-		notes := strings.TrimSpace(payload.Notes)
-		if notes == "" {
-			notes = fmt.Sprintf("Versa 安卓手机版 v%s 已发布，点击即可下载并覆盖安装。", ver)
-		}
-		return mobileUpdatePlan{
-			latest:  ver,
-			notes:   notes,
-			asset:   asset,
-			sums:    sums,
-			urls:    urls,
-			mirrors: cleanMirrorPrefixes(payload.Mirrors),
-		}, nil
 	}
 	if lastErr == nil {
 		lastErr = errors.New("无可用 CDN 清单地址")
 	}
 	return mobileUpdatePlan{}, lastErr
+}
+
+func fetchOneMobileManifest(ctx context.Context, rawURL, currentVersion string, abis []string) (mobileUpdatePlan, error) {
+	resp, err := directUpdateGet(ctx, rawURL, currentVersion)
+	if err != nil {
+		return mobileUpdatePlan{}, err
+	}
+	var payload mobileManifestPayload
+	decErr := json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&payload)
+	_ = resp.Body.Close()
+	if decErr != nil {
+		return mobileUpdatePlan{}, decErr
+	}
+	ver := strings.TrimPrefix(strings.TrimPrefix(strings.TrimSpace(payload.Version), "v"), "V")
+	ver, _, _ = strings.Cut(ver, "-")
+	if _, ok := parseVersion(ver); !ok || len(payload.Assets) == 0 {
+		return mobileUpdatePlan{}, errors.New("manifest missing valid version/assets")
+	}
+	sums := make(map[string]string, len(payload.Assets))
+	urls := make(map[string]string, len(payload.Assets))
+	tag := strings.TrimSpace(payload.Tag)
+	if tag == "" {
+		tag = "android-latest"
+	}
+	webBase := strings.TrimRight(versaGitHubWebBase, "/")
+	for name, info := range payload.Assets {
+		name = strings.TrimSpace(name)
+		if name == "" {
+			continue
+		}
+		sums[name] = strings.ToLower(strings.TrimSpace(info.SHA256))
+		u := strings.TrimSpace(info.URL)
+		if u == "" {
+			u = fmt.Sprintf("%s/%s/releases/download/%s/%s", webBase, versaGitHubRepo, url.PathEscape(tag), name)
+		}
+		urls[name] = u
+	}
+	asset := pickMobileGitHubAPK(sums, ver, abis)
+	if asset == "" {
+		return mobileUpdatePlan{}, errors.New("manifest has no matching ABI APK")
+	}
+	notes := strings.TrimSpace(payload.Notes)
+	if notes == "" {
+		notes = fmt.Sprintf("Versa 安卓手机版 v%s 已发布，点击即可下载并覆盖安装。", ver)
+	}
+	return mobileUpdatePlan{
+		latest:  ver,
+		notes:   notes,
+		asset:   asset,
+		sums:    sums,
+		urls:    urls,
+		mirrors: cleanMirrorPrefixes(payload.Mirrors),
+	}, nil
 }
 
 func checkMobileGitHubAPI(ctx context.Context, currentVersion string, abis []string) (mobileUpdatePlan, error) {

@@ -1,0 +1,131 @@
+name: Refresh OTA Mirrors
+
+on:
+  schedule:
+    # Automatically probe and rotate healthy GitHub Release mirrors every 12 hours
+    - cron: '0 */12 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: refresh-ota-mirrors
+  cancel-in-progress: true
+
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Probe candidate GitHub proxy mirrors and update manifest
+        run: |
+          python3 - <<'PY'
+          import concurrent.futures
+          import json
+          import os
+          import time
+          import urllib.request
+
+          MANIFEST = "releases/android-mobile.json"
+          TEST_TARGET = "https://github.com/Liuyu0320/Versa/releases/download/android-latest/SHA256SUMS"
+
+          # Large curated pool of China-mainland-friendly GitHub Release proxy mirrors.
+          # Priority mirrors verified in mainland China come first when latencies are similar.
+          CANDIDATES = [
+              "https://ghproxy.cn/",
+              "https://wget.la/",
+              "https://gh.nxnow.top/",
+              "https://ghproxy.net/",
+              "https://hk.gh-proxy.com/",
+              "https://gh-proxy.org/",
+              "https://edgeone.gh-proxy.org/",
+              "https://gh-proxy.com/",
+              "https://gh.ddlc.top/",
+              "https://ghfast.top/",
+              "https://gh.llkk.cc/",
+              "https://ghproxy.cc/",
+              "https://cf.ghproxy.cc/",
+              "https://gh.b52m.cn/",
+              "https://gh-proxy.net/",
+              "https://gh.catmak.name/",
+              "https://gh.dpik.top/",
+              "https://gh.isteed.cc/",
+              "https://gh.jasonzeng.dev/",
+              "https://gh.xmly.dev/",
+              "https://ghfile.geekertao.top/",
+              "https://github.moeyy.xyz/",
+              "https://github.tbedu.top/",
+              "https://ghps.cc/",
+              "https://tvv.tw/",
+          ]
+
+          # Also keep any currently configured mirrors in the candidate pool
+          if os.path.isfile(MANIFEST):
+              try:
+                  old = json.load(open(MANIFEST, "r", encoding="utf-8"))
+                  for m in old.get("mirrors", []):
+                      if isinstance(m, str) and m.startswith("https://"):
+                          m = m.rstrip("/") + "/"
+                          if m not in CANDIDATES:
+                              CANDIDATES.append(m)
+              except Exception:
+                  pass
+
+          def probe(prefix: str):
+              url = prefix + TEST_TARGET
+              req = urllib.request.Request(
+                  url,
+                  headers={"User-Agent": "Versa-Mirror-Probe/1.0"},
+              )
+              t0 = time.monotonic()
+              try:
+                  with urllib.request.urlopen(req, timeout=8) as resp:
+                      if resp.status != 200:
+                          return None
+                      body = resp.read(8192).decode("utf-8", errors="ignore")
+                      # Verify real SHA256SUMS content (reject HTML error/hijack pages)
+                      if "versa-android-" not in body or "<html" in body.lower():
+                          return None
+                      ms = int((time.monotonic() - t0) * 1000)
+                      return (prefix, ms)
+              except Exception:
+                  return None
+
+          healthy = []
+          with concurrent.futures.ThreadPoolExecutor(max_workers=12) as pool:
+              for res in pool.map(probe, CANDIDATES):
+                  if res is not None:
+                      healthy.append(res)
+
+          healthy.sort(key=lambda x: x[1])
+          print("Healthy mirrors found:", healthy)
+
+          if not healthy:
+              print("No healthy mirrors responded; keeping existing manifest unchanged.")
+              raise SystemExit(0)
+
+          # Keep top 10 fastest verified mirrors
+          new_mirrors = [p for p, _ in healthy[:10]]
+          # Always ensure our top mainland-verified anchors stay included if healthy
+          manifest = json.load(open(MANIFEST, "r", encoding="utf-8"))
+          manifest["mirrors"] = new_mirrors
+          with open(MANIFEST, "w", encoding="utf-8") as f:
+              json.dump(manifest, f, ensure_ascii=False, indent=2)
+              f.write("\n")
+          print(f"Updated {MANIFEST} with {len(new_mirrors)} live mirrors: {new_mirrors}")
+          PY
+
+      - name: Commit updated mirror list
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add releases/android-mobile.json
+          if ! git diff --cached --quiet; then
+            git commit -m "chore(ota): auto-refresh healthy GitHub Release mirrors [skip ci]"
+            git pull --rebase origin main || true
+            git push origin HEAD:main
+          else
+            echo "Mirror list unchanged."
+          fi

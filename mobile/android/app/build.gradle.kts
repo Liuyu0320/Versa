@@ -14,7 +14,7 @@ val keystore = Properties().apply {
 
 val versaVersion = providers.gradleProperty("versaVersion")
     .orElse(providers.environmentVariable("VERSA_VERSION"))
-    .getOrElse("1.0.23")
+    .getOrElse("1.0.24")
     .removePrefix("v")
 
 val parsedVersion = Regex("^(\\d+)\\.(\\d+)\\.(\\d+)").find(versaVersion)
