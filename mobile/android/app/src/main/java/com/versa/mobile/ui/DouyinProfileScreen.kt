@@ -24,22 +24,28 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.FavoriteBorder
+import androidx.compose.material.icons.outlined.Folder
+import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -170,10 +176,28 @@ fun DouyinProfileBody(
         }
     }
     var selectedTab by rememberSaveable(p.secUid, isMe) { mutableStateOf(tabs.first().first) }
-    val cacheKey = if (isMe) "me:$selectedTab" else "profile:${p.secUid}:$selectedTab"
+    var privacyFilter by rememberSaveable(p.secUid, isMe) { mutableStateOf(0) } // 0=全部, 1=公开, 2=隐藏/私密
+    var selectedFolderId by rememberSaveable(p.secUid, isMe) { mutableStateOf("") } // "" = 全部收藏
+
+    val activeFolder = remember(selectedFolderId, vm.douyinFolders) {
+        if (selectedFolderId.isEmpty()) null
+        else (vm.douyinFolders as? Load.Ready)?.value?.firstOrNull { it.id == selectedFolderId }
+    }
+    val cacheKey = when {
+        isMe && selectedTab == "collected" && selectedFolderId.isNotEmpty() -> "folder:$selectedFolderId"
+        isMe -> "me:$selectedTab"
+        else -> "profile:${p.secUid}:$selectedTab"
+    }
     val feed = vm.douyinProfileTabs[cacheKey]
 
-    LaunchedEffect(cacheKey) {
+    LaunchedEffect(cacheKey, selectedTab, isMe) {
+        if (isMe && selectedTab == "collected") {
+            vm.loadDouyinFolders()
+            if (selectedFolderId.isNotEmpty()) {
+                vm.loadDouyinFolderVideos(selectedFolderId)
+                return@LaunchedEffect
+            }
+        }
         vm.loadDouyinProfileTab(cacheKey, p.secUid, selectedTab)
     }
 
@@ -189,13 +213,24 @@ fun DouyinProfileBody(
     }
     LaunchedEffect(shouldLoadMore) {
         if (shouldLoadMore) {
-            vm.loadDouyinProfileTab(cacheKey, p.secUid, selectedTab, more = true)
+            if (isMe && selectedTab == "collected" && selectedFolderId.isNotEmpty()) {
+                vm.loadDouyinFolderVideos(selectedFolderId, more = true)
+            } else {
+                vm.loadDouyinProfileTab(cacheKey, p.secUid, selectedTab, more = true)
+            }
         }
     }
 
     val followed = p.followStatus > 0
     val avatar = p.avatar.ifBlank { fallbackAvatar }
-    val items = feed?.items ?: if (selectedTab == "posts" || selectedTab == "myposts") p.posts else emptyList()
+    val rawItems = feed?.items ?: if (selectedTab == "posts" || selectedTab == "myposts") p.posts else emptyList()
+    val items = remember(rawItems, isMe, selectedTab, privacyFilter) {
+        if (!isMe || selectedTab != "myposts" || privacyFilter == 0) rawItems
+        else rawItems.filter { c ->
+            val priv = c.extra["privateStatus"]?.jsonPrimitive?.intOrNull ?: 0
+            if (privacyFilter == 1) priv == 0 else priv > 0
+        }
+    }
 
     LazyVerticalGrid(
         state = gridState,
@@ -323,6 +358,89 @@ fun DouyinProfileBody(
                     }
                     CupertinoHairline()
                 }
+
+                // My Works: distinguish public vs hidden/private works cleanly
+                if (isMe && selectedTab == "myposts") {
+                    val hiddenCount = rawItems.count { (it.extra["privateStatus"]?.jsonPrimitive?.intOrNull ?: 0) > 0 }
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        listOf(
+                            0 to "全部 (${rawItems.size})",
+                            1 to "公开 (${rawItems.size - hiddenCount})",
+                            2 to "已隐藏/私密 ($hiddenCount)",
+                        ).forEach { (idx, lbl) ->
+                            FilterChip(
+                                selected = privacyFilter == idx,
+                                onClick = { privacyFilter = idx },
+                                label = { Text(lbl, fontSize = 12.sp) },
+                            )
+                        }
+                    }
+                }
+
+                // My Collections: show real Douyin cloud folders strip so user knows & filters by folder!
+                if (isMe && selectedTab == "collected") {
+                    val folders = (vm.douyinFolders as? Load.Ready)?.value.orEmpty()
+                    if (folders.isNotEmpty()) {
+                        LazyRow(
+                            Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            item(key = "all_collected") {
+                                FilterChip(
+                                    selected = selectedFolderId.isEmpty(),
+                                    onClick = { selectedFolderId = "" },
+                                    label = { Text("全部收藏", fontSize = 12.sp) },
+                                )
+                            }
+                            items(folders, key = { it.id }) { folder ->
+                                val active = selectedFolderId == folder.id
+                                Surface(
+                                    onClick = { selectedFolderId = if (active) "" else folder.id },
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = if (active) Color(0xFFFE2C55).copy(alpha = 0.16f) else VersaColors.surfaceCard,
+                                    modifier = Modifier.border(
+                                        width = if (active) 1.dp else 0.5.dp,
+                                        color = if (active) Color(0xFFFE2C55) else VersaColors.glassBorder,
+                                        shape = RoundedCornerShape(10.dp),
+                                    ),
+                                ) {
+                                    Row(
+                                        Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    ) {
+                                        Box(
+                                            Modifier
+                                                .size(22.dp)
+                                                .clip(RoundedCornerShape(5.dp))
+                                                .background(VersaColors.surfaceHigh),
+                                            contentAlignment = Alignment.Center,
+                                        ) {
+                                            if (folder.cover.isNotEmpty()) {
+                                                CoverImage(folder.cover, Modifier.fillMaxSize())
+                                            } else {
+                                                Icon(Icons.Outlined.Folder, contentDescription = null, tint = VersaColors.textDim, modifier = Modifier.size(13.dp))
+                                            }
+                                        }
+                                        Text(
+                                            folder.name,
+                                            fontSize = 12.sp,
+                                            fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                                            color = if (active) Color(0xFFFE2C55) else VersaColors.text,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
             }
         }
 
@@ -364,8 +482,9 @@ fun DouyinProfileBody(
                 }
             }
         } else if (items.isNotEmpty()) {
-            itemsIndexed(items, key = { i, c -> "${selectedTab}:${c.id}:$i" }) { _, card ->
+            itemsIndexed(items, key = { i, c -> "${selectedTab}:${selectedFolderId}:${c.id}:$i" }) { _, card ->
                 val likes = card.extra["likes"]?.jsonPrimitive?.intOrNull ?: 0
+                val privStatus = card.extra["privateStatus"]?.jsonPrimitive?.intOrNull ?: 0
                 Box(
                     Modifier
                         .fillMaxWidth()
@@ -374,6 +493,49 @@ fun DouyinProfileBody(
                         .clickable { vm.openCard(card, items) },
                 ) {
                     CoverImage(LocalCoverUrl.current(card), Modifier.fillMaxSize())
+                    if (privStatus > 0) {
+                        Row(
+                            Modifier
+                                .align(Alignment.TopEnd)
+                                .padding(5.dp)
+                                .clip(RoundedCornerShape(6.dp))
+                                .background(Color(0xB8000000))
+                                .padding(horizontal = 5.dp, vertical = 2.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(2.dp),
+                        ) {
+                            Icon(Icons.Outlined.Lock, contentDescription = null, tint = Color.White, modifier = Modifier.size(10.dp))
+                            Text(
+                                if (privStatus == 2) "好友可见" else "仅自己可见",
+                                fontSize = 9.sp,
+                                lineHeight = 11.sp,
+                                color = Color.White,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                        }
+                    }
+                    if (isMe && selectedTab == "collected" && activeFolder != null) {
+                        Row(
+                            Modifier
+                                .align(Alignment.TopStart)
+                                .padding(5.dp)
+                                .clip(RoundedCornerShape(6.dp))
+                                .background(Color(0xB8000000))
+                                .padding(horizontal = 5.dp, vertical = 2.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(3.dp),
+                        ) {
+                            Icon(Icons.Outlined.Folder, contentDescription = null, tint = Color(0xFFFACE15), modifier = Modifier.size(10.dp))
+                            Text(
+                                activeFolder.name,
+                                fontSize = 9.sp,
+                                lineHeight = 11.sp,
+                                color = Color.White,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
                     Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(34.dp).background(CardBottomScrim))
                     Row(
                         Modifier.align(Alignment.BottomStart).padding(horizontal = 6.dp, vertical = 5.dp),

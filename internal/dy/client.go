@@ -115,6 +115,7 @@ type Video struct {
 	Ad               bool   // Douyin marks it a paid ad (is_ads): 千川's 带货 promotions, games' and apps' ads
 	Created          time.Time
 	Pinned           bool // the author pinned it atop their posts
+	PrivateStatus    int  // 0: public, 1: private (仅自己可见), 2: friends-only (好友可见)
 
 	Liked, Saved bool // whether the user logged in has liked it and saved it (收藏)
 	Recommended  bool // whether the user logged in has recommended it to friends
@@ -1173,6 +1174,11 @@ type aweme struct {
 	Saved       int   `json:"collect_stat"`
 	Recommended int   `json:"user_recommend_status"` // 2: recommended by the signed-in user
 	Top         int   `json:"is_top"`
+	Status      struct {
+		PrivateStatus int  `json:"private_status"`
+		IsPrivate     bool `json:"is_private"`
+		PartSee       int  `json:"part_see"`
+	} `json:"status"`
 	Author      struct {
 		Nickname     string
 		UID          string `json:"uid"`
@@ -1350,11 +1356,18 @@ func videos(list []aweme) []Video {
 		if a.Mix != nil {
 			mix = Mix{a.Mix.ID, a.Mix.Name, a.Mix.Statis.Episode, a.Mix.Statis.Updated}
 		}
+		priv := a.Status.PrivateStatus
+		if priv == 0 && a.Status.IsPrivate {
+			priv = 1
+		}
+		if priv == 0 && a.Status.PartSee > 0 {
+			priv = 2
+		}
 		v := Video{Mix: mix, ID: a.ID, AwemeType: a.Type, Ad: a.Ads, Desc: a.Desc, Author: a.Author.Nickname, AuthorID: a.Author.SecUID, AuthorUID: a.Author.UID, AuthorFollow: a.Author.FollowStatus,
 			Likes: a.Stats.Likes, Comments: a.Stats.Comments, Collects: a.Stats.Collects, Shares: a.Stats.Shares,
 			Cover: a.Video.Cover.first(), Poster: firstNonEmpty(a.Video.Origin.first(), a.Video.Cover.first()), WideCover: a.Video.Wide.first(),
 			Avatar: a.Author.Avatar.first(), Created: time.Unix(a.Created, 0),
-			Liked: a.Digged == 1, Saved: a.Saved == 1, Recommended: a.Recommended == 2, Pinned: a.Top == 1, CommentSearch: a.commentSearchPrompt(),
+			Liked: a.Digged == 1, Saved: a.Saved == 1, Recommended: a.Recommended == 2, Pinned: a.Top == 1, PrivateStatus: priv, CommentSearch: a.commentSearchPrompt(),
 			Mentions: a.mentions(), Chapters: a.chapters(), Thumbs: a.thumbs()}
 		if album := a.album(); album != nil {
 			first := album.Photos[0]

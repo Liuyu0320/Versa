@@ -333,6 +333,13 @@ class CoreClient(
         )
     }
 
+    suspend fun douyinFolderVideos(folderId: String, cursor: String = ""): FeedPage =
+        get(
+            v1("douyin", "folders", "videos")
+                .addQueryParameter("folderId", folderId)
+                .apply { if (cursor.isNotEmpty()) addQueryParameter("cursor", cursor) },
+        )
+
     fun bridgeSocket(listener: WebSocketListener): WebSocket =
         http.newWebSocket(Request.Builder().url(v1("native", "bridge").build()).build(), listener)
 

@@ -726,3 +726,28 @@ func (c *Core) dyPutInFolder(r *http.Request) (any, error) {
 	}
 	return map[string]bool{"ok": true}, nil
 }
+
+// dyFolderVideos is GET /api/v1/douyin/folders/videos?folderId=...&cursor=...
+func (c *Core) dyFolderVideos(r *http.Request) (any, error) {
+	dm, err := c.dyAdapter()
+	if err != nil {
+		return nil, err
+	}
+	if !dm.signedIn() {
+		return nil, ErrNeedLogin("登录抖音后查看收藏夹作品")
+	}
+	fid := strings.TrimSpace(r.URL.Query().Get("folderId"))
+	if fid == "" {
+		return nil, errBadRequest("缺少收藏夹 ID")
+	}
+	cursor := strings.TrimSpace(r.URL.Query().Get("cursor"))
+	vs, next, err := dm.pages.page(r.Context(), "folder:"+fid, cursor, func() dy.Pager[dy.Video] { return dm.c.CollectFolderVideos(fid) })
+	if err != nil {
+		return nil, dyErr(err)
+	}
+	items := shortCardsFiltered(dm.e, ModeDouyin, dm.videos, vs, true, false)
+	if items == nil {
+		items = []MediaCard{}
+	}
+	return FeedPage{Items: items, NextCursor: next, HasMore: next != ""}, nil
+}

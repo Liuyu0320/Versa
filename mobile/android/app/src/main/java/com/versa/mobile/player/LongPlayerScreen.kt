@@ -291,6 +291,7 @@ private fun BilibiliStyleVideoPlayerScreen(vm: MobileViewModel, live: Boolean) {
                 pb = pb,
                 settings = vm.settings,
                 live = live,
+                maxLines = vm.danmakuMaxLines,
                 modifier = Modifier
                     .align(Alignment.TopCenter)
                     .then(
@@ -1592,6 +1593,28 @@ private fun PlayerOptionSheetContent(
                         Column(Modifier.padding(12.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(5.dp)) {
                             Icon(Icons.Outlined.Subtitles, contentDescription = null, tint = if (vm.settings.danmakuEnabled) accent else VersaColors.textDim)
                             Text(if (vm.settings.danmakuEnabled) "弹幕：开" else "弹幕：关", style = MaterialTheme.typography.labelMedium, color = VersaColors.text)
+                        }
+                    }
+                }
+                if (vm.settings.danmakuEnabled) {
+                    Text("弹幕显示区域", style = MaterialTheme.typography.titleSmall, color = VersaColors.textDim)
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        items(listOf(0.25f to "1/4 屏", 0.50f to "半屏", 0.75f to "3/4 屏", 1.0f to "全屏")) { (area, lbl) ->
+                            FilterChip(
+                                selected = kotlin.math.abs(vm.settings.danmakuArea - area) < 0.06f,
+                                onClick = { vm.updateSettings { it.copy(danmakuArea = area) } },
+                                label = { Text(lbl) },
+                            )
+                        }
+                    }
+                    Text("弹幕显示行数", style = MaterialTheme.typography.titleSmall, color = VersaColors.textDim)
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        items(listOf(2 to "2 行", 3 to "3 行", 5 to "5 行", 8 to "8 行", 0 to "不限")) { (lines, lbl) ->
+                            FilterChip(
+                                selected = vm.danmakuMaxLines == lines,
+                                onClick = { vm.updateDanmakuMaxLines(lines) },
+                                label = { Text(lbl) },
+                            )
                         }
                     }
                 }

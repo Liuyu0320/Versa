@@ -153,6 +153,7 @@ fun DanmakuOverlay(
     settings: TvSettings,
     live: Boolean,
     modifier: Modifier = Modifier,
+    maxLines: Int = 0,
 ) {
     if (!settings.danmakuEnabled) return
     val session = pb.session ?: return
@@ -169,9 +170,10 @@ fun DanmakuOverlay(
         }
     }
     val baseSp = 15f * settings.danmakuFontScale
-    Canvas(modifier.fillMaxWidth().fillMaxHeight(settings.danmakuArea).clipToBounds()) {
+    Canvas(modifier.fillMaxWidth().fillMaxHeight(settings.danmakuArea.coerceIn(0.15f, 1f)).clipToBounds()) {
         val lineH = baseSp.sp.toPx() * 1.4f
-        pb.danmaku.laneCount = (size.height / lineH).toInt().coerceAtLeast(1)
+        val autoLanes = (size.height / lineH).toInt().coerceAtLeast(1)
+        pb.danmaku.laneCount = if (maxLines > 0) minOf(autoLanes, maxLines) else autoLanes
         bullets.forEach { b ->
             val layout: TextLayoutResult = measurer.measure(
                 b.text,

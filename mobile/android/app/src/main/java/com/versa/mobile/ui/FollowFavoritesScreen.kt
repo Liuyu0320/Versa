@@ -349,23 +349,39 @@ private fun DouyinMessagesPane(vm: MobileViewModel) {
                                             }
                                         }
                                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                                Text(
-                                                    ch.peerName.ifBlank { "抖音好友" },
-                                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-                                                    color = VersaColors.text,
-                                                    maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis,
-                                                    modifier = Modifier.weight(1f, fill = false),
-                                                )
-                                                if (ch.group) {
-                                                    Surface(shape = RoundedCornerShape(4.dp), color = VersaColors.systemBlue.copy(alpha = 0.16f)) {
-                                                        Text("群聊", style = MaterialTheme.typography.labelSmall, color = VersaColors.systemBlue, modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp))
+                                            Row(
+                                                Modifier.fillMaxWidth(),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                            ) {
+                                                Row(
+                                                    Modifier.weight(1f),
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                                ) {
+                                                    Text(
+                                                        ch.peerName.ifBlank { "抖音好友" },
+                                                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                                                        color = VersaColors.text,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis,
+                                                        modifier = Modifier.weight(1f, fill = false),
+                                                    )
+                                                    if (ch.group) {
+                                                        Surface(shape = RoundedCornerShape(4.dp), color = VersaColors.systemBlue.copy(alpha = 0.16f)) {
+                                                            Text("群聊", style = MaterialTheme.typography.labelSmall, color = VersaColors.systemBlue, modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp))
+                                                        }
                                                     }
                                                 }
-                                                Spacer(Modifier.weight(1f))
                                                 if (ch.lastTime.isNotEmpty()) {
-                                                    Text(ch.lastTime, style = MaterialTheme.typography.labelSmall, color = VersaColors.textFaint)
+                                                    Text(
+                                                        ch.lastTime,
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = VersaColors.textFaint,
+                                                        maxLines = 1,
+                                                        softWrap = false,
+                                                        textAlign = TextAlign.End,
+                                                    )
                                                 }
                                             }
                                             Text(

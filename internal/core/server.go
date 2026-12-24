@@ -98,6 +98,7 @@ func (c *Core) routes() http.Handler {
 	mode("GET /api/v1/douyin/folders", c.dyFolders)
 	mode("POST /api/v1/douyin/folders", c.dyCreateFolder)
 	mode("POST /api/v1/douyin/folders/put", c.dyPutInFolder)
+	mode("GET /api/v1/douyin/folders/videos", c.dyFolderVideos)
 	mode("GET /api/v1/auth/status", c.authStatus)
 	mode("POST /api/v1/auth/{mode}/qr/start", c.qrStart)
 	mode("GET /api/v1/auth/{mode}/qr/poll", c.qrPoll)

@@ -79,8 +79,8 @@ type Core struct {
 }
 
 // keepSessions is how many play sessions keep their streams: the one
-// playing, the one before (a quick back), and one preloaded.
-const keepSessions = 3
+// playing, previous ones (quick back), and up to 2 preloaded ahead.
+const keepSessions = 6
 
 // Start starts a core over dataDir and cacheDir. It points the process's
 // config, cache and temp directories there, as the packages find their

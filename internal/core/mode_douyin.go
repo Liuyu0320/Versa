@@ -278,6 +278,26 @@ func (m *dyMode) Play(ctx context.Context, scope *PlayScope, req PlayRequest) (P
 		return s, nil
 	}
 	if err := playVOD(ctx, scope, &s, v, req.Quality, m.e.settings.Get().PreferredQuality, media.StreamOptions{Headers: dyVideoHeaders}); err != nil {
+		// Feed-cached Douyin CDN URLs expire quickly or a single edge node can return HTTP 404/403.
+		// Re-fetch a fresh aweme detail from Douyin and retry once automatically before surfacing an error!
+		if v.ID != "" {
+			if fresh, ferr := m.c.Video(v.ID); ferr == nil && fresh.ID != "" {
+				m.videos.put(cardID(fresh), fresh)
+				s = shortSession(m.e, ModeDouyin, fresh, m.signedIn())
+				if fresh.IsAlbum() {
+					if fresh.Album.MusicURL != "" {
+						if lu, aerr := scope.Stream(ctx, fresh.Album.MusicURL, media.StreamOptions{Headers: dyVideoHeaders}, true); aerr == nil {
+							s.StreamURL, s.StreamType = lu, streamType(lu)
+						}
+					}
+					return s, nil
+				}
+				if rerr := playVOD(ctx, scope, &s, fresh, req.Quality, m.e.settings.Get().PreferredQuality, media.StreamOptions{Headers: dyVideoHeaders}); rerr == nil {
+					s.Danmaku = DanmakuInfo{Supported: true, Mode: "vod", Endpoint: "/api/v1/danmaku?source=douyin&id=" + fresh.ID}
+					return s, nil
+				}
+			}
+		}
 		return PlaySession{}, dyErr(err)
 	}
 	s.Danmaku = DanmakuInfo{Supported: true, Mode: "vod", Endpoint: "/api/v1/danmaku?source=douyin&id=" + v.ID}
@@ -719,6 +739,9 @@ func shortCard(e *env, mode Mode, v dy.Video) MediaCard {
 	if av := e.ImageURL(mode, v.Avatar); av != "" {
 		extra["avatar"] = av
 	}
+	if v.PrivateStatus > 0 {
+		extra["privateStatus"] = v.PrivateStatus
+	}
 	if mode == ModeDouyin && v.ID != "" && v.Live == nil {
 		if v.IsAlbum() {
 			extra["shareUrl"] = "https://www.douyin.com/note/" + v.ID
@@ -738,7 +761,7 @@ func shortCard(e *env, mode Mode, v dy.Video) MediaCard {
 			extra["shareUrl"] = "https://www.douyin.com/video/" + v.ID
 		}
 	}
-	coverSrc := firstNonEmptyString(v.Cover, v.Poster)
+	coverSrc := firstNonEmptyString(v.Poster, v.Cover)
 	if coverSrc == "" && v.IsAlbum() && len(v.Album.Photos) > 0 {
 		coverSrc = firstNonEmptyString(v.Album.Photos[0].FallbackURL, v.Album.Photos[0].URL)
 	}
@@ -870,12 +893,29 @@ func playVOD(ctx context.Context, scope *PlayScope, s *PlaySession, v dy.Video, 
 		return ErrUnsupported("这个作品没有可播放的视频")
 	}
 	opts.Loudness = v.Loudness
-	lu, err := scope.Stream(ctx, u, opts, true)
-	if err != nil {
-		return err
+	cands := make([]string, 0, 1+len(v.Qualities))
+	seen := map[string]bool{}
+	addCand := func(raw string) {
+		if raw != "" && !seen[raw] {
+			seen[raw] = true
+			cands = append(cands, raw)
+		}
 	}
-	s.StreamURL, s.StreamType = lu, streamType(lu)
-	return nil
+	addCand(u)
+	addCand(v.PlayURL)
+	for _, q := range v.Qualities {
+		addCand(q.URL)
+	}
+	var lastErr error
+	for _, cand := range cands {
+		lu, err := scope.Stream(ctx, cand, opts, true)
+		if err == nil {
+			s.StreamURL, s.StreamType = lu, streamType(lu)
+			return nil
+		}
+		lastErr = err
+	}
+	return lastErr
 }
 
 // playLive exposes the room's HLS: the stream quality names, else the

@@ -229,7 +229,9 @@ fun ShortFeedPlayerContent(
             animationSpec = spring(dampingRatio = 0.88f, stiffness = 420f),
             label = "commentsVideoShift",
         )
-        val touchScale = if (commentsOpen) VideoScale.FIT else if (portrait) touchShortVideoScale(maxWidth, maxHeight, pb.videoAspect) else VideoScale.FIT
+        // Keep a single consistent FIT scale across adjacent poster, waiting poster, and active video
+        // so swiping between videos never zooms in or flashes back to normal on landing!
+        val touchScale = VideoScale.FIT
         val dragAlpha = (1f - (kotlin.math.abs(swipeOffsetY.value) / stageHeightPx) * 1.35f).coerceIn(0.25f, 1f)
 
         // Head-to-tail 3-page continuous vertical stage:
@@ -327,6 +329,7 @@ fun ShortFeedPlayerContent(
             pb = pb,
             settings = vm.settings,
             live = false,
+            maxLines = vm.danmakuMaxLines,
             modifier = Modifier
                 .align(Alignment.TopCenter)
                 .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)),
@@ -893,7 +896,8 @@ private fun AdjacentShortCardStage(
     val textShadow = remember { Shadow(Color(0xB3000000), Offset(0f, 1.5f), 4f) }
     Box(modifier.background(Color.Black)) {
         if (coverUrl.isNotEmpty()) {
-            CoverImage(coverUrl, Modifier.matchParentSize(), contentScale = ContentScale.Crop)
+            // Use ContentScale.Fit (matching VideoScale.FIT) so the incoming card NEVER appears zoomed-in or flashes!
+            CoverImage(coverUrl, Modifier.matchParentSize(), contentScale = ContentScale.Fit)
         }
         Column(
             Modifier
@@ -1249,6 +1253,26 @@ private fun ShortSheetContent(
                                 FilterChip(
                                     selected = kotlin.math.abs(st.danmakuFontScale - v) < 0.08f,
                                     onClick = { vm.updateSettings { it.copy(danmakuFontScale = v) } },
+                                    label = { Text(lbl) },
+                                )
+                            }
+                        }
+                        Text("弹幕显示区域", style = MaterialTheme.typography.labelMedium, color = VersaColors.textDim)
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            items(listOf(0.25f to "1/4 屏", 0.50f to "半屏", 0.75f to "3/4 屏", 1.0f to "全屏")) { (area, lbl) ->
+                                FilterChip(
+                                    selected = kotlin.math.abs(st.danmakuArea - area) < 0.06f,
+                                    onClick = { vm.updateSettings { it.copy(danmakuArea = area) } },
+                                    label = { Text(lbl) },
+                                )
+                            }
+                        }
+                        Text("弹幕显示行数", style = MaterialTheme.typography.labelMedium, color = VersaColors.textDim)
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            items(listOf(2 to "2 行", 3 to "3 行", 5 to "5 行", 8 to "8 行", 0 to "不限")) { (lines, lbl) ->
+                                FilterChip(
+                                    selected = vm.danmakuMaxLines == lines,
+                                    onClick = { vm.updateDanmakuMaxLines(lines) },
                                     label = { Text(lbl) },
                                 )
                             }

@@ -405,6 +405,14 @@ class MobileViewModel(app: Application) : AndroidViewModel(app) {
     // --- playback ---
     var settings by mutableStateOf(TvSettings())
         private set
+    var danmakuMaxLines by mutableIntStateOf(modePrefs.getInt("danmaku_max_lines", 0))
+        private set
+
+    fun updateDanmakuMaxLines(lines: Int) {
+        val v = lines.coerceIn(0, 12)
+        danmakuMaxLines = v
+        modePrefs.edit().putInt("danmaku_max_lines", v).apply()
+    }
     val playback = PlaybackController(
         context = app,
         scope = viewModelScope,
@@ -422,6 +430,7 @@ class MobileViewModel(app: Application) : AndroidViewModel(app) {
     private var resolveJob: Job? = null
     private var routePrefetchJob: Job? = null
     private val prefetched = HashMap<String, PlaySession>()
+    private val prefetchedAt = HashMap<String, Long>()
     var readyRouteIds by mutableStateOf<Set<String>>(emptySet())
         private set
     private val triedRouteIds = LinkedHashSet<String>()
@@ -882,6 +891,42 @@ class MobileViewModel(app: Application) : AndroidViewModel(app) {
         }
         viewModelScope.launch {
             runCatching { c.douyinProfileTab(secUid, tab, cursor) }
+                .onSuccess { page ->
+                    val prev = if (more) douyinProfileTabs[cacheKey]?.items.orEmpty() else emptyList()
+                    val merged = (prev + page.items).distinctBy { it.id }
+                    douyinProfileTabs[cacheKey] = DouyinProfileTabState(
+                        items = merged,
+                        nextCursor = page.nextCursor,
+                        hasMore = page.hasMore && page.nextCursor.isNotEmpty() && page.items.isNotEmpty(),
+                        initial = Load.Ready(Unit),
+                        loadingMore = false,
+                    )
+                }
+                .onFailure { e ->
+                    val err = errorOf(e)
+                    douyinProfileTabs[cacheKey] = if (more && existing != null) {
+                        existing.copy(loadingMore = false, moreError = err)
+                    } else {
+                        DouyinProfileTabState(initial = Load.Failed(err))
+                    }
+                }
+        }
+    }
+
+    fun loadDouyinFolderVideos(folderId: String, more: Boolean = false, force: Boolean = false) {
+        val c = client ?: return
+        val cacheKey = "folder:$folderId"
+        val existing = douyinProfileTabs[cacheKey]
+        if (!more && !force && existing != null && existing.initial is Load.Ready) return
+        if (more && (existing == null || !existing.hasMore || existing.loadingMore)) return
+        val cursor = if (more) existing?.nextCursor.orEmpty() else ""
+        douyinProfileTabs[cacheKey] = if (more && existing != null) {
+            existing.copy(loadingMore = true, moreError = null)
+        } else {
+            DouyinProfileTabState(initial = Load.Loading)
+        }
+        viewModelScope.launch {
+            runCatching { c.douyinFolderVideos(folderId, cursor) }
                 .onSuccess { page ->
                     val prev = if (more) douyinProfileTabs[cacheKey]?.items.orEmpty() else emptyList()
                     val merged = (prev + page.items).distinctBy { it.id }
@@ -1597,7 +1642,10 @@ class MobileViewModel(app: Application) : AndroidViewModel(app) {
         lastRequestedStartSec = startAtSec ?: 0
         if (request.routeId.isNotEmpty()) triedRouteIds.add(request.routeId)
         resolveJob = viewModelScope.launch {
-            val cached = prefetched.remove(keyOf(request))
+            val k = keyOf(request)
+            val ts = prefetchedAt.remove(k) ?: 0L
+            val rawCached = prefetched.remove(k)
+            val cached = if (rawCached != null && SystemClock.elapsedRealtime() - ts < 90_000L) rawCached else null
             val r = if (cached != null) Result.success(cached) else runCatching { c.play(request) }
             ensureActive()
             r.onSuccess { s ->
@@ -1807,6 +1855,7 @@ class MobileViewModel(app: Application) : AndroidViewModel(app) {
             viewModelScope.launch(Dispatchers.IO) {
                 val session = runCatching { c.play(req) }.getOrNull() ?: return@launch
                 prefetched[key] = session
+                prefetchedAt[key] = SystemClock.elapsedRealtime()
                 val url = session.streamUrl
                 if (url.isNotBlank() && !session.isLive) {
                     runCatching {

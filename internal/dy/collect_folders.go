@@ -97,3 +97,46 @@ func (c *Client) PutInCollectFolder(id string, folder CollectFolder, selected []
 	}
 	return c.post("/aweme/v1/web/collects/video/move/", query+selection.String(), "", form)
 }
+
+// CollectFolderVideos returns a pager over the videos inside a specific Douyin cloud collection folder.
+func (c *Client) CollectFolderVideos(folderID string) Pager[Video] {
+	var cursor string = "0"
+	var done bool
+	return func() ([]Video, error) {
+		if done {
+			return nil, nil
+		}
+		q := url.Values{
+			"collects_id": {strings.TrimSpace(folderID)},
+			"cursor":      {cursor},
+			"count":       {"20"},
+		}
+		b, err := c.pageGet("/aweme/v1/web/collects/video/list/", q.Encode())
+		if err != nil {
+			return nil, err
+		}
+		var r struct {
+			Code   *int            `json:"status_code"`
+			List   []aweme         `json:"aweme_list"`
+			Cursor json.Number     `json:"cursor"`
+			More   json.RawMessage `json:"has_more"`
+		}
+		if err := json.Unmarshal(b, &r); err != nil {
+			return nil, fmt.Errorf("读取收藏夹作品：%w", err)
+		}
+		switch {
+		case r.Code == nil:
+			return nil, fmt.Errorf("读取收藏夹作品：抖音响应缺少状态码")
+		case *r.Code == 8:
+			return nil, ErrNeedLogin
+		case *r.Code != 0:
+			return nil, fmt.Errorf("读取收藏夹作品：抖音返回状态 %d", *r.Code)
+		}
+		if string(r.More) != "1" && string(r.More) != "true" || r.Cursor.String() == "" || r.Cursor.String() == cursor {
+			done = true
+		} else {
+			cursor = r.Cursor.String()
+		}
+		return videos(r.List), nil
+	}
+}
