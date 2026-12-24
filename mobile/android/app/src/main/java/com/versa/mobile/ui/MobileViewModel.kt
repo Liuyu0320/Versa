@@ -1870,6 +1870,13 @@ class MobileViewModel(app: Application) : AndroidViewModel(app) {
             if (prefetched.containsKey(key)) return@forEach
             viewModelScope.launch(Dispatchers.IO) {
                 val session = runCatching { c.play(req) }.getOrNull() ?: return@launch
+                if (prefetched.size >= 8) {
+                    val oldestKey = prefetchedAt.minByOrNull { it.value }?.key
+                    if (oldestKey != null) {
+                        prefetched.remove(oldestKey)
+                        prefetchedAt.remove(oldestKey)
+                    }
+                }
                 prefetched[key] = session
                 prefetchedAt[key] = SystemClock.elapsedRealtime()
                 val url = session.streamUrl

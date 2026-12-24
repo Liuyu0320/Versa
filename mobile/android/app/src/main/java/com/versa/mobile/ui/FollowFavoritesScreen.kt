@@ -171,7 +171,7 @@ private fun DouyinMessagesPane(vm: MobileViewModel) {
                     val selected = msgTab == idx
                     val barWidth by animateDpAsState(
                         targetValue = if (selected) 22.dp else 0.dp,
-                        animationSpec = spring(dampingRatio = 0.75f, stiffness = 480f),
+                        animationSpec = spring(dampingRatio = 1.0f, stiffness = 480f),
                         label = "msgTabBar",
                     )
                     Column(
@@ -188,7 +188,7 @@ private fun DouyinMessagesPane(vm: MobileViewModel) {
                         Spacer(Modifier.height(3.dp))
                         Box(
                             Modifier
-                                .width(barWidth)
+                                .width(barWidth.coerceAtLeast(0.dp))
                                 .height(2.5.dp)
                                 .clip(RoundedCornerShape(2.dp))
                                 .background(if (selected) Color(0xFFFE2C55) else Color.Transparent),
@@ -344,7 +344,8 @@ private fun DouyinMessagesPane(vm: MobileViewModel) {
                                     }
                                     CupertinoHairline()
                                 }
-                                items(chats, key = { it.id }) { ch ->
+                                items(chats.indices.toList(), key = { i -> "${chats[i].id}:$i" }) { i ->
+                                    val ch = chats[i]
                                     val lastMsg = ch.messages.lastOrNull()
                                     val hasUnreadHint = lastMsg != null && !lastMsg.mine && !lastMsg.tip
                                     Row(

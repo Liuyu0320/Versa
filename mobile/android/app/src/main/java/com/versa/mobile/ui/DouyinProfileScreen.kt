@@ -335,7 +335,7 @@ fun DouyinProfileBody(
                             val active = selectedTab == tabId
                             val tabBarW by animateDpAsState(
                                 targetValue = if (active) 32.dp else 0.dp,
-                                animationSpec = spring(dampingRatio = 0.75f, stiffness = 480f),
+                                animationSpec = spring(dampingRatio = 1.0f, stiffness = 480f),
                                 label = "profileTabBar",
                             )
                             Column(
@@ -355,7 +355,7 @@ fun DouyinProfileBody(
                                 )
                                 Box(
                                     Modifier
-                                        .width(tabBarW)
+                                        .width(tabBarW.coerceAtLeast(0.dp))
                                         .height(2.5.dp)
                                         .clip(RoundedCornerShape(2.dp))
                                         .background(if (active) Color(0xFFFE2C55) else Color.Transparent),

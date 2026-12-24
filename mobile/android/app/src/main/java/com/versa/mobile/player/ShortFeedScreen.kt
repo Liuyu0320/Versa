@@ -120,6 +120,7 @@ import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -231,21 +232,27 @@ fun ShortFeedPlayerContent(
         val stageHeightPx = with(density) { maxHeight.toPx().coerceAtLeast(1f) }
         val swipeThresholdPx = stageHeightPx * 0.22f
         val commentsOpen = sheet == ShortSheet.COMMENTS && session != null
-        BackHandler(enabled = commentsOpen) { sheet = null }
-
         // Synchronized native Douyin split-stage math:
         // - Top status bar inset stays respected so the shrunk video NEVER clips behind the notch/top tabs
         // - Video shrinks cleanly to the exact remaining height above the 62% Comments Drawer (0dp black gap!)
-        val statusTopDp = WindowInsets.safeDrawing.asPaddingValues().calculateTopPadding()
-        val commentDrawerHeight = (maxHeight * 0.62f).coerceIn(320.dp, maxHeight - statusTopDp - 140.dp)
+        // - Critically-damped spring (dampingRatio = 1.0f) + coerceAtLeast(0.dp) guarantees ZERO negative padding crash!
+        val keyboard = LocalSoftwareKeyboardController.current
+        val closeComments = {
+            keyboard?.hide()
+            sheet = null
+        }
+        BackHandler(enabled = commentsOpen) { closeComments() }
+        val statusTopDp = WindowInsets.safeDrawing.asPaddingValues().calculateTopPadding().coerceAtLeast(0.dp)
+        val maxDrawerHeight = (maxHeight - statusTopDp - 140.dp).coerceAtLeast(180.dp)
+        val commentDrawerHeight = (maxHeight * 0.62f).coerceIn(minOf(280.dp, maxDrawerHeight), maxDrawerHeight)
         val videoBoxHeight by animateDpAsState(
-            targetValue = if (commentsOpen) (maxHeight - commentDrawerHeight).coerceAtLeast(statusTopDp + 140.dp) else maxHeight,
-            animationSpec = spring(dampingRatio = 0.88f, stiffness = 400f),
+            targetValue = if (commentsOpen) (maxHeight - commentDrawerHeight).coerceAtLeast(statusTopDp + 120.dp) else maxHeight,
+            animationSpec = spring(dampingRatio = 1.0f, stiffness = 420f),
             label = "commentsVideoHeight",
         )
         val videoTopInset by animateDpAsState(
             targetValue = if (commentsOpen) statusTopDp else 0.dp,
-            animationSpec = spring(dampingRatio = 0.88f, stiffness = 400f),
+            animationSpec = spring(dampingRatio = 1.0f, stiffness = 420f),
             label = "commentsVideoTopInset",
         )
         // Keep a single consistent FIT scale across adjacent poster, waiting poster, and active video
@@ -272,15 +279,15 @@ fun ShortFeedPlayerContent(
             Modifier
                 .align(Alignment.TopCenter)
                 .fillMaxWidth()
-                .height(videoBoxHeight)
-                .padding(top = videoTopInset)
+                .height(videoBoxHeight.coerceAtLeast(0.dp))
+                .padding(top = videoTopInset.coerceAtLeast(0.dp))
                 .graphicsLayer {
                     translationY = if (commentsOpen) 0f else swipeOffsetY.value
                 }
                 .then(if (commentsOpen) Modifier.clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
-                    onClick = { sheet = null },
+                    onClick = closeComments,
                 ) else Modifier),
         ) {
             if (!portrait && !vm.settings.oledPureBlack && coverUrl.isNotEmpty()) {
@@ -938,7 +945,7 @@ fun ShortFeedPlayerContent(
                                 .pointerInput(Unit) {
                                     detectVerticalDragGestures(
                                         onDragEnd = {
-                                            if (drawerDragY > 110f) sheet = null
+                                            if (drawerDragY > 110f) closeComments()
                                             drawerDragY = 0f
                                         },
                                         onDragCancel = { drawerDragY = 0f },
@@ -952,7 +959,7 @@ fun ShortFeedPlayerContent(
                             Box(Modifier.width(36.dp).height(3.5.dp).clip(RoundedCornerShape(2.dp)).background(VersaColors.outline))
                         }
                         Box(Modifier.weight(1f).fillMaxWidth()) {
-                            ShortSheetContent(vm, session, card, ShortSheet.COMMENTS, onDismiss = { sheet = null })
+                            ShortSheetContent(vm, session, card, ShortSheet.COMMENTS, onDismiss = closeComments)
                         }
                     }
                 }
@@ -1192,7 +1199,8 @@ private fun ShortSheetContent(
                                 StatusView("暂时还没有评论，快来抢沙发")
                             } else {
                                 LazyColumn(verticalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(vertical = 6.dp)) {
-                                    items(c.value, key = { it.id }) { cm ->
+                                    items(c.value.indices.toList(), key = { i -> "${c.value[i].id}:$i" }) { i ->
+                                        val cm = c.value[i]
                                         val repliesLoad = vm.douyinCommentReplies[cm.id]
                                         DouyinCommentItemRow(
                                             cm = cm,
@@ -1224,7 +1232,8 @@ private fun ShortSheetContent(
                                 StatusView("暂时还没有评论，快来抢沙发")
                             } else {
                                 LazyColumn(verticalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(vertical = 6.dp)) {
-                                    items(c.value, key = { it.id }) { cm ->
+                                    items(c.value.indices.toList(), key = { i -> "${c.value[i].id}:$i" }) { i ->
+                                        val cm = c.value[i]
                                         DouyinCommentItemRow(
                                             cm = DouyinComment(
                                                 id = cm.id,

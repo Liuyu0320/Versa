@@ -251,7 +251,8 @@ fun SearchScreen(vm: MobileViewModel) {
                             StatusView("没有找到相关抖音用户", Modifier.padding(vertical = 48.dp))
                         }
                     } else {
-                        items(uLoad.value, key = { it.secUid.ifBlank { it.name } }) { user ->
+                        items(uLoad.value.indices.toList(), key = { i -> "${uLoad.value[i].secUid.ifBlank { uLoad.value[i].name }}:$i" }) { i ->
+                            val user = uLoad.value[i]
                             Row(
                                 Modifier
                                     .fillMaxWidth()
@@ -319,7 +320,8 @@ fun SearchScreen(vm: MobileViewModel) {
                                 contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
                                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                             ) {
-                                items(lLoad.value, key = { it.id }) { card ->
+                                items(lLoad.value.indices.toList(), key = { i -> "${lLoad.value[i].id}:$i" }) { i ->
+                                    val card = lLoad.value[i]
                                     MediaPosterCard(
                                         card = card,
                                         aspect = Aspect.VERTICAL,
@@ -365,7 +367,8 @@ fun SearchScreen(vm: MobileViewModel) {
                                             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
                                             horizontalArrangement = Arrangement.spacedBy(12.dp),
                                         ) {
-                                            items(sec.items, key = { "${it.source.id}:${it.id}" }) { card ->
+                                            items(sec.items.indices.toList(), key = { i -> "${sec.items[i].source.id}:${sec.items[i].id}:$i" }) { i ->
+                                                val card = sec.items[i]
                                                 val aspect = if (card.source.vertical || card.isVertical) Aspect.VERTICAL else card.aspect
                                                 MediaPosterCard(
                                                     card = card,
