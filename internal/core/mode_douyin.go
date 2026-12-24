@@ -269,6 +269,14 @@ func (m *dyMode) Play(ctx context.Context, scope *PlayScope, req PlayRequest) (P
 		s.Danmaku = DanmakuInfo{Supported: true, Mode: "live", WSEndpoint: "/api/v1/danmaku/ws?source=douyin&roomId=" + rid}
 		return s, nil
 	}
+	if v.IsAlbum() {
+		if v.Album.MusicURL != "" {
+			if lu, err := scope.Stream(ctx, v.Album.MusicURL, media.StreamOptions{Headers: dyVideoHeaders}, true); err == nil {
+				s.StreamURL, s.StreamType = lu, streamType(lu)
+			}
+		}
+		return s, nil
+	}
 	if err := playVOD(ctx, scope, &s, v, req.Quality, m.e.settings.Get().PreferredQuality, media.StreamOptions{Headers: dyVideoHeaders}); err != nil {
 		return PlaySession{}, dyErr(err)
 	}
@@ -692,7 +700,7 @@ func shortCards(e *env, mode Mode, cache *videoCache, vs []dy.Video, skipLive bo
 func shortCardsFiltered(e *env, mode Mode, cache *videoCache, vs []dy.Video, skipLive, skipAds bool) []MediaCard {
 	out := make([]MediaCard, 0, len(vs))
 	for _, v := range vs {
-		if v.IsAlbum() || (skipLive && v.Live != nil) || (skipAds && v.Ad) || cardID(v) == "" || cardID(v) == "live:" {
+		if (v.IsAlbum() && mode != ModeDouyin) || (skipLive && v.Live != nil) || (skipAds && v.Ad) || cardID(v) == "" || cardID(v) == "live:" {
 			continue
 		}
 		cache.put(cardID(v), v)
@@ -712,11 +720,31 @@ func shortCard(e *env, mode Mode, v dy.Video) MediaCard {
 		extra["avatar"] = av
 	}
 	if mode == ModeDouyin && v.ID != "" && v.Live == nil {
-		extra["shareUrl"] = "https://www.douyin.com/video/" + v.ID
+		if v.IsAlbum() {
+			extra["shareUrl"] = "https://www.douyin.com/note/" + v.ID
+			extra["isAlbum"] = true
+			if v.Album.MusicTitle != "" {
+				extra["musicTitle"] = v.Album.MusicTitle
+			}
+			photos := make([]string, 0, len(v.Album.Photos))
+			for _, ph := range v.Album.Photos {
+				u := firstNonEmptyString(ph.FallbackURL, ph.URL)
+				if u != "" {
+					photos = append(photos, e.ImageURL(mode, u))
+				}
+			}
+			extra["albumPhotos"] = photos
+		} else {
+			extra["shareUrl"] = "https://www.douyin.com/video/" + v.ID
+		}
+	}
+	coverSrc := firstNonEmptyString(v.Cover, v.Poster)
+	if coverSrc == "" && v.IsAlbum() && len(v.Album.Photos) > 0 {
+		coverSrc = firstNonEmptyString(v.Album.Photos[0].FallbackURL, v.Album.Photos[0].URL)
 	}
 	c := MediaCard{
 		Source: mode, ID: cardID(v), Title: v.Desc, Author: v.Author, AuthorID: v.AuthorID,
-		Cover: e.ImageURL(mode, firstNonEmptyString(v.Cover, v.Poster)), CoverFormat: "auto",
+		Cover: e.ImageURL(mode, coverSrc), CoverFormat: "auto",
 		Aspect: Aspect9x16, IsVertical: v.W == 0 || v.H >= v.W, DurationSec: int(v.Duration.Seconds()),
 		Extra: extra,
 	}
@@ -728,6 +756,8 @@ func shortCard(e *env, mode Mode, v dy.Video) MediaCard {
 		if v.Live.Viewers == "" {
 			c.Subtitle = ""
 		}
+	} else if v.IsAlbum() {
+		c.Badge = fmt.Sprintf("图文 %d", len(v.Album.Photos))
 	} else if v.Duration > 0 {
 		c.Badge = fmt.Sprintf("%d:%02d", int(v.Duration.Minutes()), int(v.Duration.Seconds())%60)
 	}

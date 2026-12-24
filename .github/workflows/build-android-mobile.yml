@@ -8,6 +8,7 @@ on:
       - 'mobile/android/**'
       - 'cmd/mobilecore/**'
       - 'internal/core/**'
+      - 'internal/dy/**'
       - 'internal/media/**'
       - 'internal/tvbox/**'
       - 'scripts/build-android-mobile*.sh'
@@ -17,6 +18,7 @@ on:
       - 'mobile/android/**'
       - 'cmd/mobilecore/**'
       - 'internal/core/**'
+      - 'internal/dy/**'
       - 'internal/media/**'
       - 'internal/tvbox/**'
       - 'scripts/build-android-mobile*.sh'
@@ -31,9 +33,9 @@ on:
           - release
           - debug
       version:
-        description: 'Version number (e.g. 1.0.21)'
+        description: 'Version number (e.g. 1.0.22)'
         required: false
-        default: '1.0.21'
+        default: '1.0.22'
 
 permissions:
   contents: write
@@ -106,7 +108,7 @@ jobs:
             VAR="release"
           else
             VER="${{ inputs.version }}"
-            VER="${VER:-1.0.21}"
+            VER="${VER:-1.0.22}"
             VER="${VER#v}"
             VAR="${{ inputs.variant }}"
             VAR="${VAR:-release}"

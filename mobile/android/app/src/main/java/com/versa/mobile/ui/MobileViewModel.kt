@@ -46,10 +46,12 @@ import com.versa.mobile.core.CoreStart
 import com.versa.mobile.core.Detail
 import com.versa.mobile.core.DiskEntry
 import com.versa.mobile.core.DouyinChat
+import com.versa.mobile.core.DouyinChatMsg
 import com.versa.mobile.core.DouyinComment
 import com.versa.mobile.core.DouyinFolder
 import com.versa.mobile.core.DouyinProfile
 import com.versa.mobile.core.DouyinShareFriend
+import com.versa.mobile.core.DouyinUserCard
 import com.versa.mobile.core.ErrorAction
 import com.versa.mobile.core.ErrorDetail
 import com.versa.mobile.core.FeedPage
@@ -342,7 +344,17 @@ class MobileViewModel(app: Application) : AndroidViewModel(app) {
         private set
     var douyinProfile by mutableStateOf<Load<DouyinProfile>?>(null)
         private set
+    var douyinMe by mutableStateOf<Load<DouyinProfile>?>(null)
+        private set
+    val douyinProfileTabs = mutableStateMapOf<String, FeedState>()
+    val douyinCommentReplies = mutableStateMapOf<String, Load<List<DouyinComment>>>()
     var douyinFolders by mutableStateOf<Load<List<DouyinFolder>>?>(null)
+        private set
+    var douyinSearchUsers by mutableStateOf<Load<List<DouyinUserCard>>?>(null)
+        private set
+    var douyinSearchLive by mutableStateOf<Load<List<MediaCard>>?>(null)
+        private set
+    var douyinChatSending by mutableStateOf(false)
         private set
     var commentPosting by mutableStateOf(false)
         private set
@@ -738,8 +750,162 @@ class MobileViewModel(app: Application) : AndroidViewModel(app) {
         val c = client ?: return
         loadDouyinEmojis()
         douyinComments = Load.Loading
+        douyinCommentReplies.clear()
         viewModelScope.launch {
             douyinComments = runCatching { c.douyinComments(videoId) }.fold({ Load.Ready(it) }, { Load.Failed(errorOf(it)) })
+        }
+    }
+
+    fun loadDouyinCommentReplies(videoId: String, commentId: String) {
+        val c = client ?: return
+        if (douyinCommentReplies[commentId] is Load.Loading) return
+        douyinCommentReplies[commentId] = Load.Loading
+        viewModelScope.launch {
+            douyinCommentReplies[commentId] = runCatching { c.douyinCommentReplies(videoId, commentId) }
+                .fold({ Load.Ready(it) }, { Load.Failed(errorOf(it)) })
+        }
+    }
+
+    fun toggleDouyinCommentLike(videoId: String, comment: DouyinComment, isReply: Boolean = false, parentId: String = "") {
+        val c = client ?: return
+        if (!isSignedIn(Mode.DOUYIN)) {
+            showToast("登录抖音后才能点赞评论")
+            return
+        }
+        val nextLiked = !comment.liked
+        val nextCount = (comment.likeCount + if (nextLiked) 1L else -1L).coerceAtLeast(0L)
+        if (!isReply) {
+            val cur = (douyinComments as? Load.Ready)?.value
+            if (cur != null) {
+                douyinComments = Load.Ready(cur.map { if (it.id == comment.id) it.copy(liked = nextLiked, likeCount = nextCount) else it })
+            }
+        } else if (parentId.isNotEmpty()) {
+            val cur = (douyinCommentReplies[parentId] as? Load.Ready)?.value
+            if (cur != null) {
+                douyinCommentReplies[parentId] = Load.Ready(cur.map { if (it.id == comment.id) it.copy(liked = nextLiked, likeCount = nextCount) else it })
+            }
+        }
+        viewModelScope.launch {
+            runCatching { c.likeDouyinComment(videoId, comment.id, isReply, nextLiked) }
+                .onFailure(::showError)
+        }
+    }
+
+    fun markDouyinNotInterested(videoId: String) {
+        val c = client ?: return
+        if (videoId.isBlank()) return
+        viewModelScope.launch {
+            runCatching { c.douyinNotInterested(videoId) }
+                .onSuccess {
+                    showToast("已减少此类推荐")
+                    shortStep(+1)
+                }
+                .onFailure(::showError)
+        }
+    }
+
+    fun markDouyinWatchLater(videoId: String, on: Boolean = true) {
+        val c = client ?: return
+        if (videoId.isBlank()) return
+        viewModelScope.launch {
+            runCatching { c.douyinWatchLater(videoId, on) }
+                .onSuccess { showToast(if (on) "已加入稍后再看" else "已移出稍后再看") }
+                .onFailure(::showError)
+        }
+    }
+
+    fun sendDouyinChatMessage(chat: DouyinChat, rawText: String, onSent: () -> Unit = {}) {
+        val c = client ?: return
+        val text = rawText.trim()
+        if (text.isEmpty() || douyinChatSending) return
+        douyinChatSending = true
+        viewModelScope.launch {
+            val res = runCatching { c.sendDouyinChatText(chat, text) }
+            douyinChatSending = false
+            res.onSuccess {
+                val appended = DouyinChatMsg(mine = true, text = text, timeText = "刚刚")
+                val updated = chat.copy(
+                    lastText = text,
+                    lastTime = "刚刚",
+                    messages = chat.messages + appended,
+                )
+                // Update both open overlay and cached chat list
+                val idx = overlays.indexOfLast { it is OverlayRoute.DouyinChatDetail && it.chat.id == chat.id }
+                if (idx >= 0) overlays[idx] = OverlayRoute.DouyinChatDetail(updated)
+                val list = (douyinChats as? Load.Ready)?.value
+                if (list != null) {
+                    douyinChats = Load.Ready(list.map { if (it.id == chat.id) updated else it })
+                }
+                onSent()
+            }.onFailure(::showError)
+        }
+    }
+
+    fun loadDouyinMe(force: Boolean = false) {
+        val c = client ?: return
+        if (!isSignedIn(Mode.DOUYIN)) return
+        if (!force && douyinMe is Load.Ready) return
+        douyinMe = Load.Loading
+        viewModelScope.launch {
+            val res = runCatching { c.douyinMe() }
+            douyinMe = res.fold({ Load.Ready(it) }, { Load.Failed(errorOf(it)) })
+            res.onSuccess { p ->
+                douyinProfileTabs["me:myposts"] = FeedState(
+                    items = p.posts,
+                    nextCursor = p.nextCursor,
+                    hasMore = p.nextCursor.isNotEmpty(),
+                    initial = Load.Ready(Unit),
+                )
+            }
+        }
+    }
+
+    fun loadDouyinProfileTab(cacheKey: String, secUid: String, tab: String, more: Boolean = false, force: Boolean = false) {
+        val c = client ?: return
+        val existing = douyinProfileTabs[cacheKey]
+        if (!more && !force && existing != null && existing.initial is Load.Ready) return
+        if (more && (existing == null || !existing.hasMore || existing.loadingMore)) return
+        val cursor = if (more) existing?.nextCursor.orEmpty() else ""
+        douyinProfileTabs[cacheKey] = if (more && existing != null) {
+            existing.copy(loadingMore = true, moreError = null)
+        } else {
+            FeedState(initial = Load.Loading)
+        }
+        viewModelScope.launch {
+            runCatching { c.douyinProfileTab(secUid, tab, cursor) }
+                .onSuccess { page ->
+                    val prev = if (more) douyinProfileTabs[cacheKey]?.items.orEmpty() else emptyList()
+                    val merged = (prev + page.items).distinctBy { it.id }
+                    douyinProfileTabs[cacheKey] = FeedState(
+                        items = merged,
+                        nextCursor = page.nextCursor,
+                        hasMore = page.hasMore && page.nextCursor.isNotEmpty() && page.items.isNotEmpty(),
+                        initial = Load.Ready(Unit),
+                        loadingMore = false,
+                    )
+                }
+                .onFailure { e ->
+                    val err = errorOf(e)
+                    douyinProfileTabs[cacheKey] = if (more && existing != null) {
+                        existing.copy(loadingMore = false, moreError = err)
+                    } else {
+                        FeedState(initial = Load.Failed(err))
+                    }
+                }
+        }
+    }
+
+    fun loadDouyinSearchExtras(query: String) {
+        val c = client ?: return
+        val q = query.trim()
+        if (q.isEmpty()) return
+        douyinSearchUsers = Load.Loading
+        douyinSearchLive = Load.Loading
+        viewModelScope.launch {
+            douyinSearchUsers = runCatching { c.douyinSearchUsers(q) }.fold({ Load.Ready(it) }, { Load.Failed(errorOf(it)) })
+        }
+        viewModelScope.launch {
+            douyinSearchLive = runCatching { c.douyinSearchLive(q).items }.fold({ Load.Ready(it) }, { Load.Failed(errorOf(it)) })
         }
     }
 
@@ -830,7 +996,16 @@ class MobileViewModel(app: Application) : AndroidViewModel(app) {
         val c = client ?: return
         douyinProfile = Load.Loading
         viewModelScope.launch {
-            douyinProfile = runCatching { c.douyinProfile(uid) }.fold({ Load.Ready(it) }, { Load.Failed(errorOf(it)) })
+            val res = runCatching { c.douyinProfile(uid) }
+            douyinProfile = res.fold({ Load.Ready(it) }, { Load.Failed(errorOf(it)) })
+            res.onSuccess { p ->
+                douyinProfileTabs["profile:$uid:posts"] = FeedState(
+                    items = p.posts,
+                    nextCursor = p.nextCursor,
+                    hasMore = p.nextCursor.isNotEmpty(),
+                    initial = Load.Ready(Unit),
+                )
+            }
         }
     }
 
@@ -1613,12 +1788,38 @@ class MobileViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun prefetchNext() {
         val q = playbackQueue ?: return
-        val next = q.cards.getOrNull(q.index + 1) ?: return
-        val req = queuedRequestFor(next)
-        val key = keyOf(req)
-        if (prefetched.containsKey(key)) return
         val c = client ?: return
-        viewModelScope.launch { runCatching { c.play(req) }.onSuccess { prefetched[key] = it } }
+        // Pre-resolve AND warm the first 512 KB of the next 2 short videos so swiping plays near-instantly!
+        listOf(1, 2).forEach { offset ->
+            val next = q.cards.getOrNull(q.index + offset) ?: return@forEach
+            val req = queuedRequestFor(next)
+            val key = keyOf(req)
+            if (prefetched.containsKey(key)) return@forEach
+            viewModelScope.launch(Dispatchers.IO) {
+                val session = runCatching { c.play(req) }.getOrNull() ?: return@launch
+                prefetched[key] = session
+                val url = session.streamUrl
+                if (url.isNotBlank() && !session.isLive) {
+                    runCatching {
+                        val warmReq = okhttp3.Request.Builder()
+                            .url(url)
+                            .header("Range", "bytes=0-524287")
+                            .build()
+                        c.http.newCall(warmReq).execute().use { resp ->
+                            resp.body?.byteStream()?.use { stream ->
+                                val buf = ByteArray(16 * 1024)
+                                var left = 524_288
+                                while (left > 0) {
+                                    val n = stream.read(buf, 0, minOf(buf.size, left))
+                                    if (n <= 0) break
+                                    left -= n
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
 
     fun playFromPlayerRecommendation(card: MediaCard) {
@@ -1814,6 +2015,7 @@ class MobileViewModel(app: Application) : AndroidViewModel(app) {
         val q = query.trim()
         if (q.isEmpty()) return
         search = search.copy(text = q, allSources = allSources)
+        if (!allSources && mode == Mode.DOUYIN) loadDouyinSearchExtras(q)
         runSearch(SearchSubmission(q, if (allSources) null else mode))
     }
 

@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -34,6 +35,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -43,8 +48,10 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.versa.mobile.core.Aspect
+import com.versa.mobile.core.Mode
 import com.versa.mobile.ui.theme.VersaColors
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -134,6 +141,46 @@ fun SearchScreen(vm: MobileViewModel) {
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
         )
 
+        var douyinSearchTab by remember(state.submission?.query, state.allSources) { mutableStateOf(0) } // 0=综合, 1=用户, 2=直播
+        val showDouyinTabs = vm.mode == Mode.DOUYIN && !state.allSources && state.submission != null
+        if (showDouyinTabs) {
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(24.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                listOf("综合", "用户", "直播").forEachIndexed { idx, label ->
+                    val active = douyinSearchTab == idx
+                    Column(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(6.dp))
+                            .clickable { douyinSearchTab = idx }
+                            .padding(vertical = 4.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Text(
+                            label,
+                            style = MaterialTheme.typography.titleSmall.copy(
+                                fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                            ),
+                            color = if (active) VersaColors.text else VersaColors.textDim,
+                        )
+                        Box(
+                            Modifier
+                                .width(if (active) 22.dp else 0.dp)
+                                .height(2.5.dp)
+                                .clip(RoundedCornerShape(2.dp))
+                                .background(if (active) Color(0xFFFE2C55) else Color.Transparent),
+                        )
+                    }
+                }
+            }
+            CupertinoHairline()
+        }
+
         LazyColumn(
             modifier = Modifier.weight(1f).fillMaxWidth(),
             contentPadding = PaddingValues(bottom = 28.dp),
@@ -181,6 +228,104 @@ fun SearchScreen(vm: MobileViewModel) {
                             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 state.suggest.hot.distinct().take(16).forEach { w ->
                                     CupertinoTagPill(w) { triggerSearch(w) }
+                                }
+                            }
+                        }
+                    }
+                }
+            } else if (showDouyinTabs && douyinSearchTab == 1) {
+                // Native Douyin User Search results -> tap opens Creator Profile directly!
+                when (val uLoad = vm.douyinSearchUsers) {
+                    null, Load.Loading -> item("u_loading") {
+                        Box(Modifier.fillMaxWidth().padding(vertical = 48.dp)) {
+                            LoadingView("正在搜索抖音博主…")
+                        }
+                    }
+                    is Load.Failed -> item("u_failed") {
+                        Box(Modifier.fillMaxWidth().padding(vertical = 32.dp)) {
+                            ErrorView(vm, uLoad.error) { vm.loadDouyinSearchExtras(submission.query) }
+                        }
+                    }
+                    is Load.Ready -> if (uLoad.value.isEmpty()) {
+                        item("u_empty") {
+                            StatusView("没有找到相关抖音用户", Modifier.padding(vertical = 48.dp))
+                        }
+                    } else {
+                        items(uLoad.value, key = { it.secUid.ifBlank { it.name } }) { user ->
+                            Row(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .clickable { vm.openDouyinProfile(user.secUid, user.name, user.avatar) }
+                                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            ) {
+                                Box(
+                                    Modifier
+                                        .size(52.dp)
+                                        .clip(CircleShape)
+                                        .background(VersaColors.surfaceHigh),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    if (user.avatar.isNotEmpty()) CoverImage(user.avatar, Modifier.fillMaxSize())
+                                    else Text(user.name.take(1).uppercase(), style = MaterialTheme.typography.titleMedium, color = VersaColors.text, fontWeight = FontWeight.Bold)
+                                }
+                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                    Text(
+                                        user.name,
+                                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                        color = VersaColors.text,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    val meta = buildList {
+                                        if (user.handle.isNotEmpty()) add("抖音号：${user.handle}")
+                                        if (user.followers > 0) add("${formatCount(user.followers.toLong())}粉丝")
+                                        if (user.works > 0) add("${user.works}作品")
+                                    }.joinToString(" · ")
+                                    if (meta.isNotEmpty()) {
+                                        Text(meta, style = MaterialTheme.typography.labelSmall, color = VersaColors.textDim, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    }
+                                    if (user.signature.isNotBlank()) {
+                                        Text(user.signature, style = MaterialTheme.typography.bodySmall, color = VersaColors.textFaint, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    }
+                                }
+                                Text("主页 ›", style = MaterialTheme.typography.labelMedium, color = Color(0xFFFE2C55))
+                            }
+                            CupertinoHairline(insetStart = 80.dp)
+                        }
+                    }
+                }
+            } else if (showDouyinTabs && douyinSearchTab == 2) {
+                // Native Douyin Live Search results
+                when (val lLoad = vm.douyinSearchLive) {
+                    null, Load.Loading -> item("l_loading") {
+                        Box(Modifier.fillMaxWidth().padding(vertical = 48.dp)) {
+                            LoadingView("正在搜索抖音直播间…")
+                        }
+                    }
+                    is Load.Failed -> item("l_failed") {
+                        Box(Modifier.fillMaxWidth().padding(vertical = 32.dp)) {
+                            ErrorView(vm, lLoad.error) { vm.loadDouyinSearchExtras(submission.query) }
+                        }
+                    }
+                    is Load.Ready -> if (lLoad.value.isEmpty()) {
+                        item("l_empty") {
+                            StatusView("没有找到正在开播的直播间", Modifier.padding(vertical = 48.dp))
+                        }
+                    } else {
+                        item("l_row") {
+                            LazyRow(
+                                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            ) {
+                                items(lLoad.value, key = { it.id }) { card ->
+                                    MediaPosterCard(
+                                        card = card,
+                                        aspect = Aspect.VERTICAL,
+                                        width = 132.dp,
+                                        onClick = { vm.openCard(card, lLoad.value) },
+                                    )
                                 }
                             }
                         }

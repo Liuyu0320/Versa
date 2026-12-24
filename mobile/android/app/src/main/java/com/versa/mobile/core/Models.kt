@@ -492,6 +492,7 @@ data class DouyinComment(
     val authorId: String = "",
     val avatar: String = "",
     val text: String = "",
+    val replyTo: String = "",
     val timeText: String = "",
     val likeCount: Long = 0,
     val replyCount: Long = 0,
@@ -500,8 +501,23 @@ data class DouyinComment(
 )
 
 @Serializable
+data class DouyinCommentLikeReq(
+    val videoId: String,
+    val commentId: String,
+    val reply: Boolean = false,
+    val liked: Boolean = true,
+)
+
+@Serializable
+data class DouyinVideoActionReq(
+    val videoId: String,
+    val on: Boolean = true,
+)
+
+@Serializable
 data class DouyinChat(
     val id: String = "",
+    val shortId: Long = 0,
     val group: Boolean = false,
     val peerId: String = "",
     val peerName: String = "",
@@ -509,6 +525,14 @@ data class DouyinChat(
     val lastText: String = "",
     val lastTime: String = "",
     val messages: List<DouyinChatMsg> = emptyList(),
+)
+
+@Serializable
+data class DouyinChatSendReq(
+    val chatId: String,
+    val shortId: Long = 0,
+    val group: Boolean = false,
+    val text: String,
 )
 
 @Serializable
@@ -541,6 +565,19 @@ data class DouyinProfile(
     val works: Int = 0,
     val followStatus: Int = 0,
     val posts: List<MediaCard> = emptyList(),
+    val nextCursor: String = "",
+)
+
+@Serializable
+data class DouyinUserCard(
+    val secUid: String = "",
+    val name: String = "",
+    val avatar: String = "",
+    val handle: String = "",
+    val signature: String = "",
+    val followers: Int = 0,
+    val works: Int = 0,
+    val followStatus: Int = 0,
 )
 
 @Serializable

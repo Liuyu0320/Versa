@@ -260,6 +260,44 @@ func (c *Client) Chats() ([]Chat, error) {
 	return chats, c.names(chats)
 }
 
+// SendText sends a plain text direct message to an existing Douyin IM conversation.
+func (c *Client) SendText(convID string, shortID uint64, group bool, text string) error {
+	convID = strings.TrimSpace(convID)
+	text = strings.TrimSpace(text)
+	if convID == "" || text == "" {
+		return errors.New("缺少会话 ID 或消息内容")
+	}
+	if shortID == 0 {
+		parts := strings.Split(convID, ":")
+		if len(parts) >= 3 {
+			if v, err := strconv.ParseUint(parts[len(parts)-1], 10, 64); err == nil {
+				shortID = v
+			}
+		}
+	}
+	payload, err := json.Marshal(struct {
+		Text    string `json:"text"`
+		AweType int    `json:"aweType"`
+	}{Text: text, AweType: 700})
+	if err != nil {
+		return err
+	}
+	convType := uint64(1)
+	if group {
+		convType = 2
+	}
+	clientMsgID := fmt.Sprintf("versa-%d-%d", time.Now().UnixMilli(), c.imSeq.Add(1))
+	body := pb(nil).
+		str(1, convID).
+		uint(2, convType).
+		uint(3, shortID).
+		str(4, string(payload)).
+		uint(6, 7).
+		str(8, clientMsgID)
+	_, err = c.imCall("/v1/message/send", 100, body)
+	return err
+}
+
 func last(ch Chat) time.Time {
 	if len(ch.Msgs) == 0 {
 		return time.Time{}

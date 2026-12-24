@@ -28,6 +28,7 @@ type DouyinComment struct {
 	AuthorID   string   `json:"authorId"`
 	Avatar     string   `json:"avatar"`
 	Text       string   `json:"text"`
+	ReplyTo    string   `json:"replyTo"`
 	TimeText   string   `json:"timeText"`
 	LikeCount  int64    `json:"likeCount"`
 	ReplyCount int64    `json:"replyCount"`
@@ -37,14 +38,15 @@ type DouyinComment struct {
 
 // DouyinChat is one friend or group conversation in Douyin's 消息 -> 聊天 tab.
 type DouyinChat struct {
-	ID          string          `json:"id"`
-	Group       bool            `json:"group"`
-	PeerID      string          `json:"peerId"`
-	PeerName    string          `json:"peerName"`
-	PeerAvatar  string          `json:"peerAvatar"`
-	LastText    string          `json:"lastText"`
-	LastTime    string          `json:"lastTime"`
-	Messages    []DouyinChatMsg `json:"messages"`
+	ID         string          `json:"id"`
+	ShortID    uint64          `json:"shortId"`
+	Group      bool            `json:"group"`
+	PeerID     string          `json:"peerId"`
+	PeerName   string          `json:"peerName"`
+	PeerAvatar string          `json:"peerAvatar"`
+	LastText   string          `json:"lastText"`
+	LastTime   string          `json:"lastTime"`
+	Messages   []DouyinChatMsg `json:"messages"`
 }
 
 // DouyinShareFriend is an account or group chat offered in Douyin's native share panel.
@@ -69,6 +71,19 @@ type DouyinProfile struct {
 	Works        int         `json:"works"`
 	FollowStatus int         `json:"followStatus"`
 	Posts        []MediaCard `json:"posts"`
+	NextCursor   string      `json:"nextCursor"`
+}
+
+// DouyinUserCard is one creator hit returned by Douyin user search.
+type DouyinUserCard struct {
+	SecUID       string `json:"secUid"`
+	Name         string `json:"name"`
+	Avatar       string `json:"avatar"`
+	Handle       string `json:"handle"`
+	Signature    string `json:"signature"`
+	Followers    int    `json:"followers"`
+	Works        int    `json:"works"`
+	FollowStatus int    `json:"followStatus"`
 }
 
 // DouyinFolder is one of the user's real Douyin cloud collection folders.
@@ -109,20 +124,7 @@ func (c *Core) dyEmojis(*http.Request) (any, error) {
 	return out, nil
 }
 
-// dyComments is GET /api/v1/douyin/comments?id=... returning comments with sticker/image URLs.
-func (c *Core) dyComments(r *http.Request) (any, error) {
-	dm, err := c.dyAdapter()
-	if err != nil {
-		return nil, err
-	}
-	id := strings.TrimSpace(r.URL.Query().Get("id"))
-	if id == "" {
-		return nil, errBadRequest("缺少视频 ID")
-	}
-	cs, err := dm.c.Comments(id)()
-	if err != nil {
-		return nil, dyErr(err)
-	}
+func mapDouyinComments(dm *dyMode, cs []dy.Comment) []DouyinComment {
 	out := make([]DouyinComment, 0, len(cs))
 	for _, cm := range cs {
 		when := ""
@@ -142,6 +144,7 @@ func (c *Core) dyComments(r *http.Request) (any, error) {
 			AuthorID:   cm.AuthorID,
 			Avatar:     dm.e.ImageURL(ModeDouyin, cm.Avatar),
 			Text:       cm.Text,
+			ReplyTo:    cm.ReplyTo,
 			TimeText:   joinNonEmpty(" · ", when, cm.Place),
 			LikeCount:  int64(cm.Likes),
 			ReplyCount: int64(cm.Replies),
@@ -149,7 +152,109 @@ func (c *Core) dyComments(r *http.Request) (any, error) {
 			Pics:       pics,
 		})
 	}
-	return out, nil
+	return out
+}
+
+// dyComments is GET /api/v1/douyin/comments?id=... returning comments with sticker/image URLs.
+func (c *Core) dyComments(r *http.Request) (any, error) {
+	dm, err := c.dyAdapter()
+	if err != nil {
+		return nil, err
+	}
+	id := strings.TrimSpace(r.URL.Query().Get("id"))
+	if id == "" {
+		return nil, errBadRequest("缺少视频 ID")
+	}
+	cs, err := dm.c.Comments(id)()
+	if err != nil {
+		return nil, dyErr(err)
+	}
+	return mapDouyinComments(dm, cs), nil
+}
+
+// dyCommentReplies is GET /api/v1/douyin/comments/replies?videoId=...&commentId=...
+func (c *Core) dyCommentReplies(r *http.Request) (any, error) {
+	dm, err := c.dyAdapter()
+	if err != nil {
+		return nil, err
+	}
+	vid := strings.TrimSpace(r.URL.Query().Get("videoId"))
+	cid := strings.TrimSpace(r.URL.Query().Get("commentId"))
+	if vid == "" || cid == "" {
+		return nil, errBadRequest("缺少视频或评论 ID")
+	}
+	cs, err := dm.c.Replies(vid, cid)()
+	if err != nil {
+		return nil, dyErr(err)
+	}
+	return mapDouyinComments(dm, cs), nil
+}
+
+// dyCommentLike is POST /api/v1/douyin/comments/like {videoId, commentId, reply, liked}.
+func (c *Core) dyCommentLike(r *http.Request) (any, error) {
+	dm, err := c.dyAdapter()
+	if err != nil {
+		return nil, err
+	}
+	if !dm.signedIn() {
+		return nil, ErrNeedLogin("登录抖音后才能点赞评论")
+	}
+	var body struct {
+		VideoID   string `json:"videoId"`
+		CommentID string `json:"commentId"`
+		Reply     bool   `json:"reply"`
+		Liked     bool   `json:"liked"`
+	}
+	if err := decodeBody(r, &body); err != nil {
+		return nil, err
+	}
+	if err := dm.c.SetCommentLiked(strings.TrimSpace(body.VideoID), strings.TrimSpace(body.CommentID), body.Reply, body.Liked); err != nil {
+		return nil, dyErr(err)
+	}
+	return map[string]bool{"ok": true}, nil
+}
+
+// dyNotInterested is POST /api/v1/douyin/not_interested {videoId}.
+func (c *Core) dyNotInterested(r *http.Request) (any, error) {
+	dm, err := c.dyAdapter()
+	if err != nil {
+		return nil, err
+	}
+	if !dm.signedIn() {
+		return nil, ErrNeedLogin("登录抖音后才能反馈不感兴趣")
+	}
+	var body struct {
+		VideoID string `json:"videoId"`
+	}
+	if err := decodeBody(r, &body); err != nil {
+		return nil, err
+	}
+	if err := dm.c.MarkNotInterested(strings.TrimSpace(body.VideoID)); err != nil {
+		return nil, dyErr(err)
+	}
+	return map[string]bool{"ok": true}, nil
+}
+
+// dyWatchLater is POST /api/v1/douyin/watch_later {videoId, on}.
+func (c *Core) dyWatchLater(r *http.Request) (any, error) {
+	dm, err := c.dyAdapter()
+	if err != nil {
+		return nil, err
+	}
+	if !dm.signedIn() {
+		return nil, ErrNeedLogin("登录抖音后才能加入稍后再看")
+	}
+	var body struct {
+		VideoID string `json:"videoId"`
+		On      bool   `json:"on"`
+	}
+	if err := decodeBody(r, &body); err != nil {
+		return nil, err
+	}
+	if err := dm.c.SetWatchLater(strings.TrimSpace(body.VideoID), body.On); err != nil {
+		return nil, dyErr(err)
+	}
+	return map[string]bool{"ok": true}, nil
 }
 
 // dyPublishComment is POST /api/v1/douyin/comments {videoId, text, replyId}.
@@ -250,6 +355,30 @@ func (c *Core) dyChats(*http.Request) (any, error) {
 	return out, nil
 }
 
+// dySendChat is POST /api/v1/douyin/chats/send {chatId, shortId, group, text}.
+func (c *Core) dySendChat(r *http.Request) (any, error) {
+	dm, err := c.dyAdapter()
+	if err != nil {
+		return nil, err
+	}
+	if !dm.signedIn() {
+		return nil, ErrNeedLogin("登录抖音后才能发送私信")
+	}
+	var body struct {
+		ChatID  string `json:"chatId"`
+		ShortID uint64 `json:"shortId"`
+		Group   bool   `json:"group"`
+		Text    string `json:"text"`
+	}
+	if err := decodeBody(r, &body); err != nil {
+		return nil, err
+	}
+	if err := dm.c.SendText(body.ChatID, body.ShortID, body.Group, body.Text); err != nil {
+		return nil, dyErr(err)
+	}
+	return map[string]bool{"ok": true}, nil
+}
+
 // dyShareFriends is GET /api/v1/douyin/share/friends.
 func (c *Core) dyShareFriends(*http.Request) (any, error) {
 	dm, err := c.dyAdapter()
@@ -323,8 +452,10 @@ func (c *Core) dyProfile(r *http.Request) (any, error) {
 		return nil, dyErr(err)
 	}
 	var posts []MediaCard
-	if vs, perr := dm.c.Posts(secUID)(); perr == nil {
+	var next string
+	if vs, nc, perr := dm.pages.page(r.Context(), "profile:posts:"+secUID, "", func() dy.Pager[dy.Video] { return dm.c.Posts(secUID) }); perr == nil {
 		posts = shortCardsFiltered(dm.e, ModeDouyin, dm.videos, vs, true, false)
+		next = nc
 	}
 	if posts == nil {
 		posts = []MediaCard{}
@@ -342,7 +473,169 @@ func (c *Core) dyProfile(r *http.Request) (any, error) {
 		Works:        u.Works,
 		FollowStatus: u.FollowStatus,
 		Posts:        posts,
+		NextCursor:   next,
 	}, nil
+}
+
+// dyMe is GET /api/v1/douyin/me returning the signed-in user's own Douyin profile + first page of works.
+func (c *Core) dyMe(r *http.Request) (any, error) {
+	dm, err := c.dyAdapter()
+	if err != nil {
+		return nil, err
+	}
+	if !dm.signedIn() {
+		return nil, ErrNeedLogin("登录抖音后查看我的主页")
+	}
+	me, err := dm.c.Self()
+	if err != nil {
+		return nil, dyErr(err)
+	}
+	u := me
+	if prof, perr := dm.c.Profile(me.ID); perr == nil && prof.Name != "" {
+		u = prof
+	}
+	var posts []MediaCard
+	var next string
+	if vs, nc, perr := dm.pages.page(r.Context(), "profile:myposts:"+me.ID, "", func() dy.Pager[dy.Video] { return dm.c.MyPosts(me.ID) }); perr == nil {
+		posts = shortCardsFiltered(dm.e, ModeDouyin, dm.videos, vs, true, false)
+		next = nc
+	}
+	if posts == nil {
+		posts = []MediaCard{}
+	}
+	return DouyinProfile{
+		SecUID:       firstNonEmptyString(u.ID, me.ID),
+		Name:         firstNonEmptyString(u.Name, me.Name, "我的抖音"),
+		Avatar:       dm.e.ImageURL(ModeDouyin, firstNonEmptyString(u.Avatar, me.Avatar)),
+		Signature:    u.Signature,
+		Handle:       u.Handle,
+		Place:        u.Place,
+		Followers:    u.Followers,
+		Following:    u.Following,
+		Liked:        u.Liked,
+		Works:        u.Works,
+		FollowStatus: u.FollowStatus,
+		Posts:        posts,
+		NextCursor:   next,
+	}, nil
+}
+
+// dyProfileTab is GET /api/v1/douyin/profile/tab?secUid=...&tab=posts|myposts|liked|collected|watchlater&cursor=...
+func (c *Core) dyProfileTab(r *http.Request) (any, error) {
+	dm, err := c.dyAdapter()
+	if err != nil {
+		return nil, err
+	}
+	secUID := strings.TrimSpace(r.URL.Query().Get("secUid"))
+	tab := strings.TrimSpace(r.URL.Query().Get("tab"))
+	cursor := strings.TrimSpace(r.URL.Query().Get("cursor"))
+	var start func() dy.Pager[dy.Video]
+	var key string
+	switch tab {
+	case "", "posts":
+		if secUID == "" {
+			return nil, errBadRequest("缺少作者 secUid")
+		}
+		key = "profile:posts:" + secUID
+		start = func() dy.Pager[dy.Video] { return dm.c.Posts(secUID) }
+	case "myposts":
+		if !dm.signedIn() {
+			return nil, ErrNeedLogin("登录抖音后查看我的作品")
+		}
+		if secUID == "" {
+			me, err := dm.c.Self()
+			if err != nil {
+				return nil, dyErr(err)
+			}
+			secUID = me.ID
+		}
+		key = "profile:myposts:" + secUID
+		start = func() dy.Pager[dy.Video] { return dm.c.MyPosts(secUID) }
+	case "liked":
+		if secUID == "" {
+			if !dm.signedIn() {
+				return nil, ErrNeedLogin("登录抖音后查看喜欢列表")
+			}
+			me, err := dm.c.Self()
+			if err != nil {
+				return nil, dyErr(err)
+			}
+			secUID = me.ID
+		}
+		key = "profile:liked:" + secUID
+		start = func() dy.Pager[dy.Video] { return dm.c.Liked(secUID) }
+	case "collected":
+		if !dm.signedIn() {
+			return nil, ErrNeedLogin("登录抖音后查看收藏")
+		}
+		key = "profile:collected"
+		start = dm.c.Collected
+	case "watchlater":
+		if !dm.signedIn() {
+			return nil, ErrNeedLogin("登录抖音后查看稍后再看")
+		}
+		key = "profile:watchlater"
+		start = dm.c.WatchLater
+	default:
+		return nil, errBadRequest("不支持的主页标签：" + tab)
+	}
+	vs, next, err := dm.pages.page(r.Context(), key, cursor, start)
+	if err != nil {
+		return nil, dyErr(err)
+	}
+	items := shortCardsFiltered(dm.e, ModeDouyin, dm.videos, vs, true, false)
+	if items == nil {
+		items = []MediaCard{}
+	}
+	return FeedPage{Items: items, NextCursor: next, HasMore: next != ""}, nil
+}
+
+// dySearchUsers is GET /api/v1/douyin/search/users?q=...
+func (c *Core) dySearchUsers(r *http.Request) (any, error) {
+	dm, err := c.dyAdapter()
+	if err != nil {
+		return nil, err
+	}
+	q := strings.TrimSpace(r.URL.Query().Get("q"))
+	if q == "" {
+		return []DouyinUserCard{}, nil
+	}
+	us, err := dm.c.SearchUsers(q)
+	if err != nil {
+		return nil, dyErr(err)
+	}
+	out := make([]DouyinUserCard, 0, len(us))
+	for _, u := range us {
+		out = append(out, DouyinUserCard{
+			SecUID:       u.ID,
+			Name:         firstNonEmptyString(u.Name, "抖音用户"),
+			Avatar:       dm.e.ImageURL(ModeDouyin, u.Avatar),
+			Handle:       u.Handle,
+			Signature:    u.Signature,
+			Followers:    u.Followers,
+			Works:        u.Works,
+			FollowStatus: u.FollowStatus,
+		})
+	}
+	return out, nil
+}
+
+// dySearchLive is GET /api/v1/douyin/search/live?q=...&cursor=...
+func (c *Core) dySearchLive(r *http.Request) (any, error) {
+	dm, err := c.dyAdapter()
+	if err != nil {
+		return nil, err
+	}
+	q := strings.TrimSpace(r.URL.Query().Get("q"))
+	if q == "" {
+		return FeedPage{Items: []MediaCard{}}, nil
+	}
+	cursor := strings.TrimSpace(r.URL.Query().Get("cursor"))
+	vs, next, err := dm.pages.page(r.Context(), "search:live:"+q, cursor, func() dy.Pager[dy.Video] { return dm.c.SearchLive(q) })
+	if err != nil {
+		return nil, dyErr(err)
+	}
+	return FeedPage{Items: shortCards(dm.e, ModeDouyin, dm.videos, vs, false), NextCursor: next, HasMore: next != ""}, nil
 }
 
 // dyFolders is GET /api/v1/douyin/folders returning the user's real Douyin cloud collection folders.

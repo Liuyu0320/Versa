@@ -31,6 +31,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.PlayArrow
+import androidx.compose.material.icons.outlined.SentimentSatisfied
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -68,6 +69,11 @@ import com.versa.mobile.ui.theme.VersaColors
 fun DouyinChatScreen(vm: MobileViewModel, chat: DouyinChat) {
     val listState = rememberLazyListState()
     var inputText by remember(chat.id) { mutableStateOf("") }
+    var showEmojiPicker by remember(chat.id) { mutableStateOf(false) }
+    var previewImageUrl by remember { mutableStateOf<String?>(null) }
+    previewImageUrl?.let { url ->
+        FullScreenImagePreviewDialog(url) { previewImageUrl = null }
+    }
     LaunchedEffect(chat.id, chat.messages.size) {
         if (chat.messages.isNotEmpty()) {
             listState.scrollToItem(chat.messages.lastIndex)
@@ -143,47 +149,72 @@ fun DouyinChatScreen(vm: MobileViewModel, chat: DouyinChat) {
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 itemsIndexed(chat.messages, key = { i, _ -> i }) { _, msg ->
-                    DouyinChatMessageRow(vm, chat, msg)
+                    DouyinChatMessageRow(vm, chat, msg, onImageClick = { previewImageUrl = it })
                 }
             }
         }
 
-        // Native Douyin bottom chat input bar
+        // Native Douyin bottom chat input bar with real IM text sending + collapsible emoji picker
         CupertinoHairline()
-        Row(
+        Column(
             Modifier
                 .fillMaxWidth()
                 .background(VersaColors.surface)
                 .padding(horizontal = 12.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            OutlinedTextField(
-                value = inputText,
-                onValueChange = { inputText = it.take(300) },
-                placeholder = { Text("发送消息…", style = MaterialTheme.typography.bodySmall) },
-                singleLine = true,
-                shape = RoundedCornerShape(22.dp),
-                modifier = Modifier.weight(1f),
-            )
-            Button(
-                onClick = {
-                    inputText = ""
-                    vm.showToast("抖音网页接口暂仅支持查看私信与站内分享视频，文字回复请在抖音 App 中发送")
-                },
-                enabled = inputText.isNotBlank(),
-                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFE2C55), contentColor = Color.White),
-                shape = RoundedCornerShape(20.dp),
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+            Row(
+                Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                Text("发送", fontWeight = FontWeight.Bold)
+                OutlinedTextField(
+                    value = inputText,
+                    onValueChange = { inputText = it.take(300) },
+                    placeholder = { Text("发送消息…", style = MaterialTheme.typography.bodySmall) },
+                    singleLine = true,
+                    shape = RoundedCornerShape(22.dp),
+                    modifier = Modifier.weight(1f),
+                )
+                IconButton(onClick = { showEmojiPicker = !showEmojiPicker }) {
+                    Icon(
+                        Icons.Outlined.SentimentSatisfied,
+                        contentDescription = "表情",
+                        tint = if (showEmojiPicker) Color(0xFFFE2C55) else VersaColors.textDim,
+                    )
+                }
+                Button(
+                    onClick = {
+                        vm.sendDouyinChatMessage(chat, inputText) {
+                            inputText = ""
+                            showEmojiPicker = false
+                        }
+                    },
+                    enabled = inputText.isNotBlank() && !vm.douyinChatSending,
+                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFE2C55), contentColor = Color.White),
+                    shape = RoundedCornerShape(20.dp),
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+                ) {
+                    Text(if (vm.douyinChatSending) "发送中" else "发送", fontWeight = FontWeight.Bold)
+                }
+            }
+            if (showEmojiPicker) {
+                DouyinEmojiPickerGrid(
+                    emojis = vm.douyinEmojis,
+                    onPick = { token -> if (inputText.length + token.length <= 300) inputText += token },
+                )
             }
         }
     }
 }
 
 @Composable
-private fun DouyinChatMessageRow(vm: MobileViewModel, chat: DouyinChat, msg: DouyinChatMsg) {
+private fun DouyinChatMessageRow(
+    vm: MobileViewModel,
+    chat: DouyinChat,
+    msg: DouyinChatMsg,
+    onImageClick: (String) -> Unit = {},
+) {
     if (msg.tip) {
         Text(
             text = msg.text,
@@ -247,13 +278,14 @@ private fun DouyinChatMessageRow(vm: MobileViewModel, chat: DouyinChat, msg: Dou
                             onClick = { vm.openDouyinVideoById(msg.shareVideoId, msg.shareTitle, msg.shareCover) },
                         )
                     }
-                    // Standalone Sticker / Emoji Image
+                    // Standalone Sticker / Emoji Image (tap for full-screen preview)
                     msg.stickerUrl.isNotEmpty() -> {
                         Box(
                             Modifier
                                 .size(112.dp)
                                 .clip(RoundedCornerShape(12.dp))
-                                .background(VersaColors.surfaceCard),
+                                .background(VersaColors.surfaceCard)
+                                .clickable { onImageClick(msg.stickerUrl) },
                         ) {
                             CoverImage(msg.stickerUrl, Modifier.fillMaxSize())
                         }

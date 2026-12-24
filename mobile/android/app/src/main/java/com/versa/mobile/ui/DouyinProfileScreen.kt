@@ -1,5 +1,8 @@
 package com.versa.mobile.ui
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -25,6 +28,7 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -32,11 +36,19 @@ import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -47,68 +59,146 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.versa.mobile.core.DouyinProfile
-import com.versa.mobile.core.InteractAction
 import com.versa.mobile.ui.theme.VersaColors
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonPrimitive
 
 /**
- * Native Douyin Creator Profile screen:
- * - Dark gradient cover header with translucent back button
- * - 84dp circular white-bordered avatar + bold creator name + Douyin handle & IP location
- * - Authentic 3-stat bar (获赞 / 关注 / 粉丝) + signature bio + crimson "+ 关注 / 已关注" button
- * - "作品 X" tab with tight 3-column 3:4 video poster grid & bottom-left heart count badge
+ * Full-screen native Douyin Creator Profile screen:
+ * - Collapsing sticky top bar (fades in creator avatar + name on scroll)
+ * - 82dp circular white-bordered avatar + bold name + Douyin handle & IP location
+ * - Authentic 3-stat bar (获赞 / 关注 / 粉丝) + bio + crimson "+ 关注 / 已关注" button
+ * - Switchable tabs (作品 / 喜欢) with infinite-scroll pagination
  */
 @Composable
 fun DouyinProfileScreen(vm: MobileViewModel, route: OverlayRoute.DouyinProfile) {
     val load = vm.douyinProfile
     val profile = (load as? Load.Ready)?.value
+    val gridState = rememberLazyGridState()
+    val scrolledHeader by remember {
+        derivedStateOf { gridState.firstVisibleItemIndex > 0 || gridState.firstVisibleItemScrollOffset > 220 }
+    }
 
     Column(Modifier.fillMaxSize().background(VersaColors.ground)) {
-        // Top gradient banner + back button
+        // Top gradient banner + back button + sticky title when scrolled
         Box(
             Modifier
                 .fillMaxWidth()
                 .background(
-                    Brush.verticalGradient(
-                        listOf(Color(0xFF1F2333), Color(0xFF141620), VersaColors.ground),
-                    ),
+                    if (scrolledHeader) Brush.verticalGradient(listOf(VersaColors.surface, VersaColors.surface))
+                    else Brush.verticalGradient(listOf(Color(0xFF1F2333), Color(0xFF141620), VersaColors.ground)),
                 )
                 .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
                 .padding(horizontal = 8.dp, vertical = 6.dp),
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 IconButton(onClick = vm::popOverlay) {
-                    Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "返回", tint = Color.White)
+                    Icon(
+                        Icons.AutoMirrored.Outlined.ArrowBack,
+                        contentDescription = "返回",
+                        tint = if (scrolledHeader) VersaColors.text else Color.White,
+                    )
                 }
-                Text(
-                    text = profile?.name?.ifBlank { route.authorName } ?: route.authorName.ifBlank { "创作者主页" },
-                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                    color = Color.White,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
+                AnimatedVisibility(visible = scrolledHeader, enter = fadeIn(), exit = fadeOut()) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        val av = profile?.avatar?.ifBlank { route.avatarUrl } ?: route.avatarUrl
+                        if (av.isNotEmpty()) {
+                            Box(Modifier.size(28.dp).clip(CircleShape).background(VersaColors.surfaceHigh)) {
+                                CoverImage(av, Modifier.fillMaxSize())
+                            }
+                        }
+                        Text(
+                            text = profile?.name?.ifBlank { route.authorName } ?: route.authorName.ifBlank { "创作者主页" },
+                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                            color = VersaColors.text,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+                if (!scrolledHeader) {
+                    Text(
+                        text = profile?.name?.ifBlank { route.authorName } ?: route.authorName.ifBlank { "创作者主页" },
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                        color = Color.White,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
             }
         }
 
         when (load) {
             null, Load.Loading -> LoadingView("正在加载作者主页…")
             is Load.Failed -> ErrorView(vm, load.error) { vm.openDouyinProfile(route.secUid, route.authorName, route.avatarUrl, reload = true) }
-            is Load.Ready -> DouyinProfileContent(vm, load.value, route)
+            is Load.Ready -> DouyinProfileBody(
+                vm = vm,
+                p = load.value,
+                fallbackAvatar = route.avatarUrl,
+                isMe = false,
+                gridState = gridState,
+            )
         }
     }
 }
 
+/**
+ * Reusable native Douyin Profile body shared by both Creator Profile (`isMe = false`)
+ * and the user's own Douyin "我的" tab inside Messages (`isMe = true`).
+ */
 @Composable
-private fun DouyinProfileContent(
+fun DouyinProfileBody(
     vm: MobileViewModel,
     p: DouyinProfile,
-    route: OverlayRoute.DouyinProfile,
+    fallbackAvatar: String = "",
+    isMe: Boolean,
+    gridState: androidx.compose.foundation.lazy.grid.LazyGridState = rememberLazyGridState(),
 ) {
+    val tabs = remember(isMe, p.works) {
+        if (isMe) {
+            listOf(
+                "myposts" to "作品${if (p.works > 0) " ${p.works}" else ""}",
+                "liked" to "喜欢",
+                "collected" to "收藏",
+                "watchlater" to "稍后再看",
+            )
+        } else {
+            listOf(
+                "posts" to "作品 ${if (p.works > 0) p.works else p.posts.size}",
+                "liked" to "喜欢",
+            )
+        }
+    }
+    var selectedTab by rememberSaveable(p.secUid, isMe) { mutableStateOf(tabs.first().first) }
+    val cacheKey = if (isMe) "me:$selectedTab" else "profile:${p.secUid}:$selectedTab"
+    val feed = vm.douyinProfileTabs[cacheKey]
+
+    LaunchedEffect(cacheKey) {
+        vm.loadDouyinProfileTab(cacheKey, p.secUid, selectedTab)
+    }
+
+    // Infinite scroll pagination trigger when near the bottom of the 3-column grid
+    val shouldLoadMore by remember(cacheKey, feed?.items?.size, feed?.hasMore, feed?.loadingMore) {
+        derivedStateOf {
+            val f = vm.douyinProfileTabs[cacheKey] ?: return@derivedStateOf false
+            if (!f.hasMore || f.loadingMore) return@derivedStateOf false
+            val lastVisible = gridState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
+            val total = gridState.layoutInfo.totalItemsCount
+            total > 0 && lastVisible >= total - 6
+        }
+    }
+    LaunchedEffect(shouldLoadMore) {
+        if (shouldLoadMore) {
+            vm.loadDouyinProfileTab(cacheKey, p.secUid, selectedTab, more = true)
+        }
+    }
+
     val followed = p.followStatus > 0
-    val avatar = p.avatar.ifBlank { route.avatarUrl }
+    val avatar = p.avatar.ifBlank { fallbackAvatar }
+    val items = feed?.items ?: if (selectedTab == "posts" || selectedTab == "myposts") p.posts else emptyList()
 
     LazyVerticalGrid(
+        state = gridState,
         columns = GridCells.Fixed(3),
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(bottom = 28.dp),
@@ -143,7 +233,7 @@ private fun DouyinProfileContent(
                     }
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text(
-                            p.name.ifBlank { "抖音创作者" },
+                            p.name.ifBlank { if (isMe) "我的抖音" else "抖音创作者" },
                             style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
                             color = VersaColors.text,
                             maxLines = 1,
@@ -180,53 +270,108 @@ private fun DouyinProfileContent(
                     )
                 }
 
-                // Full-width native crimson "+ 关注" / "已关注" button
-                Button(
-                    onClick = { vm.toggleDouyinProfileFollow(p) },
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = if (followed) VersaColors.surfaceHigh else Color(0xFFFE2C55),
-                        contentColor = if (followed) VersaColors.text else Color.White,
-                    ),
-                    shape = RoundedCornerShape(10.dp),
-                    modifier = Modifier.fillMaxWidth().height(42.dp),
-                ) {
-                    Text(
-                        if (followed) "已关注" else "+ 关注",
-                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                    )
-                }
-
-                // Works tab header
-                Column(Modifier.fillMaxWidth().padding(top = 4.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                if (!isMe) {
+                    Button(
+                        onClick = { vm.toggleDouyinProfileFollow(p) },
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = if (followed) VersaColors.surfaceHigh else Color(0xFFFE2C55),
+                            contentColor = if (followed) VersaColors.text else Color.White,
+                        ),
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.fillMaxWidth().height(42.dp),
+                    ) {
                         Text(
-                            "作品 ${if (p.works > 0) p.works else p.posts.size}",
+                            if (followed) "已关注" else "+ 关注",
                             style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                            color = VersaColors.text,
                         )
                     }
-                    Spacer(Modifier.height(6.dp))
-                    Box(Modifier.width(42.dp).height(2.5.dp).clip(RoundedCornerShape(2.dp)).background(Color(0xFFFE2C55)))
+                }
+
+                // Native Douyin Profile Tab Strip (作品 / 喜欢 / 收藏 / 稍后再看)
+                Column(Modifier.fillMaxWidth().padding(top = 4.dp)) {
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceAround,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        tabs.forEach { (tabId, label) ->
+                            val active = selectedTab == tabId
+                            Column(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .clickable { selectedTab = tabId }
+                                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(5.dp),
+                            ) {
+                                Text(
+                                    label,
+                                    style = MaterialTheme.typography.titleSmall.copy(
+                                        fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                                    ),
+                                    color = if (active) VersaColors.text else VersaColors.textDim,
+                                )
+                                Box(
+                                    Modifier
+                                        .width(if (active) 32.dp else 0.dp)
+                                        .height(2.5.dp)
+                                        .clip(RoundedCornerShape(2.dp))
+                                        .background(if (active) Color(0xFFFE2C55) else Color.Transparent),
+                                )
+                            }
+                        }
+                    }
                     CupertinoHairline()
                 }
             }
         }
 
-        if (p.posts.isEmpty()) {
-            item(span = { GridItemSpan(3) }, key = "empty") {
-                Box(Modifier.fillMaxWidth().height(200.dp), contentAlignment = Alignment.Center) {
-                    Text("暂时没有公开作品", style = MaterialTheme.typography.bodyMedium, color = VersaColors.textDim)
+        when (val init = feed?.initial) {
+            null, Load.Loading -> if (items.isEmpty()) {
+                item(span = { GridItemSpan(3) }, key = "loading") {
+                    Box(Modifier.fillMaxWidth().height(200.dp), contentAlignment = Alignment.Center) {
+                        CircularProgressIndicator(color = Color(0xFFFE2C55), strokeWidth = 2.5.dp, modifier = Modifier.size(28.dp))
+                    }
                 }
             }
-        } else {
-            itemsIndexed(p.posts, key = { i, c -> "${c.id}:$i" }) { _, card ->
+            is Load.Failed -> if (items.isEmpty()) {
+                item(span = { GridItemSpan(3) }, key = "failed") {
+                    Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) {
+                        StatusView(
+                            message = init.error.message.ifBlank { "暂无法加载列表（可能已设为私密）" },
+                            actionLabel = "重试",
+                            onAction = { vm.loadDouyinProfileTab(cacheKey, p.secUid, selectedTab, force = true) },
+                        )
+                    }
+                }
+            }
+            is Load.Ready -> Unit
+        }
+
+        if (items.isEmpty() && feed?.initial is Load.Ready) {
+            item(span = { GridItemSpan(3) }, key = "empty") {
+                Box(Modifier.fillMaxWidth().height(180.dp), contentAlignment = Alignment.Center) {
+                    Text(
+                        when (selectedTab) {
+                            "liked" -> "暂无公开喜欢的作品"
+                            "collected" -> "暂无收藏作品"
+                            "watchlater" -> "稍后再看列表为空"
+                            else -> "暂时没有公开作品"
+                        },
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = VersaColors.textDim,
+                    )
+                }
+            }
+        } else if (items.isNotEmpty()) {
+            itemsIndexed(items, key = { i, c -> "${selectedTab}:${c.id}:$i" }) { _, card ->
                 val likes = card.extra["likes"]?.jsonPrimitive?.intOrNull ?: 0
                 Box(
                     Modifier
                         .fillMaxWidth()
                         .aspectRatio(3f / 4f)
                         .background(VersaColors.surfaceHigh)
-                        .clickable { vm.openCard(card, p.posts) },
+                        .clickable { vm.openCard(card, items) },
                 ) {
                     CoverImage(LocalCoverUrl.current(card), Modifier.fillMaxSize())
                     Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(34.dp).background(CardBottomScrim))
@@ -242,6 +387,13 @@ private fun DouyinProfileContent(
                             color = Color.White,
                             fontWeight = FontWeight.Medium,
                         )
+                    }
+                }
+            }
+            if (feed?.loadingMore == true) {
+                item(span = { GridItemSpan(3) }, key = "loadingMore") {
+                    Box(Modifier.fillMaxWidth().padding(vertical = 16.dp), contentAlignment = Alignment.Center) {
+                        CircularProgressIndicator(color = Color(0xFFFE2C55), strokeWidth = 2.dp, modifier = Modifier.size(22.dp))
                     }
                 }
             }

@@ -429,6 +429,16 @@ class PlaybackController(
     }
 
     private fun prepare(p: ExoPlayer, s: PlaySession) {
+        if (s.streamUrl.isBlank()) {
+            // Silent photo-carousel (图文) post without BGM: show immediately with no ExoPlayer error.
+            p.playWhenReady = false
+            p.stop()
+            p.clearMediaItems()
+            buffering = false
+            renderedFirstFrame = true
+            isPlaying = false
+            return
+        }
         if (s.isLive) p.setMediaSource(mediaSource(s)) else p.setMediaSource(mediaSource(s), resumeAtMs)
         p.setPlaybackSpeed(rate)
         p.playWhenReady = resumePlaying

@@ -119,18 +119,21 @@ private data class DouyinMsgTile(
 private fun DouyinMessagesPane(vm: MobileViewModel) {
     val signedIn = vm.isSignedIn(Mode.DOUYIN)
     val accent = LocalAccent.current
-    var msgTab by remember { mutableStateOf(0) } // 0 = 聊天, 1 = 互动
+    var msgTab by remember { mutableStateOf(0) } // 0 = 聊天, 1 = 互动, 2 = 我的
     var filterTag by remember { mutableStateOf("全部") }
 
     LaunchedEffect(signedIn, msgTab) {
         if (signedIn) {
-            if (msgTab == 0) vm.loadDouyinChats()
-            else vm.selectFollowChannel("notices")
+            when (msgTab) {
+                0 -> vm.loadDouyinChats()
+                1 -> vm.selectFollowChannel("notices")
+                2 -> vm.loadDouyinMe()
+            }
         }
     }
 
     Column(Modifier.fillMaxSize().background(VersaColors.ground)) {
-        // Native Douyin top bar with centered [聊天 | 互动] switcher
+        // Native Douyin top bar with centered [聊天 | 互动 | 我的] switcher
         Row(
             Modifier
                 .fillMaxWidth()
@@ -142,10 +145,10 @@ private fun DouyinMessagesPane(vm: MobileViewModel) {
             PlatformSwitchCornerChip(vm, showLabel = false)
             Row(
                 Modifier.weight(1f),
-                horizontalArrangement = Arrangement.spacedBy(24.dp, Alignment.CenterHorizontally),
+                horizontalArrangement = Arrangement.spacedBy(22.dp, Alignment.CenterHorizontally),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                listOf("聊天", "互动").forEachIndexed { idx, title ->
+                listOf("聊天", "互动", "我的").forEachIndexed { idx, title ->
                     val selected = msgTab == idx
                     Column(
                         modifier = Modifier.clickable { msgTab = idx }.padding(vertical = 2.dp),
@@ -171,7 +174,11 @@ private fun DouyinMessagesPane(vm: MobileViewModel) {
             }
             if (signedIn) {
                 IconButton(onClick = {
-                    if (msgTab == 0) vm.loadDouyinChats(force = true) else vm.refreshFollowFeed()
+                    when (msgTab) {
+                        0 -> vm.loadDouyinChats(force = true)
+                        1 -> vm.refreshFollowFeed()
+                        2 -> vm.loadDouyinMe(force = true)
+                    }
                 }) {
                     Icon(Icons.Outlined.Refresh, contentDescription = "刷新", tint = VersaColors.textDim)
                 }
@@ -214,8 +221,26 @@ private fun DouyinMessagesPane(vm: MobileViewModel) {
             return
         }
 
-        if (msgTab == 0) {
-            // --- Tab 0: 聊天 (Friends & Group Chats) ---
+        if (msgTab == 2) {
+            // --- Tab 2: 我的 (Native Douyin personal profile: 作品 / 喜欢 / 收藏 / 稍后再看) ---
+            val meLoad = vm.douyinMe
+            PullToRefreshBox(
+                isRefreshing = meLoad is Load.Loading,
+                onRefresh = { vm.loadDouyinMe(force = true) },
+                modifier = Modifier.weight(1f).fillMaxWidth(),
+            ) {
+                when (meLoad) {
+                    null, Load.Loading -> LoadingView("正在加载我的抖音主页…")
+                    is Load.Failed -> ErrorView(vm, meLoad.error) { vm.loadDouyinMe(force = true) }
+                    is Load.Ready -> DouyinProfileBody(
+                        vm = vm,
+                        p = meLoad.value,
+                        isMe = true,
+                    )
+                }
+            }
+        } else if (msgTab == 0) {
+            // --- Tab 0: 聊天 (Top recent-friends avatar strip + Friends & Group Chats) ---
             val chatLoad = vm.douyinChats
             PullToRefreshBox(
                 isRefreshing = chatLoad is Load.Loading,
@@ -231,7 +256,63 @@ private fun DouyinMessagesPane(vm: MobileViewModel) {
                             StatusView("暂时还没有好友或群组聊天记录")
                         } else {
                             LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(vertical = 6.dp)) {
+                                // Native Douyin top horizontal "最近联系 / 好友" avatar strip
+                                item(key = "recent_strip") {
+                                    LazyRow(
+                                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(14.dp),
+                                    ) {
+                                        items(chats.take(12), key = { "strip:${it.id}" }) { ch ->
+                                            Column(
+                                                modifier = Modifier
+                                                    .width(60.dp)
+                                                    .clip(RoundedCornerShape(10.dp))
+                                                    .clickable { vm.openDouyinChat(ch) }
+                                                    .padding(vertical = 2.dp),
+                                                horizontalAlignment = Alignment.CenterHorizontally,
+                                                verticalArrangement = Arrangement.spacedBy(5.dp),
+                                            ) {
+                                                Box(Modifier.size(52.dp)) {
+                                                    Box(
+                                                        Modifier
+                                                            .size(52.dp)
+                                                            .clip(CircleShape)
+                                                            .background(VersaColors.surfaceHigh)
+                                                            .border(1.5.dp, Color(0x33FE2C55), CircleShape),
+                                                        contentAlignment = Alignment.Center,
+                                                    ) {
+                                                        if (ch.peerAvatar.isNotEmpty()) {
+                                                            CoverImage(ch.peerAvatar, Modifier.fillMaxSize())
+                                                        } else {
+                                                            Text(ch.peerName.take(1).uppercase(), style = MaterialTheme.typography.titleMedium, color = VersaColors.text, fontWeight = FontWeight.Bold)
+                                                        }
+                                                    }
+                                                    Box(
+                                                        Modifier
+                                                            .align(Alignment.BottomEnd)
+                                                            .size(13.dp)
+                                                            .clip(CircleShape)
+                                                            .background(VersaColors.ground)
+                                                            .padding(2.dp)
+                                                            .clip(CircleShape)
+                                                            .background(if (ch.group) VersaColors.systemBlue else Color(0xFF22C55E)),
+                                                    )
+                                                }
+                                                Text(
+                                                    ch.peerName.ifBlank { "好友" },
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = VersaColors.textDim,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                )
+                                            }
+                                        }
+                                    }
+                                    CupertinoHairline()
+                                }
                                 items(chats, key = { it.id }) { ch ->
+                                    val lastMsg = ch.messages.lastOrNull()
+                                    val hasUnreadHint = lastMsg != null && !lastMsg.mine && !lastMsg.tip
                                     Row(
                                         Modifier
                                             .fillMaxWidth()
@@ -240,17 +321,31 @@ private fun DouyinMessagesPane(vm: MobileViewModel) {
                                         verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                                     ) {
-                                        Box(
-                                            Modifier
-                                                .size(50.dp)
-                                                .clip(CircleShape)
-                                                .background(VersaColors.surfaceHigh),
-                                            contentAlignment = Alignment.Center,
-                                        ) {
-                                            if (ch.peerAvatar.isNotEmpty()) {
-                                                CoverImage(ch.peerAvatar, Modifier.fillMaxSize())
-                                            } else {
-                                                Text(ch.peerName.take(1).uppercase(), style = MaterialTheme.typography.titleMedium, color = VersaColors.text, fontWeight = FontWeight.Bold)
+                                        Box(Modifier.size(50.dp)) {
+                                            Box(
+                                                Modifier
+                                                    .size(50.dp)
+                                                    .clip(CircleShape)
+                                                    .background(VersaColors.surfaceHigh),
+                                                contentAlignment = Alignment.Center,
+                                            ) {
+                                                if (ch.peerAvatar.isNotEmpty()) {
+                                                    CoverImage(ch.peerAvatar, Modifier.fillMaxSize())
+                                                } else {
+                                                    Text(ch.peerName.take(1).uppercase(), style = MaterialTheme.typography.titleMedium, color = VersaColors.text, fontWeight = FontWeight.Bold)
+                                                }
+                                            }
+                                            if (hasUnreadHint) {
+                                                Box(
+                                                    Modifier
+                                                        .align(Alignment.TopEnd)
+                                                        .size(11.dp)
+                                                        .clip(CircleShape)
+                                                        .background(VersaColors.ground)
+                                                        .padding(1.5.dp)
+                                                        .clip(CircleShape)
+                                                        .background(Color(0xFFFE2C55)),
+                                                )
                                             }
                                         }
                                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -276,7 +371,7 @@ private fun DouyinMessagesPane(vm: MobileViewModel) {
                                             Text(
                                                 ch.lastText.ifBlank { "点击查看最近消息" },
                                                 style = MaterialTheme.typography.bodySmall,
-                                                color = VersaColors.textDim,
+                                                color = if (hasUnreadHint) VersaColors.text else VersaColors.textDim,
                                                 maxLines = 1,
                                                 overflow = TextOverflow.Ellipsis,
                                             )

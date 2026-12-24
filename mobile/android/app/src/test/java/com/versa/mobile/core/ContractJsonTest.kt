@@ -188,6 +188,14 @@ class ContractJsonTest {
         assertEquals(cfReq, CoreJson.decodeFromString(DouyinCreateFolderReq.serializer(), CoreJson.encodeToString(DouyinCreateFolderReq.serializer(), cfReq)))
         val pfReq = DouyinPutFolderReq("v1", "f1", "学习", listOf("f1"))
         assertEquals(pfReq, CoreJson.decodeFromString(DouyinPutFolderReq.serializer(), CoreJson.encodeToString(DouyinPutFolderReq.serializer(), pfReq)))
+        val clReq = DouyinCommentLikeReq("v1", "c1", false, true)
+        assertEquals(clReq, CoreJson.decodeFromString(DouyinCommentLikeReq.serializer(), CoreJson.encodeToString(DouyinCommentLikeReq.serializer(), clReq)))
+        val vaReq = DouyinVideoActionReq("v1", true)
+        assertEquals(vaReq, CoreJson.decodeFromString(DouyinVideoActionReq.serializer(), CoreJson.encodeToString(DouyinVideoActionReq.serializer(), vaReq)))
+        val csReq = DouyinChatSendReq("ch1", 12L, false, "你好")
+        assertEquals(csReq, CoreJson.decodeFromString(DouyinChatSendReq.serializer(), CoreJson.encodeToString(DouyinChatSendReq.serializer(), csReq)))
+        val uCard = CoreJson.decodeFromString(DouyinUserCard.serializer(), """{"secUid":"u1","name":"博主","followers":99}""")
+        assertEquals(99, uCard.followers)
     }
 
     @Test

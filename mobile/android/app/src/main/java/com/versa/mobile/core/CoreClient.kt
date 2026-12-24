@@ -262,7 +262,32 @@ class CoreClient(
     suspend fun postDouyinComment(videoId: String, text: String, replyId: String = ""): Comment =
         post(v1("douyin", "comments"), DouyinCommentPostReq(videoId, text, replyId))
 
+    suspend fun douyinCommentReplies(videoId: String, commentId: String): List<DouyinComment> =
+        get(v1("douyin", "comments", "replies").addQueryParameter("videoId", videoId).addQueryParameter("commentId", commentId))
+
+    suspend fun likeDouyinComment(videoId: String, commentId: String, reply: Boolean, liked: Boolean) {
+        post<DouyinCommentLikeReq, Unit>(
+            v1("douyin", "comments", "like"),
+            DouyinCommentLikeReq(videoId, commentId, reply, liked),
+        )
+    }
+
+    suspend fun douyinNotInterested(videoId: String) {
+        post<DouyinVideoActionReq, Unit>(v1("douyin", "not_interested"), DouyinVideoActionReq(videoId, true))
+    }
+
+    suspend fun douyinWatchLater(videoId: String, on: Boolean) {
+        post<DouyinVideoActionReq, Unit>(v1("douyin", "watch_later"), DouyinVideoActionReq(videoId, on))
+    }
+
     suspend fun douyinChats(): List<DouyinChat> = get(v1("douyin", "chats"))
+
+    suspend fun sendDouyinChatText(chat: DouyinChat, text: String) {
+        post<DouyinChatSendReq, Unit>(
+            v1("douyin", "chats", "send"),
+            DouyinChatSendReq(chat.id, chat.shortId, chat.group, text),
+        )
+    }
 
     suspend fun douyinShareFriends(): List<DouyinShareFriend> = get(v1("douyin", "share", "friends"))
 
@@ -275,6 +300,26 @@ class CoreClient(
 
     suspend fun douyinProfile(secUid: String): DouyinProfile =
         get(v1("douyin", "profile").addQueryParameter("secUid", secUid))
+
+    suspend fun douyinMe(): DouyinProfile = get(v1("douyin", "me"))
+
+    suspend fun douyinProfileTab(secUid: String, tab: String, cursor: String = ""): FeedPage =
+        get(
+            v1("douyin", "profile", "tab")
+                .addQueryParameter("secUid", secUid)
+                .addQueryParameter("tab", tab)
+                .apply { if (cursor.isNotEmpty()) addQueryParameter("cursor", cursor) },
+        )
+
+    suspend fun douyinSearchUsers(q: String): List<DouyinUserCard> =
+        get(v1("douyin", "search", "users").addQueryParameter("q", q))
+
+    suspend fun douyinSearchLive(q: String, cursor: String = ""): FeedPage =
+        get(
+            v1("douyin", "search", "live")
+                .addQueryParameter("q", q)
+                .apply { if (cursor.isNotEmpty()) addQueryParameter("cursor", cursor) },
+        )
 
     suspend fun douyinFolders(): List<DouyinFolder> = get(v1("douyin", "folders"))
 
