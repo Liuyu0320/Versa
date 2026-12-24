@@ -325,15 +325,27 @@ fun ShortFeedPlayerContent(
             )
         }
 
-        DanmakuOverlay(
-            pb = pb,
-            settings = vm.settings,
-            live = false,
-            maxLines = vm.danmakuMaxLines,
-            modifier = Modifier
-                .align(Alignment.TopCenter)
-                .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)),
-        )
+        // Restrict danmaku strictly between the bottom of the top tab bar (推荐/关注/直播/同城)
+        // and the horizontal line of the right-rail Share button!
+        Box(
+            Modifier
+                .matchParentSize()
+                .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
+                .padding(
+                    top = if (embedded) 56.dp else 52.dp,
+                    bottom = if (embedded) 156.dp else 188.dp,
+                ),
+        ) {
+            DanmakuOverlay(
+                pb = pb,
+                settings = vm.settings,
+                live = false,
+                maxLines = vm.danmakuMaxLines,
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .fillMaxSize(),
+            )
+        }
 
         SubtitleOverlay(
             pb = pb,

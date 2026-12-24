@@ -2,6 +2,12 @@ package com.versa.mobile.ui
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -125,8 +131,17 @@ private fun DouyinMessagesPane(vm: MobileViewModel) {
     LaunchedEffect(signedIn, msgTab) {
         if (signedIn) {
             when (msgTab) {
-                0 -> vm.loadDouyinChats()
-                1 -> vm.selectFollowChannel("notices")
+                0 -> {
+                    vm.loadDouyinChats(force = true, silent = vm.douyinChats is Load.Ready)
+                    while (true) {
+                        kotlinx.coroutines.delay(15_000L)
+                        vm.loadDouyinChats(force = true, silent = true)
+                    }
+                }
+                1 -> {
+                    vm.selectFollowChannel("notices")
+                    vm.refreshFollowFeed()
+                }
                 2 -> vm.loadDouyinMe()
             }
         }
@@ -150,6 +165,11 @@ private fun DouyinMessagesPane(vm: MobileViewModel) {
             ) {
                 listOf("聊天", "互动", "我的").forEachIndexed { idx, title ->
                     val selected = msgTab == idx
+                    val barWidth by animateDpAsState(
+                        targetValue = if (selected) 22.dp else 0.dp,
+                        animationSpec = spring(dampingRatio = 0.75f, stiffness = 480f),
+                        label = "msgTabBar",
+                    )
                     Column(
                         modifier = Modifier.clickable { msgTab = idx }.padding(vertical = 2.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
@@ -164,7 +184,7 @@ private fun DouyinMessagesPane(vm: MobileViewModel) {
                         Spacer(Modifier.height(3.dp))
                         Box(
                             Modifier
-                                .width(if (selected) 20.dp else 0.dp)
+                                .width(barWidth)
                                 .height(2.5.dp)
                                 .clip(RoundedCornerShape(2.dp))
                                 .background(if (selected) Color(0xFFFE2C55) else Color.Transparent),

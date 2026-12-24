@@ -1,6 +1,8 @@
 package com.versa.mobile.ui
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
@@ -331,6 +333,11 @@ fun DouyinProfileBody(
                     ) {
                         tabs.forEach { (tabId, label) ->
                             val active = selectedTab == tabId
+                            val tabBarW by animateDpAsState(
+                                targetValue = if (active) 32.dp else 0.dp,
+                                animationSpec = spring(dampingRatio = 0.75f, stiffness = 480f),
+                                label = "profileTabBar",
+                            )
                             Column(
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(8.dp))
@@ -348,7 +355,7 @@ fun DouyinProfileBody(
                                 )
                                 Box(
                                     Modifier
-                                        .width(if (active) 32.dp else 0.dp)
+                                        .width(tabBarW)
                                         .height(2.5.dp)
                                         .clip(RoundedCornerShape(2.dp))
                                         .background(if (active) Color(0xFFFE2C55) else Color.Transparent),
@@ -381,61 +388,116 @@ fun DouyinProfileBody(
                     }
                 }
 
-                // My Collections: show real Douyin cloud folders strip so user knows & filters by folder!
+                // My Collections: always organize visibly by real Douyin cloud collection folders!
                 if (isMe && selectedTab == "collected") {
-                    val folders = (vm.douyinFolders as? Load.Ready)?.value.orEmpty()
-                    if (folders.isNotEmpty()) {
-                        LazyRow(
-                            Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    when (val fl = vm.douyinFolders) {
+                        null, Load.Loading -> Row(
+                            Modifier.fillMaxWidth().padding(vertical = 6.dp),
                             verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                            item(key = "all_collected") {
-                                FilterChip(
-                                    selected = selectedFolderId.isEmpty(),
-                                    onClick = { selectedFolderId = "" },
-                                    label = { Text("全部收藏", fontSize = 12.sp) },
-                                )
-                            }
-                            items(folders, key = { it.id }) { folder ->
-                                val active = selectedFolderId == folder.id
-                                Surface(
-                                    onClick = { selectedFolderId = if (active) "" else folder.id },
-                                    shape = RoundedCornerShape(10.dp),
-                                    color = if (active) Color(0xFFFE2C55).copy(alpha = 0.16f) else VersaColors.surfaceCard,
-                                    modifier = Modifier.border(
-                                        width = if (active) 1.dp else 0.5.dp,
-                                        color = if (active) Color(0xFFFE2C55) else VersaColors.glassBorder,
-                                        shape = RoundedCornerShape(10.dp),
-                                    ),
+                            CircularProgressIndicator(color = Color(0xFFFE2C55), strokeWidth = 2.dp, modifier = Modifier.size(16.dp))
+                            Text("正在同步抖音收藏夹…", style = MaterialTheme.typography.labelMedium, color = VersaColors.textDim)
+                        }
+                        is Load.Failed -> Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(VersaColors.surfaceCard)
+                                .clickable { vm.loadDouyinFolders(force = true) }
+                                .padding(horizontal = 12.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Text("收藏夹加载失败，点击重试", style = MaterialTheme.typography.labelMedium, color = VersaColors.textDim)
+                            Text("重试", style = MaterialTheme.typography.labelMedium, color = Color(0xFFFE2C55), fontWeight = FontWeight.Bold)
+                        }
+                        is Load.Ready -> {
+                            val folders = fl.value
+                            if (activeFolder != null) {
+                                // Inside a specific folder: crisp return pill + active folder badge
+                                Row(
+                                    Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(Color(0xFFFE2C55).copy(alpha = 0.12f))
+                                        .border(0.5.dp, Color(0x55FE2C55), RoundedCornerShape(12.dp))
+                                        .clickable { selectedFolderId = "" }
+                                        .padding(horizontal = 12.dp, vertical = 9.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 ) {
-                                    Row(
-                                        Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "返回全部收藏夹", tint = Color(0xFFFE2C55), modifier = Modifier.size(16.dp))
+                                    Text("全部收藏夹", style = MaterialTheme.typography.labelMedium, color = Color(0xFFFE2C55), fontWeight = FontWeight.SemiBold)
+                                    Text("·", color = VersaColors.textFaint)
+                                    Icon(Icons.Outlined.Folder, contentDescription = null, tint = Color(0xFFFACE15), modifier = Modifier.size(16.dp))
+                                    Text(
+                                        activeFolder.name,
+                                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                        color = VersaColors.text,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                }
+                            } else if (folders.isNotEmpty()) {
+                                // Native Douyin "收藏夹" section with visual folder cards
+                                Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                                        Text("我的收藏夹 (${folders.size})", style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold), color = VersaColors.text)
+                                        Text("点选按收藏夹查看", style = MaterialTheme.typography.labelSmall, color = VersaColors.textFaint)
+                                    }
+                                    LazyRow(
+                                        Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
                                     ) {
-                                        Box(
-                                            Modifier
-                                                .size(22.dp)
-                                                .clip(RoundedCornerShape(5.dp))
-                                                .background(VersaColors.surfaceHigh),
-                                            contentAlignment = Alignment.Center,
-                                        ) {
-                                            if (folder.cover.isNotEmpty()) {
-                                                CoverImage(folder.cover, Modifier.fillMaxSize())
-                                            } else {
-                                                Icon(Icons.Outlined.Folder, contentDescription = null, tint = VersaColors.textDim, modifier = Modifier.size(13.dp))
+                                        items(folders, key = { it.id }) { folder ->
+                                            Surface(
+                                                onClick = { selectedFolderId = folder.id },
+                                                shape = RoundedCornerShape(12.dp),
+                                                color = VersaColors.surfaceCard,
+                                                modifier = Modifier
+                                                    .width(156.dp)
+                                                    .border(0.5.dp, VersaColors.glassBorder, RoundedCornerShape(12.dp)),
+                                            ) {
+                                                Row(
+                                                    Modifier.padding(8.dp),
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(9.dp),
+                                                ) {
+                                                    Box(
+                                                        Modifier
+                                                            .size(44.dp)
+                                                            .clip(RoundedCornerShape(8.dp))
+                                                            .background(VersaColors.surfaceHigh),
+                                                        contentAlignment = Alignment.Center,
+                                                    ) {
+                                                        if (folder.cover.isNotEmpty()) {
+                                                            CoverImage(folder.cover, Modifier.fillMaxSize())
+                                                        } else {
+                                                            Icon(Icons.Outlined.Folder, contentDescription = null, tint = Color(0xFFFACE15), modifier = Modifier.size(20.dp))
+                                                        }
+                                                    }
+                                                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                                        Text(
+                                                            folder.name,
+                                                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                                                            color = VersaColors.text,
+                                                            maxLines = 1,
+                                                            overflow = TextOverflow.Ellipsis,
+                                                        )
+                                                        Text("进入查看 ›", fontSize = 10.sp, color = VersaColors.textDim)
+                                                    }
+                                                }
                                             }
                                         }
-                                        Text(
-                                            folder.name,
-                                            fontSize = 12.sp,
-                                            fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
-                                            color = if (active) Color(0xFFFE2C55) else VersaColors.text,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                        )
                                     }
+                                    Text(
+                                        "全部收藏作品",
+                                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                        color = VersaColors.textDim,
+                                        modifier = Modifier.padding(top = 4.dp),
+                                    )
                                 }
                             }
                         }

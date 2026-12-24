@@ -963,12 +963,28 @@ class MobileViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun loadDouyinChats(force: Boolean = false) {
+    fun loadDouyinChats(force: Boolean = false, silent: Boolean = false) {
         val c = client ?: return
         if (!force && douyinChats is Load.Ready) return
-        douyinChats = Load.Loading
+        if (!silent) douyinChats = Load.Loading
         viewModelScope.launch {
-            douyinChats = runCatching { c.douyinChats() }.fold({ Load.Ready(it) }, { Load.Failed(errorOf(it)) })
+            val res = runCatching { c.douyinChats() }
+            res.onSuccess { freshList ->
+                douyinChats = Load.Ready(freshList)
+                // Also sync any currently open DouyinChatDetail overlay so new messages appear live!
+                val openIdx = overlays.indexOfLast { it is OverlayRoute.DouyinChatDetail }
+                if (openIdx >= 0) {
+                    val cur = (overlays[openIdx] as OverlayRoute.DouyinChatDetail).chat
+                    val updated = freshList.firstOrNull { it.id == cur.id }
+                    if (updated != null && updated.messages.size >= cur.messages.size) {
+                        overlays[openIdx] = OverlayRoute.DouyinChatDetail(updated)
+                    }
+                }
+            }.onFailure { err ->
+                if (!silent || douyinChats !is Load.Ready) {
+                    douyinChats = Load.Failed(errorOf(err))
+                }
+            }
         }
     }
 

@@ -74,6 +74,13 @@ fun DouyinChatScreen(vm: MobileViewModel, chat: DouyinChat) {
     previewImageUrl?.let { url ->
         FullScreenImagePreviewDialog(url) { previewImageUrl = null }
     }
+    LaunchedEffect(chat.id) {
+        vm.loadDouyinChats(force = true, silent = true)
+        while (true) {
+            kotlinx.coroutines.delay(10_000L)
+            vm.loadDouyinChats(force = true, silent = true)
+        }
+    }
     LaunchedEffect(chat.id, chat.messages.size) {
         if (chat.messages.isNotEmpty()) {
             listState.scrollToItem(chat.messages.lastIndex)
