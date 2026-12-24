@@ -326,7 +326,7 @@ fun ShortFeedPlayerContent(
         }
 
         // Restrict danmaku strictly between the bottom of the top tab bar (推荐/关注/直播/同城)
-        // and the horizontal line of the right-rail Share button!
+        // and the horizontal line of the right-rail Share button (v1.0.25).
         Box(
             Modifier
                 .matchParentSize()
