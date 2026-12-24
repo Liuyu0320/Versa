@@ -31,6 +31,7 @@ var (
 	// ALWAYS require a verified SHA-256 checksum.
 	// This fallback list is dynamically superseded by the auto-rotated "mirrors"
 	// array in releases/android-mobile.json (refreshed every 12h by GitHub Actions).
+	// Verified live in mainland China (v1.0.24).
 	versaDefaultMirrors = []string{
 		"https://ghproxy.cn/",
 		"https://wget.la/",
