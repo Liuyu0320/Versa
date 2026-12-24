@@ -3,10 +3,14 @@ package com.versa.mobile.ui
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -241,13 +245,23 @@ private fun DouyinMessagesPane(vm: MobileViewModel) {
             return
         }
 
-        if (msgTab == 2) {
+        AnimatedContent(
+            targetState = msgTab,
+            modifier = Modifier.weight(1f).fillMaxWidth(),
+            transitionSpec = {
+                val dir = if (targetState > initialState) 1 else -1
+                (slideInHorizontally(tween(220, easing = FastOutSlowInEasing)) { dir * it / 5 } + fadeIn(tween(180)))
+                    .togetherWith(slideOutHorizontally(tween(180, easing = FastOutSlowInEasing)) { -dir * it / 6 } + fadeOut(tween(140)))
+            },
+            label = "douyinMsgSubTab",
+        ) { activeMsgTab ->
+        if (activeMsgTab == 2) {
             // --- Tab 2: 我的 (Native Douyin personal profile: 作品 / 喜欢 / 收藏 / 稍后再看) ---
             val meLoad = vm.douyinMe
             PullToRefreshBox(
                 isRefreshing = meLoad is Load.Loading,
                 onRefresh = { vm.loadDouyinMe(force = true) },
-                modifier = Modifier.weight(1f).fillMaxWidth(),
+                modifier = Modifier.fillMaxSize(),
             ) {
                 when (meLoad) {
                     null, Load.Loading -> LoadingView("正在加载我的抖音主页…")
@@ -259,13 +273,13 @@ private fun DouyinMessagesPane(vm: MobileViewModel) {
                     )
                 }
             }
-        } else if (msgTab == 0) {
+        } else if (activeMsgTab == 0) {
             // --- Tab 0: 聊天 (Top recent-friends avatar strip + Friends & Group Chats) ---
             val chatLoad = vm.douyinChats
             PullToRefreshBox(
                 isRefreshing = chatLoad is Load.Loading,
                 onRefresh = { vm.loadDouyinChats(force = true) },
-                modifier = Modifier.weight(1f).fillMaxWidth(),
+                modifier = Modifier.fillMaxSize(),
             ) {
                 when (chatLoad) {
                     null, Load.Loading -> LoadingView("正在加载私信与群聊…")
@@ -422,6 +436,7 @@ private fun DouyinMessagesPane(vm: MobileViewModel) {
             }
         } else {
             // --- Tab 1: 互动 (Notices with fixed click navigation) ---
+            Column(Modifier.fillMaxSize()) {
             Row(
                 Modifier
                     .fillMaxWidth()
@@ -555,6 +570,8 @@ private fun DouyinMessagesPane(vm: MobileViewModel) {
                     }
                 }
             }
+            }
+        }
         }
     }
 }

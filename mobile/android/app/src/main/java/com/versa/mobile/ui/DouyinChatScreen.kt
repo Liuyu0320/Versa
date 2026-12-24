@@ -83,7 +83,7 @@ fun DouyinChatScreen(vm: MobileViewModel, chat: DouyinChat) {
     }
     LaunchedEffect(chat.id, chat.messages.size) {
         if (chat.messages.isNotEmpty()) {
-            listState.scrollToItem(chat.messages.lastIndex)
+            listState.animateScrollToItem(chat.messages.lastIndex)
         }
     }
 

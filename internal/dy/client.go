@@ -2188,10 +2188,10 @@ func (c *Client) Comments(videoID string) Pager[Comment] {
 
 // Replies pages through the replies to a comment of a video. Their endpoint
 // wants the ticket guard's headers (guard.go): without the material, or
-// with it gone stale (an empty answer), the app's page gives it again and
-// the endpoint is asked once more; if it still answers empty, it falls back
-// to pageGet in the WebView. Held back for verification, it is ErrVerify
-// (onPage).
+// with it gone stale (an empty answer), it first tries a direct signed GET
+// (which works immediately on mobile without needing a warm WebView), and if
+// Douyin holds it back, warms www.douyin.com in the WebView to refresh the
+// guard or fetch via pageGet.
 func (c *Client) Replies(videoID, commentID string) Pager[Comment] {
 	const path = "/aweme/v1/web/comment/list/reply/"
 	cursor := 0
@@ -2212,23 +2212,34 @@ func (c *Client) Replies(videoID, commentID string) Pager[Comment] {
 					if !errors.Is(err, ErrVerify) || c.web == nil {
 						return nil, false, err
 					}
-					// Douyin holds back every reply the client asks once it wants
-					// its verification (2026-12-06: 6 of 6, verifyFp or not), and
-					// gives them to the page that passed it, in this run or one
-					// before: the page is asked, and only held back there too is
-					// it ErrVerify, the verification shown (#256). A captcha
-					// that comes up in the hidden page is no harm: pageGet tells
-					// it, and verify shows a page of its own.
 					c.KeepReplyPage()
 					if b, err = c.pageGet(path, q); err != nil {
 						return nil, false, err
 					}
 					break
 				}
-			} else if !errors.Is(err, errNoGuard) {
+			} else if errors.Is(err, errNoGuard) {
+				// On mobile, guard material may not exist yet before a hidden WebView
+				// visits www.douyin.com. Try a direct signed call first (same path
+				// Comments() uses) before spinning up WebView!
+				if direct, derr := c.call("GET", path, q, ""); derr == nil && len(direct) > 0 {
+					var probe struct{ status }
+					if json.Unmarshal(direct, &probe) == nil && probe.Code == 0 {
+						b = direct
+						break
+					}
+				}
+			} else {
 				return nil, false, err
 			}
 			if len(b) == 0 && try == 0 {
+				if c.web != nil {
+					// Ensure the hidden WebView is actually on www.douyin.com so
+					// localStorage guard keys and same-origin fetch() work reliably.
+					lctx, lcancel := context.WithTimeout(context.Background(), 15*time.Second)
+					_ = c.web.Load(lctx, "https://www.douyin.com/", false)
+					lcancel()
+				}
 				if err := c.RefreshGuard(); err != nil {
 					if c.web != nil {
 						c.KeepReplyPage()

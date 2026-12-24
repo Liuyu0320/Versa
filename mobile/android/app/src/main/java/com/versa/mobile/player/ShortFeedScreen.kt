@@ -4,9 +4,11 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -14,9 +16,13 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -28,6 +34,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -223,11 +230,23 @@ fun ShortFeedPlayerContent(
         val portrait = maxHeight >= maxWidth
         val stageHeightPx = with(density) { maxHeight.toPx().coerceAtLeast(1f) }
         val swipeThresholdPx = stageHeightPx * 0.22f
-        val commentsOpen = sheet == ShortSheet.COMMENTS
-        val videoHeightFraction by animateFloatAsState(
-            targetValue = if (commentsOpen) 0.36f else 1f,
-            animationSpec = spring(dampingRatio = 0.88f, stiffness = 420f),
-            label = "commentsVideoShift",
+        val commentsOpen = sheet == ShortSheet.COMMENTS && session != null
+        BackHandler(enabled = commentsOpen) { sheet = null }
+
+        // Synchronized native Douyin split-stage math:
+        // - Top status bar inset stays respected so the shrunk video NEVER clips behind the notch/top tabs
+        // - Video shrinks cleanly to the exact remaining height above the 62% Comments Drawer (0dp black gap!)
+        val statusTopDp = WindowInsets.safeDrawing.asPaddingValues().calculateTopPadding()
+        val commentDrawerHeight = (maxHeight * 0.62f).coerceIn(320.dp, maxHeight - statusTopDp - 140.dp)
+        val videoBoxHeight by animateDpAsState(
+            targetValue = if (commentsOpen) (maxHeight - commentDrawerHeight).coerceAtLeast(statusTopDp + 140.dp) else maxHeight,
+            animationSpec = spring(dampingRatio = 0.88f, stiffness = 400f),
+            label = "commentsVideoHeight",
+        )
+        val videoTopInset by animateDpAsState(
+            targetValue = if (commentsOpen) statusTopDp else 0.dp,
+            animationSpec = spring(dampingRatio = 0.88f, stiffness = 400f),
+            label = "commentsVideoTopInset",
         )
         // Keep a single consistent FIT scale across adjacent poster, waiting poster, and active video
         // so swiping between videos never zooms in or flashes back to normal on landing!
@@ -253,10 +272,16 @@ fun ShortFeedPlayerContent(
             Modifier
                 .align(Alignment.TopCenter)
                 .fillMaxWidth()
-                .fillMaxHeight(videoHeightFraction)
+                .height(videoBoxHeight)
+                .padding(top = videoTopInset)
                 .graphicsLayer {
                     translationY = if (commentsOpen) 0f else swipeOffsetY.value
-                },
+                }
+                .then(if (commentsOpen) Modifier.clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = { sheet = null },
+                ) else Modifier),
         ) {
             if (!portrait && !vm.settings.oledPureBlack && coverUrl.isNotEmpty()) {
                 CoverImage(coverUrl, Modifier.matchParentSize().blur(48.dp), alpha = 0.3f)
@@ -327,24 +352,26 @@ fun ShortFeedPlayerContent(
 
         // Restrict danmaku strictly between the bottom of the top tab bar (推荐/关注/直播/同城)
         // and the horizontal line of the right-rail Share button (v1.0.25).
-        Box(
-            Modifier
-                .matchParentSize()
-                .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
-                .padding(
-                    top = if (embedded) 56.dp else 52.dp,
-                    bottom = if (embedded) 156.dp else 188.dp,
-                ),
-        ) {
-            DanmakuOverlay(
-                pb = pb,
-                settings = vm.settings,
-                live = false,
-                maxLines = vm.danmakuMaxLines,
-                modifier = Modifier
-                    .align(Alignment.TopCenter)
-                    .fillMaxSize(),
-            )
+        if (!commentsOpen) {
+            Box(
+                Modifier
+                    .matchParentSize()
+                    .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
+                    .padding(
+                        top = if (embedded) 56.dp else 52.dp,
+                        bottom = if (embedded) 156.dp else 188.dp,
+                    ),
+            ) {
+                DanmakuOverlay(
+                    pb = pb,
+                    settings = vm.settings,
+                    live = false,
+                    maxLines = vm.danmakuMaxLines,
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .fillMaxSize(),
+                )
+            }
         }
 
         SubtitleOverlay(
@@ -359,8 +386,8 @@ fun ShortFeedPlayerContent(
                 .padding(bottom = if (showHud) 120.dp else 28.dp),
         )
 
-        // Interactive head-to-tail vertical drag (with VelocityTracker fast-flick + rubber-band bounds)
-        if (!vm.inPictureInPicture && !lock.locked) {
+        // Interactive head-to-tail vertical drag (disabled while Comments drawer is open)
+        if (!vm.inPictureInPicture && !lock.locked && !commentsOpen) {
             Box(
                 Modifier
                     .matchParentSize()
@@ -485,12 +512,16 @@ fun ShortFeedPlayerContent(
             }
         }
 
-        // Top bar
-        if (!vm.inPictureInPicture && !lock.locked) {
+        // Top bar (smoothly fades out while Comments Drawer is open so top tabs NEVER overlap the shrunk video!)
+        AnimatedVisibility(
+            visible = !vm.inPictureInPicture && !lock.locked && !commentsOpen,
+            enter = fadeIn(tween(180)),
+            exit = fadeOut(tween(120)),
+            modifier = Modifier.align(Alignment.TopCenter).fillMaxWidth(),
+        ) {
             if (embedded && topOverlay != null) {
                 Box(
                     Modifier
-                        .align(Alignment.TopCenter)
                         .fillMaxWidth()
                         .background(TopScrim),
                 ) {
@@ -499,7 +530,6 @@ fun ShortFeedPlayerContent(
             } else {
                 Row(
                     Modifier
-                        .align(Alignment.TopCenter)
                         .fillMaxWidth()
                         .background(TopScrim)
                         .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
@@ -582,7 +612,7 @@ fun ShortFeedPlayerContent(
 
         // Right-side native Douyin / TikTok / Hongguo vertical interaction column
         // (Rounded filled native icons, real circular author avatar, Share above Cast, Settings at bottom, NO vinyl disc!)
-        if (showHud && session != null) {
+        if (showHud && session != null && !commentsOpen) {
             val actions = session.actions
             val authorName = session.author.ifBlank { card?.author.orEmpty() }
             val railBottomPad = when {
@@ -760,7 +790,7 @@ fun ShortFeedPlayerContent(
         }
 
         // Bottom caption stack + ultra-subtle Douyin scrub bar + Hongguo episode bar
-        if (showHud) {
+        if (showHud && !commentsOpen) {
             Column(
                 Modifier
                     .align(Alignment.BottomStart)
@@ -873,20 +903,72 @@ fun ShortFeedPlayerContent(
             }
         }
 
-        if (!vm.inPictureInPicture && !embedded) {
+        if (!vm.inPictureInPicture && !embedded && !commentsOpen) {
             TouchLockOverlay(lock, controlsShown = false) { lock = it }
+        }
+
+        // Native Douyin Synchronized Comments Drawer:
+        // Slides up directly to `commentDrawerHeight` (exact bottom 62%) meeting the shrunk video's
+        // bottom edge with ZERO black gap and ZERO top-tab overlap!
+        AnimatedVisibility(
+            visible = commentsOpen,
+            enter = slideInVertically(spring(dampingRatio = 0.88f, stiffness = 400f)) { it } + fadeIn(tween(150)),
+            exit = slideOutVertically(spring(dampingRatio = 0.92f, stiffness = 440f)) { it } + fadeOut(tween(130)),
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .height(commentDrawerHeight),
+        ) {
+            if (session != null) {
+                var drawerDragY by remember { mutableStateOf(0f) }
+                Surface(
+                    shape = RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp),
+                    color = VersaColors.surface,
+                    shadowElevation = 16.dp,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .graphicsLayer { translationY = drawerDragY.coerceAtLeast(0f) }
+                        .imePadding(),
+                ) {
+                    Column(Modifier.fillMaxSize()) {
+                        // Draggable top pill handle — swipe down to dismiss cleanly
+                        Box(
+                            Modifier
+                                .fillMaxWidth()
+                                .pointerInput(Unit) {
+                                    detectVerticalDragGestures(
+                                        onDragEnd = {
+                                            if (drawerDragY > 110f) sheet = null
+                                            drawerDragY = 0f
+                                        },
+                                        onDragCancel = { drawerDragY = 0f },
+                                    ) { _, dy ->
+                                        drawerDragY = (drawerDragY + dy).coerceAtLeast(0f)
+                                    }
+                                }
+                                .padding(top = 8.dp, bottom = 4.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Box(Modifier.width(36.dp).height(3.5.dp).clip(RoundedCornerShape(2.dp)).background(VersaColors.outline))
+                        }
+                        Box(Modifier.weight(1f).fillMaxWidth()) {
+                            ShortSheetContent(vm, session, card, ShortSheet.COMMENTS, onDismiss = { sheet = null })
+                        }
+                    }
+                }
+            }
         }
     }
 
     val activeSheet = sheet
-    if (activeSheet != null && session != null) {
+    if (activeSheet != null && activeSheet != ShortSheet.COMMENTS && session != null) {
         val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
         ModalBottomSheet(
             onDismissRequest = { sheet = null },
             sheetState = sheetState,
             dragHandle = null,
             containerColor = VersaColors.surface,
-            scrimColor = if (activeSheet == ShortSheet.COMMENTS) Color(0x28000000) else Color(0x66000000),
+            scrimColor = Color(0x66000000),
         ) {
             Column(Modifier.fillMaxWidth().imePadding()) {
                 // Compact native drag pill (zero huge wasted top padding)
@@ -948,12 +1030,20 @@ private fun ShortCustomAction(
     iconContent: @Composable () -> Unit,
 ) {
     val shadow = remember { Shadow(Color(0xC0000000), Offset(0f, 1.5f), 4f) }
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val pressScale by animateFloatAsState(
+        targetValue = if (pressed) 0.84f else 1f,
+        animationSpec = spring(dampingRatio = 0.55f, stiffness = 550f),
+        label = "shortCustomPress",
+    )
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = Modifier
             .clip(RoundedCornerShape(12.dp))
-            .clickable(onClick = onClick)
-            .padding(horizontal = 4.dp, vertical = 1.dp),
+            .clickable(interactionSource = interaction, indication = null, onClick = onClick)
+            .padding(horizontal = 4.dp, vertical = 1.dp)
+            .graphicsLayer { scaleX = pressScale; scaleY = pressScale },
     ) {
         iconContent()
         Spacer(Modifier.height(2.dp))
@@ -979,16 +1069,24 @@ private fun ShortActionIcon(
     onClick: () -> Unit,
 ) {
     val shadow = remember { Shadow(Color(0xC0000000), Offset(0f, 1.5f), 4f) }
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val pressScale by animateFloatAsState(
+        targetValue = if (pressed) 0.84f else 1f,
+        animationSpec = spring(dampingRatio = 0.55f, stiffness = 550f),
+        label = "shortActionPress",
+    )
+    val totalScale = scale * pressScale
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = Modifier
             .clip(RoundedCornerShape(12.dp))
-            .clickable(onClick = onClick)
+            .clickable(interactionSource = interaction, indication = null, onClick = onClick)
             .padding(horizontal = 4.dp, vertical = 1.dp),
     ) {
         Box(
             contentAlignment = Alignment.Center,
-            modifier = Modifier.graphicsLayer { scaleX = scale; scaleY = scale },
+            modifier = Modifier.graphicsLayer { scaleX = totalScale; scaleY = totalScale },
         ) {
             // Subtle dark silhouette offset behind filled icon for native Douyin depth over bright video
             Icon(
@@ -1025,8 +1123,12 @@ private fun ShortSheetContent(
     val accent = LocalAccent.current
 
     Column(
-        Modifier.fillMaxWidth().padding(horizontal = 18.dp).padding(bottom = 26.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        Modifier
+            .fillMaxWidth()
+            .then(if (kind == ShortSheet.COMMENTS) Modifier.fillMaxHeight() else Modifier)
+            .padding(horizontal = 16.dp)
+            .padding(bottom = if (kind == ShortSheet.COMMENTS) 12.dp else 26.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         when (kind) {
             ShortSheet.EPISODES -> {
@@ -1077,7 +1179,7 @@ private fun ShortSheetContent(
                     }
                 }
                 CupertinoHairline()
-                Box(Modifier.fillMaxWidth().height(340.dp)) {
+                Box(Modifier.fillMaxWidth().weight(1f)) {
                     if (s.source == Mode.DOUYIN) {
                         var previewImageUrl by remember { mutableStateOf<String?>(null) }
                         previewImageUrl?.let { url ->
@@ -1798,7 +1900,7 @@ private fun DouyinCommentItemRow(
                 modifier = Modifier.padding(start = 44.dp),
             )
             is Load.Failed -> Text(
-                "展开失败，点击重试",
+                "展开失败：${repliesLoad.error.message.ifBlank { "请稍后重试" }}（点此重试）",
                 style = MaterialTheme.typography.labelSmall,
                 color = Color(0xFFFE2C55),
                 modifier = Modifier.padding(start = 44.dp).clickable(onClick = onExpandReplies),

@@ -219,17 +219,17 @@ private fun MobileMainContent(vm: MobileViewModel) {
                 (exiting && (initialState is OverlayRoute.Detail || initialState == OverlayRoute.Search || initialState is OverlayRoute.DouyinProfile || initialState is OverlayRoute.DouyinChatDetail))
             when {
                 entering && horizontal ->
-                    (slideInHorizontally(AppleOffsetSpring) { it } + fadeIn(tween(160)))
-                        .togetherWith(fadeOut(tween(160)))
+                    (slideInHorizontally(AppleOffsetSpring) { it } + fadeIn(tween(150)))
+                        .togetherWith(slideOutHorizontally(AppleOffsetSpring) { -it / 5 } + fadeOut(tween(180)))
                 exiting && horizontal ->
-                    fadeIn(tween(140))
+                    (slideInHorizontally(AppleOffsetSpring) { -it / 5 } + fadeIn(tween(160)))
                         .togetherWith(slideOutHorizontally(AppleOffsetSpring) { it } + fadeOut(tween(160)))
                 entering ->
-                    (slideInVertically(AppleOffsetSpring) { it / 10 } + fadeIn(tween(180)))
+                    (slideInVertically(AppleOffsetSpring) { it / 8 } + fadeIn(tween(180)))
                         .togetherWith(fadeOut(tween(140)))
                 exiting ->
                     fadeIn(tween(140))
-                        .togetherWith(slideOutVertically(AppleOffsetSpring) { it / 10 } + fadeOut(tween(160)))
+                        .togetherWith(slideOutVertically(AppleOffsetSpring) { it / 8 } + fadeOut(tween(160)))
                 else ->
                     fadeIn(tween(180)).togetherWith(fadeOut(tween(140)))
             }
