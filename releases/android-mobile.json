@@ -1,7 +1,7 @@
 {
-  "version": "1.0.21",
+  "version": "1.0.22",
   "tag": "android-latest",
-  "notes": "Versa 安卓手机版 v1.0.21 已发布，支持国内免代理多镜像自动容灾更新、固定签名覆盖安装、6 套主题风格、各平台原生样式与全平台后台投屏。",
+  "notes": "Versa 安卓手机版 v1.0.22 已发布，支持国内免代理多镜像自动容灾更新、固定签名覆盖安装、6 套主题风格、各平台原生样式与全平台后台投屏。",
   "mirrors": [
     "https://hk.gh-proxy.com/",
     "https://gh-proxy.org/",
@@ -10,20 +10,20 @@
     "https://gh-proxy.com/"
   ],
   "assets": {
-    "versa-android-1.0.21-arm64-v8a.apk": {
-      "sha256": "10381074f6d72a89016fcd9bfc62635083e949a8896e2a37a7ed261897fd79b7",
-      "size": 13049653,
-      "url": "https://github.com/Liuyu0320/Versa/releases/download/android-latest/versa-android-1.0.21-arm64-v8a.apk"
+    "versa-android-1.0.22-arm64-v8a.apk": {
+      "sha256": "5789133a1b71500f90b2829593b3f609eff56d07041dc6cb50bbf6c52985abe1",
+      "size": 13120849,
+      "url": "https://github.com/Liuyu0320/Versa/releases/download/android-latest/versa-android-1.0.22-arm64-v8a.apk"
     },
-    "versa-android-1.0.21-armeabi-v7a.apk": {
-      "sha256": "d225f4fd53522fe3c7427c91ba3df3f2732c20817a8f022a9c7108a5d2a6472f",
-      "size": 13608901,
-      "url": "https://github.com/Liuyu0320/Versa/releases/download/android-latest/versa-android-1.0.21-armeabi-v7a.apk"
+    "versa-android-1.0.22-armeabi-v7a.apk": {
+      "sha256": "68bdc7b38fe0e1e322759f54fc5bb9fc1ecfb8e333f025df1b5fab36460c5ab3",
+      "size": 13682461,
+      "url": "https://github.com/Liuyu0320/Versa/releases/download/android-latest/versa-android-1.0.22-armeabi-v7a.apk"
     },
-    "versa-android-1.0.21-universal.apk": {
-      "sha256": "9917f1b53ba5c4dd1bbdfced3fb9b4c66f158ec2d53c784620c4556df6987882",
-      "size": 23582276,
-      "url": "https://github.com/Liuyu0320/Versa/releases/download/android-latest/versa-android-1.0.21-universal.apk"
+    "versa-android-1.0.22-universal.apk": {
+      "sha256": "d61d9f6389417f53ce3616678f88b2f001b6a802a523536842be8d10658992eb",
+      "size": 23672296,
+      "url": "https://github.com/Liuyu0320/Versa/releases/download/android-latest/versa-android-1.0.22-universal.apk"
     }
   }
 }
