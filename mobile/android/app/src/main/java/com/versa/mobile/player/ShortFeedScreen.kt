@@ -104,6 +104,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -245,16 +246,20 @@ fun ShortFeedPlayerContent(
         val statusTopDp = WindowInsets.safeDrawing.asPaddingValues().calculateTopPadding().coerceAtLeast(0.dp)
         val maxDrawerHeight = (maxHeight - statusTopDp - 140.dp).coerceAtLeast(180.dp)
         val commentDrawerHeight = (maxHeight * 0.62f).coerceIn(minOf(280.dp, maxDrawerHeight), maxDrawerHeight)
+        // Use identical monotonic FastOutSlowInEasing 220ms curve for video + comment drawer so they stay
+        // 100% welded with ZERO black gap mid-animation and ZERO spring overshoot!
         val videoBoxHeight by animateDpAsState(
             targetValue = if (commentsOpen) (maxHeight - commentDrawerHeight).coerceAtLeast(statusTopDp + 120.dp) else maxHeight,
-            animationSpec = spring(dampingRatio = 1.0f, stiffness = 420f),
+            animationSpec = tween(220, easing = FastOutSlowInEasing),
             label = "commentsVideoHeight",
         )
         val videoTopInset by animateDpAsState(
             targetValue = if (commentsOpen) statusTopDp else 0.dp,
-            animationSpec = spring(dampingRatio = 1.0f, stiffness = 420f),
+            animationSpec = tween(220, easing = FastOutSlowInEasing),
             label = "commentsVideoTopInset",
         )
+        val commentsOpenLatest by rememberUpdatedState(commentsOpen)
+        val closeCommentsLatest by rememberUpdatedState(closeComments)
         // Keep a single consistent FIT scale across adjacent poster, waiting poster, and active video
         // so swiping between videos never zooms in or flashes back to normal on landing!
         val touchScale = VideoScale.FIT
@@ -283,12 +288,7 @@ fun ShortFeedPlayerContent(
                 .padding(top = videoTopInset.coerceAtLeast(0.dp))
                 .graphicsLayer {
                     translationY = if (commentsOpen) 0f else swipeOffsetY.value
-                }
-                .then(if (commentsOpen) Modifier.clickable(
-                    interactionSource = remember { MutableInteractionSource() },
-                    indication = null,
-                    onClick = closeComments,
-                ) else Modifier),
+                },
         ) {
             if (!portrait && !vm.settings.oledPureBlack && coverUrl.isNotEmpty()) {
                 CoverImage(coverUrl, Modifier.matchParentSize().blur(48.dp), alpha = 0.3f)
@@ -393,16 +393,19 @@ fun ShortFeedPlayerContent(
                 .padding(bottom = if (showHud) 120.dp else 28.dp),
         )
 
-        // Interactive head-to-tail vertical drag (disabled while Comments drawer is open)
-        if (!vm.inPictureInPicture && !lock.locked && !commentsOpen) {
+        // Keep gesture stage ALWAYS mounted (never conditionally removed on commentsOpen!)
+        // so tapping the shrunk upper video while comments are open cleanly closes comments
+        // with ZERO modifier-node detachment crash!
+        if (!vm.inPictureInPicture && !lock.locked) {
             Box(
                 Modifier
                     .matchParentSize()
                     .pointerInput(session?.sessionId, card?.id, stageHeightPx, prevCard?.id, nextCard?.id) {
                         val velocityTracker = VelocityTracker()
                         detectVerticalDragGestures(
-                            onDragStart = { velocityTracker.resetTracking() },
+                            onDragStart = { if (!commentsOpenLatest) velocityTracker.resetTracking() },
                             onDragEnd = {
+                                if (commentsOpenLatest) return@detectVerticalDragGestures
                                 val current = swipeOffsetY.value
                                 val velocityY = velocityTracker.calculateVelocity().y
                                 val canNext = nextCard != null || (session != null && session.episodes.size > 1)
@@ -425,11 +428,13 @@ fun ShortFeedPlayerContent(
                                 }
                             },
                             onDragCancel = {
+                                if (commentsOpenLatest) return@detectVerticalDragGestures
                                 scope.launch {
                                     swipeOffsetY.animateTo(0f, spring(dampingRatio = 0.86f, stiffness = 440f))
                                 }
                             },
                         ) { change, dragAmount ->
+                            if (commentsOpenLatest) return@detectVerticalDragGestures
                             velocityTracker.addPosition(change.uptimeMillis, change.position)
                             scope.launch {
                                 val raw = swipeOffsetY.value + dragAmount
@@ -446,8 +451,15 @@ fun ShortFeedPlayerContent(
                     .pointerInput(pb, session?.sessionId) {
                         var boosted = false
                         detectTapGestures(
-                            onTap = { pb.togglePlayPause() },
+                            onTap = {
+                                if (commentsOpenLatest) closeCommentsLatest()
+                                else pb.togglePlayPause()
+                            },
                             onDoubleTap = { tapOffset ->
+                                if (commentsOpenLatest) {
+                                    closeCommentsLatest()
+                                    return@detectTapGestures
+                                }
                                 doubleTapBurst = System.currentTimeMillis() to tapOffset
                                 if (session?.actions?.canLike == true && !session.actions.liked) {
                                     vm.interact(InteractAction.LIKE)
@@ -455,8 +467,10 @@ fun ShortFeedPlayerContent(
                             },
                             onLongPress = if (session != null) {
                                 {
-                                    boosted = true
-                                    pb.boost(true)
+                                    if (!commentsOpenLatest) {
+                                        boosted = true
+                                        pb.boost(true)
+                                    }
                                 }
                             } else null,
                             onPress = {
@@ -919,8 +933,8 @@ fun ShortFeedPlayerContent(
         // bottom edge with ZERO black gap and ZERO top-tab overlap!
         AnimatedVisibility(
             visible = commentsOpen,
-            enter = slideInVertically(spring(dampingRatio = 0.88f, stiffness = 400f)) { it } + fadeIn(tween(150)),
-            exit = slideOutVertically(spring(dampingRatio = 0.92f, stiffness = 440f)) { it } + fadeOut(tween(130)),
+            enter = slideInVertically(tween(220, easing = FastOutSlowInEasing)) { it } + fadeIn(tween(150)),
+            exit = slideOutVertically(tween(220, easing = FastOutSlowInEasing)) { it } + fadeOut(tween(150)),
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
