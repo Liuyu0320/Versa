@@ -1,7 +1,7 @@
 {
-  "version": "1.0.24",
+  "version": "1.0.25",
   "tag": "android-latest",
-  "notes": "Versa 安卓手机版 v1.0.24 已发布，支持国内免代理多镜像自动容灾更新、固定签名覆盖安装、6 套主题风格、各平台原生样式与全平台后台投屏。",
+  "notes": "Versa 安卓手机版 v1.0.25 已发布，支持国内免代理多镜像自动容灾更新、固定签名覆盖安装、6 套主题风格、各平台原生样式与全平台后台投屏。",
   "mirrors": [
     "https://ghproxy.cn/",
     "https://wget.la/",
@@ -14,20 +14,20 @@
     "https://gh.ddlc.top/"
   ],
   "assets": {
-    "versa-android-1.0.24-arm64-v8a.apk": {
-      "sha256": "55e88943ba13cf278e352ffbe15ea43a1875ea14246e0fbc738d9a2fc81334cd",
-      "size": 13132873,
-      "url": "https://github.com/Liuyu0320/Versa/releases/download/android-latest/versa-android-1.0.24-arm64-v8a.apk"
+    "versa-android-1.0.25-arm64-v8a.apk": {
+      "sha256": "31fe059539d9876e8325bdb283d5477c631936ecce91bec262720b557c4764a5",
+      "size": 13137121,
+      "url": "https://github.com/Liuyu0320/Versa/releases/download/android-latest/versa-android-1.0.25-arm64-v8a.apk"
     },
-    "versa-android-1.0.24-armeabi-v7a.apk": {
-      "sha256": "32b30fd7d911c3b9fbfebb7dfe3fc7f69ea896f3b258f5928f926719d49ee13b",
-      "size": 13694985,
-      "url": "https://github.com/Liuyu0320/Versa/releases/download/android-latest/versa-android-1.0.24-armeabi-v7a.apk"
+    "versa-android-1.0.25-armeabi-v7a.apk": {
+      "sha256": "88615570d01c0eb78da32c8bcfdf931135ad92dbf846ddef7756079fcb05e7c8",
+      "size": 13699225,
+      "url": "https://github.com/Liuyu0320/Versa/releases/download/android-latest/versa-android-1.0.25-armeabi-v7a.apk"
     },
-    "versa-android-1.0.24-universal.apk": {
-      "sha256": "05648fe125a30761167c842aa59ab83b25766d2ca9b876b8f9c4c7b2187ed7c9",
-      "size": 23690432,
-      "url": "https://github.com/Liuyu0320/Versa/releases/download/android-latest/versa-android-1.0.24-universal.apk"
+    "versa-android-1.0.25-universal.apk": {
+      "sha256": "9b2b2e741b4d02aa6eec89997e5929d5f59b1fbef97dacf3ab6993ec9e923c85",
+      "size": 23694672,
+      "url": "https://github.com/Liuyu0320/Versa/releases/download/android-latest/versa-android-1.0.25-universal.apk"
     }
   }
 }
