@@ -1,7 +1,7 @@
 {
-  "version": "1.0.27",
+  "version": "1.0.28",
   "tag": "android-latest",
-  "notes": "Versa 安卓手机版 v1.0.27 已发布，支持国内免代理多镜像自动容灾更新、固定签名覆盖安装、6 套主题风格、各平台原生样式与全平台后台投屏。",
+  "notes": "Versa 安卓手机版 v1.0.28 已发布，支持国内免代理多镜像自动容灾更新、固定签名覆盖安装、6 套主题风格、各平台原生样式与全平台后台投屏。",
   "mirrors": [
     "https://ghproxy.cn/",
     "https://wget.la/",
@@ -14,20 +14,20 @@
     "https://gh.ddlc.top/"
   ],
   "assets": {
-    "versa-android-1.0.27-arm64-v8a.apk": {
-      "sha256": "835d940f3d2a1598e76e1741067e8bb100dd17bf0546a6bccd39057258630467",
-      "size": 13141533,
-      "url": "https://github.com/Liuyu0320/Versa/releases/download/android-latest/versa-android-1.0.27-arm64-v8a.apk"
+    "versa-android-1.0.28-arm64-v8a.apk": {
+      "sha256": "b01488f648d3db07754fe5f292c099cbcc0b773b81e7b7ebc2c17cb7f941127a",
+      "size": 13141633,
+      "url": "https://github.com/Liuyu0320/Versa/releases/download/android-latest/versa-android-1.0.28-arm64-v8a.apk"
     },
-    "versa-android-1.0.27-armeabi-v7a.apk": {
-      "sha256": "5343ec643d78bd980ecfdae897c5e4f173da8ebc8181b3132fd7befc873a8a36",
-      "size": 13702749,
-      "url": "https://github.com/Liuyu0320/Versa/releases/download/android-latest/versa-android-1.0.27-armeabi-v7a.apk"
+    "versa-android-1.0.28-armeabi-v7a.apk": {
+      "sha256": "1567ba013782b2f4d7dea27c4c12c6d95ff44a3344e47362bcebf5b30f9cc85d",
+      "size": 13702857,
+      "url": "https://github.com/Liuyu0320/Versa/releases/download/android-latest/versa-android-1.0.28-armeabi-v7a.apk"
     },
-    "versa-android-1.0.27-universal.apk": {
-      "sha256": "6733df15715eca1dbe32c518c8ffd61945e5e81671e2167b5372c75c34e09a22",
-      "size": 23698748,
-      "url": "https://github.com/Liuyu0320/Versa/releases/download/android-latest/versa-android-1.0.27-universal.apk"
+    "versa-android-1.0.28-universal.apk": {
+      "sha256": "40f70ce7f38865e1e7459a7846d3a7ae40428370b0da9b3f4d92493860e92a98",
+      "size": 23698848,
+      "url": "https://github.com/Liuyu0320/Versa/releases/download/android-latest/versa-android-1.0.28-universal.apk"
     }
   }
 }
