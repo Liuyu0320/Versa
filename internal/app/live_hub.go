@@ -472,7 +472,11 @@ func (a *app) livePlatformLoggedIn(l *liveApp, p livepkg.Platform) bool {
 	case livepkg.PlatformBili:
 		return a.bili != nil && a.bili.svc != nil && a.bili.svc.LoggedIn()
 	case livepkg.PlatformDouyin:
-		return a.signedIn || (a.c != nil && a.c.SignedIn())
+		if l.discoverNeedLogin {
+			return false
+		}
+		signed, _ := a.douyinAccountState()
+		return signed || (a.c != nil && a.c.SignedIn())
 	default:
 		return false
 	}

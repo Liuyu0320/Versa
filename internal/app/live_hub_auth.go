@@ -681,10 +681,33 @@ func (a *app) liveLogoutPlatform(p livepkg.Platform) {
 	case livepkg.PlatformBili:
 		a.biliLogout()
 		a.liveReloadPlatformCells(p)
+		if l.auth.open && l.auth.platform == p {
+			a.liveSelectAuthPlatform(p)
+		}
 		return
 	case livepkg.PlatformDouyin:
-		a.logout()
+		session := a.accounts.Current
+		_, _ = a.accounts.Remove(session)
+		a.saveAccounts()
+		if !a.isTikTok() {
+			a.signedIn = false
+		}
+		if a.dySnap != nil {
+			a.dySnap.signedIn = false
+			a.dySnap.me = dy.User{}
+		}
+		l.discoverNeedLogin = false
+		if a.c != nil {
+			_ = a.c.Logout()
+		}
+		a.resetAccount()
+		go clearDouyinSession(session)
+		a.toast = "已退出抖音账号"
 		a.liveReloadPlatformCells(p)
+		if l.auth.open && l.auth.platform == p {
+			a.liveSelectAuthPlatform(p)
+		}
+		a.redraw()
 		return
 	}
 	a.liveDestroyAuthWebView()
@@ -713,6 +736,9 @@ func (a *app) liveLogoutPlatform(p livepkg.Platform) {
 	l.cookieMu.Unlock()
 	a.toast = "已退出 " + livePlatformLabel(p) + " 账号"
 	a.liveReloadPlatformCells(p)
+	if l.auth.open && l.auth.platform == p {
+		a.liveSelectAuthPlatform(p)
+	}
 }
 
 func (a *app) liveReloadPlatformCells(p livepkg.Platform) {
@@ -872,6 +898,9 @@ func (a *app) liveAuthRightPane(c *ui.Context, l *liveApp, plat livepkg.Platform
 						l.auth.pasteOpen = true
 						l.auth.errMsg = ""
 					}
+				}
+				if ui.Button(c.Key("auth-relogin:"+string(plat)), tl("重新扫码登录")).Clicked() {
+					a.liveLogoutPlatform(plat)
 				}
 				if ui.Button(c.Key("auth-logout:"+string(plat)), tl("退出登录")).Clicked() {
 					a.liveLogoutPlatform(plat)
