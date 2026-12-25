@@ -3,14 +3,15 @@
   "tag": "android-latest",
   "notes": "Versa 安卓手机版 v1.0.28 已发布，支持国内免代理多镜像自动容灾更新、固定签名覆盖安装、6 套主题风格、各平台原生样式与全平台后台投屏。",
   "mirrors": [
-    "https://gh-proxy.com/",
     "https://edgeone.gh-proxy.org/",
-    "https://hk.gh-proxy.com/",
+    "https://gh-proxy.com/",
     "https://gh-proxy.org/",
+    "https://hk.gh-proxy.com/",
     "https://tvv.tw/",
-    "https://gh.nxnow.top/",
-    "https://gh.dpik.top/",
+    "https://gh.ddlc.top/",
     "https://ghproxy.net/",
+    "https://gh.dpik.top/",
+    "https://ghfile.geekertao.top/",
     "https://wget.la/"
   ],
   "assets": {
