@@ -1,7 +1,7 @@
 {
-  "version": "1.0.2",
-  "tag": "v1.0.2",
-  "notes": "Versa 桌面端已支持国内免代理多镜像自动容灾与后台静默无感更新。",
+  "version": "1.0.4",
+  "tag": "v1.0.4",
+  "notes": "feat(release): unify cross-platform silent OTA updates, community source/live curation, and adult content restriction",
   "mirrors": [
     "https://edgeone.gh-proxy.org/",
     "https://gh-proxy.com/",
@@ -14,5 +14,12 @@
     "https://ghfile.geekertao.top/",
     "https://wget.la/"
   ],
-  "assets": {}
+  "assets": {
+    "Versa.exe": {
+      "sha256": "283bfe2bf21a052455624f1b50152c26100ff074618dd157fb3c690842138a71",
+      "size": 54018560,
+      "url": "https://github.com/Liuyu0320/Versa/releases/download/v1.0.4/Versa.exe"
+    }
+  }
 }
+
