@@ -47,9 +47,10 @@ type updates struct {
 	checking   bool
 	latest     bool   // the last check found nothing newer
 	checkErr   string // why the last check asked for in the settings failed
-	found      *release
-	autoPopup  bool // automatically pop up the update dialog when a newer GitHub release is found
-	dialogOpen bool // the release notes & install dialog is open
+	found             *release
+	autoPopup         bool // automatically pop up the update dialog when a newer GitHub release is found
+	silentAutoInstall bool // silently download & stage update in the background on non-manual checks
+	dialogOpen        bool // the release notes & install dialog is open
 	dismissed  bool // user clicked 稍后再说 for the current found version
 	busy       bool // downloading and installing found
 	ready      bool // found is installed, and runs once the app relaunches
@@ -58,10 +59,13 @@ type updates struct {
 }
 
 // watchUpdates checks GitHub Releases (Liuyu0320/Versa) at startup and every
-// updateEvery, popping up the release notes dialog when a newer version exists.
+// updateEvery. When a newer version is found in the background, it silently
+// downloads, verifies, and stages the update in place without interrupting
+// playback; the new version takes effect on next launch or one-click relaunch.
 func (a *app) watchUpdates() {
 	cleanupStaleExecutable()
-	a.upd.autoPopup = true
+	a.upd.autoPopup = false
+	a.upd.silentAutoInstall = true
 	if mygo.Updater.Enabled() && !strings.Contains(appVersion(), "-dev") {
 		mygo.Updater.SetHTTPClient(&http.Client{Transport: netproxy.WithReleaseMirror(mygonetproxy.Transport().Clone())})
 		a.upd.check = func(ctx context.Context) (*release, error) {
@@ -118,10 +122,17 @@ func (a *app) checkUpdate(manual bool) {
 					prev = u.found.Version
 				}
 				u.found, u.err, u.latest = r, "", false
-				if manual || r.Version != prev {
+				if manual {
 					u.dismissed = false
-					if u.autoPopup || manual {
+					u.dialogOpen = true
+				} else if r.Version != prev {
+					u.dismissed = false
+					if u.autoPopup {
 						u.dialogOpen = true
+					} else if u.silentAutoInstall {
+						// Seamless background update: download & replace silently
+						// without interrupting playback.
+						a.installUpdate()
 					}
 				}
 			}
@@ -166,7 +177,7 @@ func (a *app) installUpdate() {
 				a.relaunchUpdated()
 				return
 			}
-			a.toast = "v" + r.Version + " 已下载好，点右上角「重启更新」完成更新"
+			a.toast = "v" + r.Version + " 已在后台更新就绪，下次启动自动生效（也可点右上角立即重启）"
 		})
 	}()
 }

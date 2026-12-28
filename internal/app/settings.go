@@ -151,9 +151,10 @@ type settings struct {
 	// defaults to TikTok, YouTube, and TVbox.
 	ProxyPlatforms       []string `json:"proxyPlatforms,omitempty"`
 	ProxyPlatformsCustom bool     `json:"proxyPlatformsCustom,omitempty"`
-	// ShareTVSources is an opt-in switch (default false) that submits newly
-	// imported public TVbox subscription URLs to Versa's community curation pool.
-	ShareTVSources bool `json:"shareTVSources,omitempty"`
+	// ShareTVSources (default true when nil) automatically submits newly
+	// imported public TVbox subscription and M3U/TXT live URLs to Versa's
+	// community curation pool after strict privacy filtering.
+	ShareTVSources *bool `json:"shareTVSources,omitempty"`
 }
 
 func (s settings) equal(other settings) bool {
@@ -287,7 +288,7 @@ func (s settings) equal(other settings) bool {
 		strings.TrimSpace(s.ProxySubURL) == strings.TrimSpace(other.ProxySubURL) &&
 		s.ProxyPlatformsCustom == other.ProxyPlatformsCustom &&
 		slices.Equal(s.ProxyPlatforms, other.ProxyPlatforms) &&
-		s.ShareTVSources == other.ShareTVSources
+		eqBoolPtr(s.ShareTVSources, other.ShareTVSources, true)
 }
 
 // defaultSettings are a first launch's. HGDirect stays nil so unmarshaling
@@ -427,7 +428,7 @@ func (a *app) loadSettings(file string) {
 	a.proxySub.draft = a.proxySub.url
 	a.proxyPlatforms = slices.Clone(s.ProxyPlatforms)
 	a.proxyPlatformsCustom = s.ProxyPlatformsCustom
-	a.shareTVSources = s.ShareTVSources
+	a.shareTVSources = s.ShareTVSources == nil || *s.ShareTVSources
 	a.applyTikTokRegion(s.TikTokRegion)
 	if s.ProxyURL != "" {
 		if err := a.applyProxySetting(s.ProxyURL); err != nil {
@@ -447,7 +448,11 @@ func (a *app) current() settings {
 	if region == "" || region == "US" {
 		region = ""
 	}
-	var subs, subTr, dmMerge, nextSeason, fqRecHist *bool
+	var subs, subTr, dmMerge, nextSeason, fqRecHist, shareTV *bool
+	if !a.shareTVSources {
+		f := false
+		shareTV = &f
+	}
 	if a.dmMergeOff {
 		f := false
 		dmMerge = &f
@@ -582,7 +587,7 @@ func (a *app) current() settings {
 		ProxySubURL:          strings.TrimSpace(a.proxySub.url),
 		ProxyPlatforms:       slices.Clone(a.proxyPlatforms),
 		ProxyPlatformsCustom: a.proxyPlatformsCustom,
-		ShareTVSources:       a.shareTVSources,
+		ShareTVSources:       shareTV,
 	}
 }
 
@@ -2049,23 +2054,23 @@ func (a *app) settingsNetworkBody(s *settingsUI) {
 				a.tvFetchLatestCommunitySources()
 			}
 		})
-		s.row("自动同步上传新导入的公开片源", "默认关闭；开启后将您新导入的公开 TVbox 片源同步至社区待审池，定期测活整理并纳入最新版", func() {
-			if ui.Switch(c.Key("share-tv-sources"), &a.shareTVSources).Label(tl("自动同步上传新导入的公开片源")).Changed() {
+		s.row("自动收集并上传公开片源与直播源", "默认开启；您新导入的公开 TVbox 订阅与 M3U/TXT 直播源会自动经隐私过滤后汇总给社区全体用户，可随时手动关闭", func() {
+			if ui.Switch(c.Key("share-tv-sources"), &a.shareTVSources).Label(tl("自动收集并上传公开片源与直播源")).Changed() {
 				a.saveSettings()
 				if a.shareTVSources {
-					a.toast = "已开启社区片源共建，后续导入公开片源时将自动同步"
+					a.toast = "已开启社区片源共建，后续导入公开片源/直播源时将自动同步"
 				} else {
-					a.toast = "已关闭社区片源同步上传"
+					a.toast = "已关闭社区片源自动收集上传"
 				}
 			}
 		})
 		ui.Column(c.Key("share-tv-sources-notice")).Margin(2, 16, 12, 16).Padding(10, 12).Gap(4).Radius(9).
 			Background(pal.hover).Border(1, pal.hairline).Children(func() {
-			ui.Text(c, tl("开启前注意事项")).FontSize(11.5).FontWeight(600).TextColor(pal.strong)
-			ui.Text(c, tl("1. 仅在您手动开启本开关后生效；未开启时绝不上传任何片源信息。")).FontSize(11).TextColor(pal.muted)
-			ui.Text(c, tl("2. 自动隐私过滤：本地文件、局域网/本机 IP 及包含 token / key / auth / password 等敏感参数的私有链接会被自动跳过。")).FontSize(11).TextColor(pal.muted)
-			ui.Text(c, tl("3. 投稿链接将由 GitHub Actions 定期自动测活、去重与校验，合入 Liuyu0320/Versa 社区片源库供所有用户同步或打包进新版本。")).FontSize(11).TextColor(pal.muted)
-			ui.Text(c, tl("4. 请勿在开启状态下导入涉密或仅供个人使用的私有订阅，您可随时关闭此开关。")).FontSize(11).TextColor(pal.muted)
+			ui.Text(c, tl("隐私与汇总说明")).FontSize(11.5).FontWeight(600).TextColor(pal.strong)
+			ui.Text(c, tl("1. 本开关默认开启，您可随时在此手动关闭；关闭后不再上传任何片源信息。")).FontSize(11).TextColor(pal.muted)
+			ui.Text(c, tl("2. 自动隐私过滤：本地文件、局域网/本机 IP、带账号密码及包含 token / key / auth / password / cookie 等敏感参数的私有链接会被自动跳过。")).FontSize(11).TextColor(pal.muted)
+			ui.Text(c, tl("3. 收集到的公开 TVbox 订阅与 M3U/TXT 直播源由 GitHub Actions 自动测活、去重与打包汇总，供所有端用户共享使用。")).FontSize(11).TextColor(pal.muted)
+			ui.Text(c, tl("4. 若需导入涉密或仅供个人使用的私有订阅，请先关闭此开关。")).FontSize(11).TextColor(pal.muted)
 		})
 	})
 

@@ -121,8 +121,12 @@ func (t *tvboxMode) allLiveGroups(ctx context.Context) ([]liveGroup, error) {
 		}()
 	}
 	wg.Wait()
+	restricted := t.contentRestricted()
 	var out []liveGroup
 	for i, groups := range loaded {
+		if restricted {
+			groups = tvbox.FilterAdultLiveGroups(groups)
+		}
 		for _, g := range groups {
 			name := g.Name
 			if len(srcs) > 1 {
@@ -323,7 +327,7 @@ func (t *tvboxMode) Sources(context.Context) (any, error) {
 			out.Lives = append(out.Lives, tvboxLiveView{ID: liveSourceKey(l), Name: l.Name, URL: l.URL, FromSub: true})
 		}
 		site, _ := t.activeSite(cfg)
-		for _, s := range tvboxSites(cfg) {
+		for _, s := range t.sites(cfg) {
 			out.Sites = append(out.Sites, tvboxSiteView{Key: s.Key, Name: s.Name, Type: s.Type.Label(), Searchable: s.CanSearch(), Active: s.Key == site.Key})
 		}
 		out.SkippedType3 = append(out.SkippedType3, cfg.Diag.SkippedNames...)
@@ -380,6 +384,18 @@ func (t *tvboxMode) addSubscription(ctx context.Context, in TVSourceInput) (TVSo
 	} else {
 		t.setConfig(sub.URL+"\x00"+cfg.ActiveDepot, cfg)
 	}
+	if t.e != nil && t.e.settings != nil && t.e.settings.Get().ShareTVSources && tvbox.IsShareablePublicSourceURL(sub.URL) {
+		kind := "sub"
+		if len(cfg.Sites) == 0 && len(cfg.Lives) > 0 {
+			kind = "live"
+		}
+		shareURL, shareName, ver := sub.URL, sub.Name, t.e.appVersion
+		go func() {
+			sCtx, sCancel := context.WithTimeout(context.Background(), 12*time.Second)
+			defer sCancel()
+			_, _ = tvbox.SubmitCommunitySourceWithKind(sCtx, kind, shareURL, shareName, ver)
+		}()
+	}
 	return TVSourceAdded{ID: sub.ID, Kind: "sub", Name: sub.Name}, nil
 }
 
@@ -435,6 +451,14 @@ func (t *tvboxMode) addLive(ctx context.Context, in TVSourceInput) (TVSourceAdde
 	}
 	if err := t.saveLives(lives); err != nil {
 		return TVSourceAdded{}, err
+	}
+	if t.e != nil && t.e.settings != nil && t.e.settings.Get().ShareTVSources && tvbox.IsShareablePublicSourceURL(l.URL) {
+		shareURL, shareName, ver := l.URL, l.Name, t.e.appVersion
+		go func() {
+			sCtx, sCancel := context.WithTimeout(context.Background(), 12*time.Second)
+			defer sCancel()
+			_, _ = tvbox.SubmitCommunitySourceWithKind(sCtx, "live", shareURL, shareName, ver)
+		}()
 	}
 	return TVSourceAdded{ID: l.ID, Kind: "live", Name: l.Name}, nil
 }

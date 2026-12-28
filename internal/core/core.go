@@ -125,6 +125,7 @@ func Start(dataDir, cacheDir string, cfg Config) (*Core, error) {
 		cacheDir:   cacheDir,
 		profileDir: filepath.Join(profile, "Douyin"),
 		token:      randHex(32),
+		appVersion: cfg.AppVersion,
 		settings:   openSettings(filepath.Join(dataDir, "tv-settings.json")),
 		hub:        log,
 		events:     &events{},

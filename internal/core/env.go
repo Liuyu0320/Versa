@@ -21,8 +21,9 @@ type env struct {
 	// land where the packages read them.
 	profileDir string
 
-	apiBase string // http://127.0.0.1:port
-	token   string
+	apiBase    string // http://127.0.0.1:port
+	token      string
+	appVersion string
 
 	settings *settingsStore
 	hub      *hub.Log

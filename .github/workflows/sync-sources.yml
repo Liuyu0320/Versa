@@ -1,14 +1,18 @@
-name: Sync Community TVbox Sources
+name: Sync Community TVbox & Live Sources
 
 on:
   schedule:
-    # Run every Monday at 04:00 UTC (12:00 Beijing Time)
-    - cron: '0 4 * * 1'
+    # Run daily at 04:00 UTC (12:00 Beijing Time)
+    - cron: '0 4 * * *'
   workflow_dispatch:
 
 permissions:
   contents: write
   issues: read
+
+concurrency:
+  group: sync-community-sources
+  cancel-in-progress: true
 
 jobs:
   curate-sources:
@@ -18,18 +22,21 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Curate and Health-Check Sources
+      - name: Curate and Health-Check VOD & Live Sources
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GITHUB_REPOSITORY: ${{ github.repository }}
         run: |
           python3 - <<'PY'
-          import datetime, ipaddress, json, os, re, urllib.parse, urllib.request
+          import concurrent.futures, datetime, ipaddress, json, os, re, urllib.parse, urllib.request
 
           repo = os.environ["GITHUB_REPOSITORY"]
           token = os.environ["GITHUB_TOKEN"]
           manifest_path = "sources/community.json"
-          SENSITIVE = ("token", "key", "apikey", "secret", "auth", "password", "passwd", "pwd", "cookie", "sign", "uid")
+          SENSITIVE = (
+              "token", "key", "apikey", "api_key", "secret", "auth",
+              "password", "passwd", "pwd", "cookie", "sign", "uid", "user", "pass",
+          )
 
           def is_public_url(raw: str) -> bool:
               raw = raw.strip()
@@ -55,16 +62,24 @@ jobs:
                       return False
               return True
 
-          def probe_source(raw_url: str) -> tuple[bool, int]:
+          def looks_live_url(raw_url: str) -> bool:
+              path = urllib.parse.urlparse(raw_url).path.lower()
+              return path.endswith((".m3u", ".m3u8", ".txt"))
+
+          def fetch_body(raw_url: str) -> str:
               req = urllib.request.Request(raw_url, headers={"User-Agent": "okhttp/4.12.0"})
+              with urllib.request.urlopen(req, timeout=10) as resp:
+                  if resp.status >= 400:
+                      return ""
+                  return resp.read(2 * 1024 * 1024).decode("utf-8", errors="ignore")
+
+          def probe_sub(raw_url: str) -> tuple[bool, int]:
               try:
-                  with urllib.request.urlopen(req, timeout=10) as resp:
-                      if resp.status >= 400:
-                          return False, 0
-                      body = resp.read(2 * 1024 * 1024).decode("utf-8", errors="ignore")
+                  body = fetch_body(raw_url)
               except Exception:
                   return False, 0
-              # Accept valid TVbox JSON or configs referencing sites/urls.
+              if not body:
+                  return False, 0
               try:
                   data = json.loads(body)
                   if isinstance(data, dict):
@@ -80,58 +95,107 @@ jobs:
                   return True, 0
               return False, 0
 
-          candidates = {}
+          def probe_live(raw_url: str) -> tuple[bool, int]:
+              try:
+                  body = fetch_body(raw_url)
+              except Exception:
+                  return False, 0
+              if not body or "<html" in body[:512].lower():
+                  return False, 0
+              lines = [ln.strip() for ln in body.splitlines() if ln.strip()]
+              extinf = sum(1 for ln in lines if ln.upper().startswith("#EXTINF"))
+              if extinf > 0 or any(ln.upper().startswith("#EXTM3U") for ln in lines[:5]):
+                  return True, extinf
+              # TVBox TXT live format: "ChannelName,http(s)://..." or "Group,#genre#"
+              txt_channels = sum(1 for ln in lines if ",http://" in ln or ",https://" in ln)
+              if txt_channels >= 3:
+                  return True, txt_channels
+              return False, 0
+
+          sub_candidates = {}
+          live_candidates = {}
           if os.path.exists(manifest_path):
               with open(manifest_path, "r", encoding="utf-8") as f:
                   old = json.load(f)
               for item in old.get("sources", []):
                   u = (item.get("url") or "").strip()
                   if is_public_url(u):
-                      candidates[u] = item.get("name") or u
+                      sub_candidates[u] = item.get("name") or u
+              for item in old.get("lives", []):
+                  u = (item.get("url") or "").strip()
+                  if is_public_url(u):
+                      live_candidates[u] = item.get("name") or u
 
-          # Read open issues labeled community-source
-          api_url = f"https://api.github.com/repos/{repo}/issues?labels=community-source&state=open&per_page=100"
-          req = urllib.request.Request(api_url, headers={
-              "Authorization": f"Bearer {token}",
-              "Accept": "application/vnd.github+json",
-              "User-Agent": "Versa-Source-Curator/1.0",
-          })
-          try:
-              with urllib.request.urlopen(req, timeout=15) as resp:
-                  issues = json.loads(resp.read().decode("utf-8"))
-          except Exception as e:
-              print("Failed to fetch issues:", e)
-              issues = []
+          # Read open issues labeled community-source (paginate up to 3 pages)
+          issues = []
+          for page in range(1, 4):
+              api_url = f"https://api.github.com/repos/{repo}/issues?labels=community-source&state=open&per_page=100&page={page}"
+              req = urllib.request.Request(api_url, headers={
+                  "Authorization": f"Bearer {token}",
+                  "Accept": "application/vnd.github+json",
+                  "User-Agent": "Versa-Source-Curator/1.1",
+              })
+              try:
+                  with urllib.request.urlopen(req, timeout=15) as resp:
+                      batch = json.loads(resp.read().decode("utf-8"))
+                      if not batch:
+                          break
+                      issues.extend(batch)
+                      if len(batch) < 100:
+                          break
+              except Exception as e:
+                  print("Failed to fetch issues:", e)
+                  break
 
           url_re = re.compile(r"https?://[^\s<>\"'`]+")
           for iss in issues:
-              body = (iss.get("body") or "") + "\n" + (iss.get("title") or "")
-              title = (iss.get("title") or "").replace("[片源投稿]", "").strip()
-              for m in url_re.findall(body):
+              raw_title = iss.get("title") or ""
+              raw_body = iss.get("body") or ""
+              is_live_issue = "[直播源投稿]" in raw_title or "**类型**：live" in raw_body or "类型: live" in raw_body
+              clean_title = raw_title.replace("[片源投稿]", "").replace("[直播源投稿]", "").strip()
+              for m in url_re.findall(raw_body + "\n" + raw_title):
                   u = m.rstrip(".,);]")
-                  if is_public_url(u) and u not in candidates:
-                      candidates[u] = title or urllib.parse.urlparse(u).hostname or "社区片源"
+                  if not is_public_url(u):
+                      continue
+                  if is_live_issue or looks_live_url(u):
+                      if u not in live_candidates:
+                          live_candidates[u] = clean_title or urllib.parse.urlparse(u).hostname or "社区直播源"
+                  else:
+                      if u not in sub_candidates:
+                          sub_candidates[u] = clean_title or urllib.parse.urlparse(u).hostname or "社区片源"
 
           now = datetime.datetime.utcnow().strftime("%Y-%m-%dT%H:%M:%SZ")
-          verified = []
-          for u, name in candidates.items():
-              ok, count = probe_source(u)
-              print(f"[{'OK' if ok else 'SKIP'}] {u} (sites={count})")
-              if ok:
-                  verified.append({
-                      "name": name,
-                      "url": u,
-                      "verifiedAt": now,
-                      "siteCount": count,
-                  })
 
-          if verified:
-              payload = json.dumps({"updatedAt": now, "sources": verified}, ensure_ascii=False, indent=2) + "\n"
+          def check_sub_item(item):
+              u, name = item
+              ok, count = probe_sub(u)
+              print(f"[SUB {'OK' if ok else 'SKIP'}] {u} (sites={count})")
+              if ok:
+                  return {"name": name, "url": u, "verifiedAt": now, "siteCount": count}
+              return None
+
+          def check_live_item(item):
+              u, name = item
+              ok, count = probe_live(u)
+              print(f"[LIVE {'OK' if ok else 'SKIP'}] {u} (channels={count})")
+              if ok:
+                  return {"name": name, "url": u, "verifiedAt": now, "siteCount": count}
+              return None
+
+          with concurrent.futures.ThreadPoolExecutor(max_workers=8) as pool:
+              verified_subs = [r for r in pool.map(check_sub_item, sub_candidates.items()) if r]
+              verified_lives = [r for r in pool.map(check_live_item, live_candidates.items()) if r]
+
+          if verified_subs or verified_lives:
+              out_obj = {"updatedAt": now, "sources": verified_subs}
+              if verified_lives:
+                  out_obj["lives"] = verified_lives
+              payload = json.dumps(out_obj, ensure_ascii=False, indent=2) + "\n"
               for target in (manifest_path, "internal/tvbox/community_sources.json"):
                   os.makedirs(os.path.dirname(target), exist_ok=True)
                   with open(target, "w", encoding="utf-8") as f:
                       f.write(payload)
-              print(f"Updated {manifest_path} and internal/tvbox/community_sources.json with {len(verified)} verified sources.")
+              print(f"Updated {manifest_path} and internal/tvbox/community_sources.json ({len(verified_subs)} subs, {len(verified_lives)} lives).")
           else:
               print("No sources verified in this run; keeping existing manifest intact.")
           PY
@@ -142,8 +206,9 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add sources/community.json internal/tvbox/community_sources.json
           if ! git diff --cached --quiet; then
-            git commit -m "chore(sources): auto-curate community TVbox sources"
-            git push
+            git commit -m "chore(sources): auto-curate community TVbox & live sources [skip ci]"
+            git pull --rebase origin main || true
+            git push origin HEAD:main
           else
             echo "No changes to commit."
           fi

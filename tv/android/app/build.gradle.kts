@@ -13,33 +13,37 @@ val keystore = Properties().apply {
 }
 
 // -Papi22=true (scripts/build-android-tv.sh --api22) builds the Android 5.1 package
-// (#144): its own application id, build directory and Go core, and the last
-// AndroidX/Media3/Coil releases that still support API 22. The default build is unchanged.
+// for legacy TVs & projectors: its own application id (com.versa.tv.legacy), build
+// directory and Go core, and the last AndroidX/Media3/Coil releases supporting API 22.
 val api22 = providers.gradleProperty("api22").map(String::toBoolean).getOrElse(false)
 if (api22) {
     layout.buildDirectory.set(layout.projectDirectory.dir("build/api22"))
 }
 
+val versaVersion = providers.gradleProperty("versaVersion")
+    .orElse(providers.environmentVariable("VERSA_VERSION"))
+    .getOrElse("1.0.1")
+    .removePrefix("v")
+
+val parsedVersion = Regex("^(\\d+)\\.(\\d+)\\.(\\d+)").find(versaVersion)
+    ?: error("invalid versaVersion: $versaVersion (want X.Y.Z)")
+val (verMajor, verMinor, verPatch) = parsedVersion.destructured
+
 android {
-    namespace = "dev.margbug.mydouyin.tv"
+    namespace = "com.versa.tv"
     // AndroidX dependencies require a newer compile SDK than targetSdk 35.
     compileSdk {
         version = release(37) { minorApiLevel = 2 }
     }
 
     defaultConfig {
-        applicationId = "dev.margbug.mydouyin.tv"
+        applicationId = "com.versa.tv"
         minSdk = if (api22) 22 else 23
         if (api22) applicationIdSuffix = ".legacy"
         targetSdk = 35
-        // The desktop app's version (mygo.json), so a release names both alike:
-        // 0.2.73 is versionCode 273 (major*10000 + minor*100 + patch).
-        val desktop = Regex("\"version\"\\s*:\\s*\"(\\d+)\\.(\\d+)\\.(\\d+)\"")
-            .find(rootProject.file("../../mygo.json").readText())
-            ?: error("no version in mygo.json")
-        val (major, minor, patch) = desktop.destructured
-        versionCode = major.toInt() * 10000 + minor.toInt() * 100 + patch.toInt()
-        versionName = "$major.$minor.$patch-tv" + if (api22) "-api22" else ""
+        versionCode = verMajor.toInt() * 10000 + verMinor.toInt() * 100 + verPatch.toInt()
+        versionName = "$verMajor.$verMinor.$verPatch-versatv" + if (api22) "-api22" else ""
+        resourceConfigurations += listOf("zh", "en")
     }
 
     splits {
@@ -53,6 +57,17 @@ android {
     }
 
     signingConfigs {
+        // Fixed deterministic debug keystore so every CI and local build shares the exact same
+        // signing certificate and supports seamless in-app OTA overwrite updates on TV/projectors.
+        getByName("debug") {
+            val fixedKs = file("versa-debug.keystore")
+            if (fixedKs.exists()) {
+                storeFile = fixedKs
+                storePassword = "android"
+                keyAlias = "androiddebugkey"
+                keyPassword = "android"
+            }
+        }
         if (keystore.isNotEmpty()) {
             create("release") {
                 storeFile = rootProject.file(keystore.getProperty("storeFile"))
@@ -68,7 +83,7 @@ android {
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-            signingConfig = signingConfigs.findByName("release")
+            signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
         }
     }
 
@@ -91,6 +106,15 @@ android {
     packaging {
         // Before API 23 the package installer extracts the 16 KB-aligned Go core.
         jniLibs.useLegacyPackaging = api22
+        resources {
+            excludes += setOf(
+                "/META-INF/{AL2.0,LGPL2.1}",
+                "/META-INF/LICENSE*",
+                "/META-INF/NOTICE*",
+                "/META-INF/*.version",
+                "/DebugProbesKt.bin",
+            )
+        }
     }
 
     testOptions {

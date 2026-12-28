@@ -1,0 +1,19 @@
+{
+  "version": "1.0.2",
+  "buildId": "1.0.2+bundled",
+  "publishedAt": "2026-12-28T00:00:00Z",
+  "notes": "Versa iOS Web UI 支持国内免代理多镜像后台静默热更新。",
+  "mirrors": [
+    "https://edgeone.gh-proxy.org/",
+    "https://gh-proxy.com/",
+    "https://gh-proxy.org/",
+    "https://hk.gh-proxy.com/",
+    "https://tvv.tw/",
+    "https://gh.ddlc.top/",
+    "https://ghproxy.net/",
+    "https://gh.dpik.top/",
+    "https://ghfile.geekertao.top/",
+    "https://wget.la/"
+  ],
+  "files": []
+}

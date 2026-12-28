@@ -24,25 +24,75 @@ jobs:
         with:
           go-version-file: go.mod
 
-      - name: Build Versa.exe
+      - name: Build Versa.exe & SHA256SUMS
         shell: pwsh
         run: |
           $tag = $env:GITHUB_REF_NAME
-          if (-not $tag -or -not $tag.StartsWith("v")) { $tag = "v1.0.2" }
+          if (-not $tag -or -not $tag.StartsWith("v")) { $tag = "v1.0.4" }
           $ver = $tag.TrimStart("v")
           go build -trimpath -ldflags "-s -w -H=windowsgui -X douyin/internal/app.BuildVersion=$ver" -o Versa.exe .
-          Get-Item Versa.exe | Select-Object Name, Length
+          $hash = (Get-FileHash -Algorithm SHA256 Versa.exe).Hash.ToLower()
+          "$hash  Versa.exe" | Set-Content -Encoding ascii SHA256SUMS
+          Get-Item Versa.exe, SHA256SUMS | Select-Object Name, Length
 
-      - name: Publish GitHub Release
+      - name: Publish GitHub Release & Update Desktop OTA Manifest
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         shell: pwsh
         run: |
           $tag = $env:GITHUB_REF_NAME
-          if (-not $tag -or -not $tag.StartsWith("v")) { $tag = "v1.0.2" }
+          if (-not $tag -or -not $tag.StartsWith("v")) { $tag = "v1.0.4" }
+          $ver = $tag.TrimStart("v")
           $tagMsg = (git tag -l --format='%(contents)' $tag | Out-String).Trim()
-          if ($tagMsg -and $tagMsg.Length -gt 20) {
-            gh release create $tag Versa.exe --title "Versa $tag" --notes $tagMsg --latest
+          if (gh release view $tag 2>$null) {
+            gh release upload $tag Versa.exe SHA256SUMS --clobber
+          } elseif ($tagMsg -and $tagMsg.Length -gt 20) {
+            gh release create $tag Versa.exe SHA256SUMS --title "Versa $tag" --notes $tagMsg --latest
           } else {
-            gh release create $tag Versa.exe --title "Versa $tag" --generate-notes --latest
+            gh release create $tag Versa.exe SHA256SUMS --title "Versa $tag" --generate-notes --latest
+          }
+
+          $hash = (Get-FileHash -Algorithm SHA256 Versa.exe).Hash.ToLower()
+          $size = (Get-Item Versa.exe).Length
+          $manifestPath = "releases/desktop.json"
+          $mirrors = @(
+            "https://edgeone.gh-proxy.org/",
+            "https://gh-proxy.com/",
+            "https://gh-proxy.org/",
+            "https://hk.gh-proxy.com/",
+            "https://ghproxy.cn/",
+            "https://wget.la/",
+            "https://ghproxy.net/"
+          )
+          if (Test-Path $manifestPath) {
+            try {
+              $old = Get-Content $manifestPath -Raw | ConvertFrom-Json
+              if ($old.mirrors -and $old.mirrors.Count -gt 0) { $mirrors = $old.mirrors }
+            } catch {}
+          }
+          $notes = if ($tagMsg -and $tagMsg.Length -gt 5) { $tagMsg } else { "Versa 桌面端 v$ver 已发布，支持国内免代理多镜像后台无感更新。" }
+          $manifest = [ordered]@{
+            version = $ver
+            tag     = $tag
+            notes   = $notes
+            mirrors = $mirrors
+            assets  = [ordered]@{
+              "Versa.exe" = [ordered]@{
+                sha256 = $hash
+                size   = $size
+                url    = "https://github.com/Liuyu0320/Versa/releases/download/$tag/Versa.exe"
+              }
+            }
+          }
+          New-Item -ItemType Directory -Force -Path "releases" | Out-Null
+          ($manifest | ConvertTo-Json -Depth 6) + "`n" | Set-Content -Encoding utf8 $manifestPath
+          gh release upload $tag $manifestPath --clobber
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add $manifestPath
+          git diff --cached --quiet
+          if ($LASTEXITCODE -ne 0) {
+            git commit -m "chore(release): update Desktop OTA manifest to v$ver [skip ci]"
+            git pull --rebase origin main
+            git push origin HEAD:main
           }

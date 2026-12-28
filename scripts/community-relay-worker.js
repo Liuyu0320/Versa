@@ -5,8 +5,8 @@
  *   - GITHUB_TOKEN : Fine-grained PAT with Issues: Read & Write on Liuyu0320/Versa
  *   - GITHUB_REPO  : "Liuyu0320/Versa"
  *
- * Then build Versa with:
- *   go build -ldflags "-H=windowsgui -X douyin/internal/tvbox.CommunitySubmitEndpoint=https://<your-worker>.workers.dev/submit" -o Versa.exe .
+ * Accepts both public TVBox subscriptions (kind: "sub") and public M3U/TXT
+ * live playlists (kind: "live"), strictly filtering private/local/credentialed URLs.
  */
 
 const SENSITIVE_KEYS = [
@@ -24,8 +24,8 @@ function isPublicSourceURL(raw) {
   if (u.protocol !== "http:" && u.protocol !== "https:") return false;
   if (u.username || u.password) return false;
   const host = u.hostname.toLowerCase();
-  if (!host || host === "localhost" || host.endsWith(".local") || host.endsWith(".lan")) return false;
-  if (/^(127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|0\.)/.test(host)) return false;
+  if (!host || host === "localhost" || host.endsWith(".local") || host.endsWith(".lan") || host.endsWith(".internal")) return false;
+  if (/^(127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|0\.|169\.254\.)/.test(host)) return false;
   for (const [k] of u.searchParams) {
     const lk = k.toLowerCase();
     if (SENSITIVE_KEYS.some((bad) => lk.includes(bad))) return false;
@@ -45,12 +45,15 @@ export default {
       return new Response("Invalid JSON", { status: 400 });
     }
     const subURL = String(body.url || "").trim();
-    const name = String(body.name || "社区片源").trim().slice(0, 60);
+    const kind = String(body.kind || "sub").trim().toLowerCase() === "live" ? "live" : "sub";
+    const defaultName = kind === "live" ? "社区直播源" : "社区片源";
+    const name = String(body.name || defaultName).trim().slice(0, 60);
     const ver = String(body.appVersion || "unknown").trim().slice(0, 24);
     if (!isPublicSourceURL(subURL)) {
       return new Response("Filtered non-public URL", { status: 400 });
     }
 
+    const titlePrefix = kind === "live" ? "[直播源投稿]" : "[片源投稿]";
     const repo = env.GITHUB_REPO || "Liuyu0320/Versa";
     const ghResp = await fetch(`https://api.github.com/repos/${repo}/issues`, {
       method: "POST",
@@ -58,19 +61,19 @@ export default {
         Authorization: `Bearer ${env.GITHUB_TOKEN}`,
         Accept: "application/vnd.github+json",
         "Content-Type": "application/json",
-        "User-Agent": "Versa-Community-Relay/1.0",
+        "User-Agent": "Versa-Community-Relay/1.1",
       },
       body: JSON.stringify({
-        title: `[片源投稿] ${name}`,
+        title: `${titlePrefix} ${name}`,
         labels: ["community-source"],
-        body: `### 社区客户端自动投稿\n\n- **名称**：${name}\n- **订阅链接**：${subURL}\n- **客户端版本**：Versa v${ver}\n`,
+        body: `### 社区客户端自动投稿\n\n- **类型**：${kind}\n- **名称**：${name}\n- **链接**：${subURL}\n- **客户端版本**：Versa v${ver}\n`,
       }),
     });
 
     if (!ghResp.ok) {
       return new Response(`GitHub API ${ghResp.status}`, { status: 502 });
     }
-    return new Response(JSON.stringify({ ok: true }), {
+    return new Response(JSON.stringify({ ok: true, kind }), {
       status: 200,
       headers: { "Content-Type": "application/json" },
     });

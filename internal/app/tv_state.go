@@ -472,9 +472,13 @@ func (t *tvApp) sites() []tvbox.Site {
 	if t == nil || t.loaded == nil {
 		return nil
 	}
+	restricted := t.state.ContentRestricted()
 	out := make([]tvbox.Site, 0, len(t.loaded.Sites))
 	for _, s := range t.loaded.Sites {
 		if (s.Type.Supported() || s.Type == tvbox.SiteSpider) && s.API != "" {
+			if restricted && tvbox.IsAdultSite(s) {
+				continue
+			}
 			out = append(out, s)
 		}
 	}
@@ -737,11 +741,15 @@ func (a *app) tvAddSubscription(name, rawURL string) {
 			t.state = st
 			t.subName, t.subURL = "", ""
 			if a.shareTVSources && tvbox.IsShareablePublicSourceURL(sub.URL) {
+				kind := "sub"
+				if len(cfg.Sites) == 0 && len(cfg.Lives) > 0 {
+					kind = "live"
+				}
 				shareURL, shareName, ver := sub.URL, sub.Name, appVersion()
 				go func() {
 					sCtx, cancel := context.WithTimeout(context.Background(), 12*time.Second)
 					defer cancel()
-					_, _ = tvbox.SubmitCommunitySource(sCtx, shareURL, shareName, ver)
+					_, _ = tvbox.SubmitCommunitySourceWithKind(sCtx, kind, shareURL, shareName, ver)
 				}()
 			}
 			if t.root == tvRootDiscover {
@@ -772,12 +780,12 @@ func (a *app) tvFetchLatestCommunitySources() {
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
-		urls, err := tvbox.FetchCommunitySources(ctx)
+		manifest, err := tvbox.FetchCommunityManifest(ctx)
 		a.post(func() {
 			if err != nil {
 				a.toast = "拉取云端片源失败（已回退使用内置源）：" + err.Error()
 			} else {
-				a.toast = fmt.Sprintf("已同步最新社区片源（共 %d 个源），正在刷新全源聚合", len(urls))
+				a.toast = fmt.Sprintf("已同步最新社区片源（%d 个影视源，%d 个直播源），正在刷新全源聚合", len(manifest.Sources), len(manifest.Lives))
 			}
 			a.tvRefreshConfig()
 			a.redraw()
@@ -1007,21 +1015,32 @@ func (a *app) tvLoadConfig() {
 		if !seen[tvbox.BuiltinCineFlowURL] {
 			urls = append(urls, tvbox.BuiltinCineFlowURL)
 		}
+		communityLives := tvbox.EmbeddedCommunityLiveSources()
 		go func() {
-			// Also pull the latest curated community sources from GitHub
-			// (best-effort with short timeout so offline startups never block).
+			// Also pull the latest curated community sources & lives from GitHub
+			// via concurrent domestic mirror racing (best-effort short timeout).
 			commCtx, commCancel := context.WithTimeout(context.Background(), 4*time.Second)
-			if commURLs, err := tvbox.FetchCommunitySources(commCtx); err == nil {
-				for _, cu := range commURLs {
-					if !seen[cu] {
-						seen[cu] = true
-						urls = append(urls, cu)
+			if m, err := tvbox.FetchCommunityManifest(commCtx); err == nil {
+				for _, item := range m.Sources {
+					if !seen[item.URL] {
+						seen[item.URL] = true
+						urls = append(urls, item.URL)
 					}
+				}
+				for _, lv := range m.Lives {
+					name := strings.TrimSpace(lv.Name)
+					if name == "" {
+						name = "社区直播源"
+					}
+					communityLives = append(communityLives, tvbox.LiveSource{Name: name, URL: lv.URL})
 				}
 			}
 			commCancel()
 
-			results := make([]*tvbox.LoadedConfig, len(urls))
+			results := make([]*tvbox.LoadedConfig, len(urls)+1)
+			if len(communityLives) > 0 {
+				results[0] = &tvbox.LoadedConfig{Lives: communityLives}
+			}
 			var wg sync.WaitGroup
 			for i, u := range urls {
 				i, u := i, u
@@ -1031,7 +1050,7 @@ func (a *app) tvLoadConfig() {
 					subCtx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
 					defer cancel()
 					if cfg, err := svc.LoadConfig(subCtx, u, ""); err == nil && cfg != nil {
-						results[i] = cfg
+						results[i+1] = cfg
 					}
 				}()
 			}
@@ -1198,8 +1217,14 @@ func (a *app) tvLoadHome() {
 				t.activeSiteKey = chosen.Key
 			}
 			t.homeLoaded = true
-			t.categories = res.Categories
-			t.homeItems = tvTagSite(res.Items, chosen)
+			cats := res.Categories
+			items := res.Items
+			if t.state.ContentRestricted() {
+				cats = tvbox.FilterAdultCategories(cats)
+				items = tvbox.FilterAdultVods(items)
+			}
+			t.categories = cats
+			t.homeItems = tvTagSite(items, chosen)
 			if _, ok := t.activeCategory(); !ok {
 				t.catID = ""
 			}
@@ -1315,7 +1340,11 @@ func (a *app) tvLoadCategory(reset bool) {
 				res = &tvbox.PageResult{}
 			}
 			l.loaded = true
-			added := l.appendUnique(tvTagSite(res.Items, site))
+			items := res.Items
+			if t.state.ContentRestricted() {
+				items = tvbox.FilterAdultVods(items)
+			}
+			added := l.appendUnique(tvTagSite(items, site))
 			l.page++
 			l.hasMore = added > 0 && (res.HasMore || (res.PageCount > 0 && page < res.PageCount))
 		})
@@ -1400,8 +1429,14 @@ func (a *app) tvSearch(q string) {
 						s.done++
 						if len(h.Items) > 0 {
 							site := tvbox.Site{Key: h.SiteKey, Name: h.SiteName}
-							h.Items = tvTagSite(h.Items, site)
-							s.hits = append(s.hits, h)
+							items := h.Items
+							if t.state.ContentRestricted() {
+								items = tvbox.FilterAdultVods(items)
+							}
+							if len(items) > 0 {
+								h.Items = tvTagSite(items, site)
+								s.hits = append(s.hits, h)
+							}
 						}
 					})
 				})
@@ -1882,6 +1917,32 @@ func (a *app) tvToggleFilterAds() {
 	}
 	t.state = st
 	a.toast = onOff(on, "已开启 HLS 去广告，下一集起生效", "已关闭 HLS 去广告")
+}
+
+func (a *app) tvToggleContentRestrict() {
+	t := a.ensureTV()
+	if t.store == nil {
+		return
+	}
+	on := !t.state.ContentRestricted()
+	st, err := t.store.SetContentRestrict(on)
+	if err != nil {
+		a.toast = "保存失败：" + err.Error()
+		return
+	}
+	t.state = st
+	a.toast = onOff(on, "已开启内容限制：将筛除成人色情内容", "已关闭内容限制：将正常展示全部片源内容")
+	if t.loaded != nil {
+		if _, ok := t.activeSite(); !ok {
+			if sites := t.sites(); len(sites) > 0 {
+				t.activeSiteKey = sites[0].Key
+			}
+		}
+		t.homeLoaded, t.homeErr = false, ""
+		t.vodList.reset()
+		t.liveLoaded, t.liveErr = false, ""
+		a.tvEnsureActiveLoaded()
+	}
 }
 
 func (a *app) tvSaveTMDBKey(raw string) {
@@ -2584,6 +2645,9 @@ func (a *app) tvLoadLive(idx int) {
 				return
 			}
 			t.liveLoaded = true
+			if t.state.ContentRestricted() {
+				groups = tvbox.FilterAdultLiveGroups(groups)
+			}
 			t.liveGroups = groups
 			t.liveFiltered = tvLiveFilterCache{}
 		})
