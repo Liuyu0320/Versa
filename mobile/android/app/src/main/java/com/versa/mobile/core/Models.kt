@@ -650,6 +650,8 @@ data class TvSettings(
     val hiddenModes: List<Mode> = emptyList(),
     val newModesDisabled: Boolean = false,
     val knownModes: List<Mode> = emptyList(),
+    val shareTVSources: Boolean = true,
+    val contentRestrict: Boolean = true,
 )
 
 @Serializable

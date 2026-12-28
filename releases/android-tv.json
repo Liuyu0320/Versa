@@ -1,0 +1,18 @@
+{
+  "version": "1.0.0",
+  "tag": "tv-latest",
+  "notes": "Versa TV / 投影仪版 v1.0.0：影院流媒体界面、投影仪暗场高对比与安全区校准、TVBox 智能全源聚合与播放页一键秒切、跨平台全局搜索，同时提供 Android 6.0+ 标准版与 Android 5.1 (API 22) 老设备兼容版。",
+  "mirrors": [
+    "https://edgeone.gh-proxy.org/",
+    "https://gh-proxy.com/",
+    "https://gh-proxy.org/",
+    "https://hk.gh-proxy.com/",
+    "https://tvv.tw/",
+    "https://gh.ddlc.top/",
+    "https://ghproxy.net/",
+    "https://gh.dpik.top/",
+    "https://ghfile.geekertao.top/",
+    "https://wget.la/"
+  ],
+  "assets": {}
+}

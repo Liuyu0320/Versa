@@ -1515,6 +1515,8 @@ struct VersaSettings: Codable, Sendable, Equatable {
     var hiddenModes: [Mode] = []
     var newModesDisabled: Bool = false
     var knownModes: [Mode] = []
+    var shareTVSources: Bool = true
+    var contentRestrict: Bool = true
 
     init() {}
 
@@ -1541,6 +1543,8 @@ struct VersaSettings: Codable, Sendable, Equatable {
         hiddenModes = try c.decodeIfPresent([Mode].self, forKey: .hiddenModes) ?? []
         newModesDisabled = try c.decodeIfPresent(Bool.self, forKey: .newModesDisabled) ?? false
         knownModes = try c.decodeIfPresent([Mode].self, forKey: .knownModes) ?? []
+        shareTVSources = try c.decodeIfPresent(Bool.self, forKey: .shareTVSources) ?? true
+        contentRestrict = try c.decodeIfPresent(Bool.self, forKey: .contentRestrict) ?? true
     }
 }
 

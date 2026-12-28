@@ -197,6 +197,14 @@ func (s *Store) SetFilterAds(on bool) (State, error) {
 	return cloneState(s.state), s.write(stateFile, s.state)
 }
 
+// SetContentRestrict stores whether adult/pornographic TVBox content is hidden.
+func (s *Store) SetContentRestrict(on bool) (State, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.state.ContentRestrict = &on
+	return cloneState(s.state), s.write(stateFile, s.state)
+}
+
 // SetCompanionConfig persists the optional custom engine directory, Java
 // executable path, and external companion HTTP URL.
 func (s *Store) SetCompanionConfig(engineDir, javaPath, externalURL string) (State, error) {
@@ -490,6 +498,10 @@ func cloneState(st State) State {
 	if st.FilterAds != nil {
 		on := *st.FilterAds
 		st.FilterAds = &on
+	}
+	if st.ContentRestrict != nil {
+		on := *st.ContentRestrict
+		st.ContentRestrict = &on
 	}
 	return st
 }

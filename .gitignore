@@ -11,6 +11,7 @@ build.noindex/
 *.exe.new
 *.log
 dist-android/
+dist-tv/
 *.apk
 dist-ios/
 *.ipa

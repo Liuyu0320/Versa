@@ -12,6 +12,7 @@ struct RemoteWebUIManifest: Codable, Sendable {
     var buildId: String
     var publishedAt: String
     var notes: String
+    var mirrors: [String]?
     var files: [RemoteWebUIFile]
 }
 
@@ -41,12 +42,23 @@ private struct GitHubReleaseResponse: Decodable {
 }
 
 /// Manages GitHub Releases remote update checks (both OTA Web UI hot-updates and
-/// native IPA shell version detection) with SHA-256 verification and atomic swap.
+/// native IPA shell version detection) with China-mainland concurrent CDN mirror
+/// racing, SHA-256 verification, and atomic swap.
 actor RemoteUpdateManager {
     static let shared = RemoteUpdateManager()
 
     static let defaultRepo = "Liuyu0320/Versa"
     private static let repoKey = "Versa.updateRepo"
+
+    private static let defaultMirrors: [String] = [
+        "https://edgeone.gh-proxy.org/",
+        "https://gh-proxy.com/",
+        "https://gh-proxy.org/",
+        "https://hk.gh-proxy.com/",
+        "https://ghproxy.cn/",
+        "https://wget.la/",
+        "https://ghproxy.net/",
+    ]
 
     private var cachedManifest: RemoteWebUIManifest?
 
@@ -100,16 +112,56 @@ actor RemoteUpdateManager {
         return "bundled-\(appVersion)"
     }
 
+    private func fetchManifestViaMirrors(repo: String, currentApp: String) async -> RemoteWebUIManifest? {
+        let raw = "https://raw.githubusercontent.com/\(repo)/main/releases/ios-webui.json"
+        var candidates: [String] = Self.defaultMirrors.map { $0 + raw }
+        candidates.append("https://jsd.onmicrosoft.cn/gh/\(repo)@main/releases/ios-webui.json")
+        candidates.append("https://fastly.jsdelivr.net/gh/\(repo)@main/releases/ios-webui.json")
+        candidates.append("https://cdn.jsdelivr.net/gh/\(repo)@main/releases/ios-webui.json")
+        candidates.append(raw)
+
+        return await withTaskGroup(of: RemoteWebUIManifest?.self) { group in
+            for urlStr in candidates {
+                group.addTask {
+                    guard let url = URL(string: urlStr) else { return nil }
+                    var req = URLRequest(url: url)
+                    req.timeoutInterval = 8
+                    req.cachePolicy = .reloadIgnoringLocalCacheData
+                    req.setValue("Versa-iOS/\(currentApp)", forHTTPHeaderField: "User-Agent")
+                    guard let (data, resp) = try? await URLSession.shared.data(for: req),
+                          let http = resp as? HTTPURLResponse,
+                          (200..<300).contains(http.statusCode),
+                          let decoded = try? JSONDecoder().decode(RemoteWebUIManifest.self, from: data),
+                          !decoded.files.isEmpty else {
+                        return nil
+                    }
+                    return decoded
+                }
+            }
+            for await result in group {
+                if let valid = result {
+                    group.cancelAll()
+                    return valid
+                }
+            }
+            return nil
+        }
+    }
+
     func checkForUpdates() async throws -> RemoteUpdateStatus {
         let repo = Self.githubRepo
         let currentApp = Self.appVersion
         let currentBuild = Self.currentWebUIBuildId()
         let usingRemote = Self.isUsingRemoteWebUI()
 
+        // Channel 1: fast concurrent domestic CDN manifest race (releases/ios-webui.json).
+        var fetchedManifest = await fetchManifestViaMirrors(repo: repo, currentApp: currentApp)
+
+        // Channel 2: GitHub Releases API fallback (also discovers native .ipa asset).
         var release: GitHubReleaseResponse?
         if let apiURL = URL(string: "https://api.github.com/repos/\(repo)/releases/tags/ios-latest") {
             var req = URLRequest(url: apiURL)
-            req.timeoutInterval = 20
+            req.timeoutInterval = fetchedManifest != nil ? 4 : 15
             req.cachePolicy = .reloadIgnoringLocalCacheData
             req.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
             req.setValue("Versa-iOS/\(currentApp)", forHTTPHeaderField: "User-Agent")
@@ -121,19 +173,19 @@ actor RemoteUpdateManager {
         }
 
         let assets = release?.assets ?? []
-        let manifestURLString = assets.first(where: { $0.name == "webui-manifest.json" })?.browser_download_url
-            ?? "https://github.com/\(repo)/releases/download/ios-latest/webui-manifest.json"
-
-        var fetchedManifest: RemoteWebUIManifest?
-        if let mURL = URL(string: manifestURLString) {
-            var mReq = URLRequest(url: mURL)
-            mReq.timeoutInterval = 20
-            mReq.cachePolicy = .reloadIgnoringLocalCacheData
-            mReq.setValue("Versa-iOS/\(currentApp)", forHTTPHeaderField: "User-Agent")
-            if let (mData, mResp) = try? await URLSession.shared.data(for: mReq),
-               let http = mResp as? HTTPURLResponse,
-               (200..<300).contains(http.statusCode) {
-                fetchedManifest = try? JSONDecoder().decode(RemoteWebUIManifest.self, from: mData)
+        if fetchedManifest == nil {
+            let manifestURLString = assets.first(where: { $0.name == "webui-manifest.json" })?.browser_download_url
+                ?? "https://github.com/\(repo)/releases/download/ios-latest/webui-manifest.json"
+            if let mURL = URL(string: manifestURLString) {
+                var mReq = URLRequest(url: mURL)
+                mReq.timeoutInterval = 15
+                mReq.cachePolicy = .reloadIgnoringLocalCacheData
+                mReq.setValue("Versa-iOS/\(currentApp)", forHTTPHeaderField: "User-Agent")
+                if let (mData, mResp) = try? await URLSession.shared.data(for: mReq),
+                   let http = mResp as? HTTPURLResponse,
+                   (200..<300).contains(http.statusCode) {
+                    fetchedManifest = try? JSONDecoder().decode(RemoteWebUIManifest.self, from: mData)
+                }
             }
         }
         self.cachedManifest = fetchedManifest
@@ -163,6 +215,43 @@ actor RemoteUpdateManager {
         )
     }
 
+    private func downloadVerifiedFile(_ file: RemoteWebUIFile, mirrors: [String]) async throws -> Data {
+        var candidates: [String] = []
+        if !file.sha256.isEmpty {
+            let pool = (mirrors.isEmpty ? Self.defaultMirrors : mirrors)
+            for m in pool {
+                let prefix = m.hasSuffix("/") ? m : (m + "/")
+                candidates.append(prefix + file.url)
+            }
+        }
+        candidates.append(file.url)
+
+        var lastErr: Error = NSError(domain: "VersaUpdate", code: 3, userInfo: [NSLocalizedDescriptionKey: "下载失败：\(file.path)"])
+        for urlStr in candidates {
+            guard let url = URL(string: urlStr) else { continue }
+            var req = URLRequest(url: url)
+            req.timeoutInterval = 20
+            req.cachePolicy = .reloadIgnoringLocalCacheData
+            do {
+                let (data, resp) = try await URLSession.shared.data(for: req)
+                guard let http = resp as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
+                    continue
+                }
+                if !file.sha256.isEmpty {
+                    let digest = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+                    guard digest.lowercased() == file.sha256.lowercased() else {
+                        lastErr = NSError(domain: "VersaUpdate", code: 4, userInfo: [NSLocalizedDescriptionKey: "文件校验失败：\(file.path)"])
+                        continue
+                    }
+                }
+                return data
+            } catch {
+                lastErr = error
+            }
+        }
+        throw lastErr
+    }
+
     func applyWebUIUpdate() async throws {
         if cachedManifest == nil {
             _ = try await checkForUpdates()
@@ -180,26 +269,14 @@ actor RemoteUpdateManager {
         try fm.createDirectory(at: stagingDir, withIntermediateDirectories: true)
         defer { try? fm.removeItem(at: stagingDir) }
 
+        let mirrors = manifest.mirrors ?? Self.defaultMirrors
         for file in manifest.files {
             guard !file.path.isEmpty,
                   !file.path.contains(".."),
-                  !file.path.hasPrefix("/"),
-                  let url = URL(string: file.url) else {
-                throw NSError(domain: "VersaUpdate", code: 2, userInfo: [NSLocalizedDescriptionKey: "无效的文件路径或下载地址：\(file.path)"])
+                  !file.path.hasPrefix("/") else {
+                throw NSError(domain: "VersaUpdate", code: 2, userInfo: [NSLocalizedDescriptionKey: "无效的文件路径：\(file.path)"])
             }
-            var req = URLRequest(url: url)
-            req.timeoutInterval = 30
-            req.cachePolicy = .reloadIgnoringLocalCacheData
-            let (data, resp) = try await URLSession.shared.data(for: req)
-            guard let http = resp as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
-                throw NSError(domain: "VersaUpdate", code: 3, userInfo: [NSLocalizedDescriptionKey: "下载失败：\(file.path)"])
-            }
-            if !file.sha256.isEmpty {
-                let digest = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
-                guard digest.lowercased() == file.sha256.lowercased() else {
-                    throw NSError(domain: "VersaUpdate", code: 4, userInfo: [NSLocalizedDescriptionKey: "文件校验失败：\(file.path)"])
-                }
-            }
+            let data = try await downloadVerifiedFile(file, mirrors: mirrors)
             let dst = stagingDir.appendingPathComponent(file.path)
             try fm.createDirectory(at: dst.deletingLastPathComponent(), withIntermediateDirectories: true)
             try data.write(to: dst, options: .atomic)

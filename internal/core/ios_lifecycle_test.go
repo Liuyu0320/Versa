@@ -67,22 +67,41 @@ func TestIOSUpdateAssetSelection(t *testing.T) {
 		t.Fatalf("pickReleaseAsset for iOS = %q, want versa-ios-1.0.3-unsigned.ipa", got)
 	}
 
-	// End-to-end checkUpdate handler test against a mock release server.
+	// End-to-end checkUpdate handler test against a mock iOS CDN manifest server.
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
-		case "/SHA256SUMS":
-			_, _ = w.Write([]byte(strings.Repeat("a", 64) + "  versa-ios-1.0.3-unsigned.ipa\n"))
-		case "/update-linux-amd64.json":
-			_, _ = w.Write([]byte(`{"version":"1.0.3","notes":"iOS notes"}`))
+		case "/releases/ios.json":
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{
+				"version":"1.0.3",
+				"tag":"ios-latest",
+				"notes":"iOS notes",
+				"mirrors":["https://ghproxy.cn/"],
+				"assets":{
+					"versa-ios-1.0.3-unsigned.ipa":{
+						"sha256":"` + strings.Repeat("a", 64) + `",
+						"size":123456,
+						"url":"https://github.com/Liuyu0320/Versa/releases/download/ios-latest/versa-ios-1.0.3-unsigned.ipa"
+					}
+				}
+			}`))
 		default:
 			http.NotFound(w, r)
 		}
 	}))
 	defer srv.Close()
 
-	prevBase := releaseBase
-	releaseBase = srv.URL + "/"
-	defer func() { releaseBase = prevBase }()
+	prevManifests := versaIOSManifestURLs
+	prevAPIBase := versaGitHubAPIBase
+	prevWebBase := versaGitHubWebBase
+	versaIOSManifestURLs = []string{srv.URL + "/releases/ios.json"}
+	versaGitHubAPIBase = srv.URL
+	versaGitHubWebBase = srv.URL
+	defer func() {
+		versaIOSManifestURLs = prevManifests
+		versaGitHubAPIBase = prevAPIBase
+		versaGitHubWebBase = prevWebBase
+	}()
 
 	c, err := Start(t.TempDir(), t.TempDir(), Config{
 		DeviceID:   "ios-update-test",

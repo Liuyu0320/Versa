@@ -40,12 +40,20 @@ type Settings struct {
 	NewModesDisabled bool `json:"newModesDisabled,omitempty"`
 	// KnownModes tracks which modes this installation has already seen.
 	KnownModes []Mode `json:"knownModes,omitempty"`
+	// ShareTVSources (default true) automatically submits newly added public
+	// TVBox subscriptions and public M3U/TXT live playlists (after strict
+	// privacy filtering) to Versa's community curation pool.
+	ShareTVSources bool `json:"shareTVSources"`
+	// ContentRestrict (default true) hides adult/pornographic TVBox sites,
+	// categories, VOD items, search results, and live channels (adult/porn ONLY).
+	ContentRestrict bool `json:"contentRestrict"`
 }
 
 var defaultSettings = Settings{
 	Theme: "dark", AutoNext: true, Danmaku: true, DanmakuDensity: 1, DanmakuSize: 1,
 	DanmakuOpacity: 0.85, DanmakuArea: 0.35, Subtitles: true, SubtitleBilingual: true,
 	SubtitleSize: 1, SkipIntroOutro: true, DefaultMode: ModeTVBox, TikTokRegion: "US",
+	ShareTVSources: true, ContentRestrict: true,
 }
 
 // settingsStore keeps Settings in a file, written whole on each change.

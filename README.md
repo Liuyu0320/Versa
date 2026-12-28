@@ -46,6 +46,8 @@
 | --- | --- | --- | --- |
 | **Android 手机端（推荐 64 位）** | `versa-android-1.0.9-arm64-v8a.apk` | 适用于绝大多数现代安卓手机，体积更小；内置 9 套亮/暗主题、抖音/红果/TikTok/B站原生样式、TVbox 静默预热与卡顿一键换源、手机端自动捕获登录、全平台后台 DLNA 投屏与国内免代理更新 | **[直接下载 64 位 APK](https://github.com/Liuyu0320/Versa/releases/download/android-latest/versa-android-1.0.9-arm64-v8a.apk)** · [发布页](https://github.com/Liuyu0320/Versa/releases/tag/android-latest) |
 | **Android 手机端（全架构通用）** | `versa-android-1.0.9-universal.apk` | 兼容老机型（32 位 + 64 位通用） | **[直接下载通用版 APK](https://github.com/Liuyu0320/Versa/releases/download/android-latest/versa-android-1.0.9-universal.apk)** |
+| **Android TV / 智能投影仪版（Android 6.0+）** | `versa-tv-*-arm64-v8a.apk` / `universal.apk` | 专为电视与极米/坚果/当贝等智能投影仪打造：影院流媒体大海报界面、暗场高对比与安全区过扫校准、TVbox 全源聚合与卡顿一键秒切、跨平台全局搜索与国内免代理更新 | **[前往 TV 发布页下载](https://github.com/Liuyu0320/Versa/releases/tag/tv-latest)** |
+| **老旧电视 / 投影仪兼容版（Android 5.1 / API 22）** | `versa-tv-api22-*-armeabi-v7a.apk` / `universal.apk` | 独立包名 `com.versa.tv.legacy`，默认开启低配省内存流畅模式，适配老旧电视盒子与投影仪 | **[前往 TV 发布页下载](https://github.com/Liuyu0320/Versa/releases/tag/tv-latest)** |
 | **Windows 桌面端** | `Versa.exe` | Windows 10 / 11 x64 单文件绿色运行，支持自动静默更新 | **[前往 Latest Release 下载](https://github.com/Liuyu0320/Versa/releases/latest)** |
 | **iOS / iPad 手机端** | `versa-ios-*-unsigned.ipa` | iOS 17.0+，支持 TrollStore / AltStore / SideStore / Sideloadly 侧载 | **[前往 iOS 发布页下载](https://github.com/Liuyu0320/Versa/releases/tag/ios-latest)** |
 
@@ -113,6 +115,31 @@ go build -ldflags "-H=windowsgui -X douyin/internal/app.BuildVersion=1.0.1" -o V
 ```
 
 仓库已配置 [.github/workflows/build-android-mobile.yml](.github/workflows/build-android-mobile.yml)，每次推送 `main` 或打 `v*` 标签都会自动构建并同步到 GitHub Releases。
+
+### Android TV / 智能投影仪版构建与特性
+
+电视 / 投影仪端位于 `tv/android`（Kotlin + Jetpack Compose for TV + Media3 ExoPlayer，通过 JNI 内嵌 Go 核心 `cmd/tvcore` → `libversa_tv_core.so`），同时提供 **标准版（Android 6.0+ / API 23+，`com.versa.tv`）** 与 **老设备兼容版（Android 5.1 / API 22，`com.versa.tv.legacy`）**：
+
+- **影院流媒体交互（参考 Apple TV / Jellyfin TV / 极米影院）**：全幅海报沉浸背景 + 左侧可折叠导航栏 + 顶部「全局搜索 / 切换平台 / 客厅时钟」沉浸顶栏 + 遥控器 D-pad 焦点放大与高对比白框光晕。
+- **投影仪与老电视专项适配**：内置「影院流光 / OLED·投影纯黑 / 暗场高对比」3 种暗场画布风格、4 档屏幕安全区（过扫/梯形校正边距）实时校准，以及专为 1–2 GB 老盒子与 API 22 老投影仪打造的省内存流畅模式。
+- **TVbox 智能全源聚合 & 卡顿一键秒切**：首次启动自动导入内置精选源并开启「全源聚合」；播放中静默后台预热备用线路，遇到缓冲卡顿或播放失败时自动弹出「一键换源（秒切）」，无缝保留当前集数与精确播放进度。
+- **跨平台全局搜索 & 手机/电脑协同**：支持电视 T9 九宫格、A–Z 键盘及手机扫码直接输入，默认跨平台并发检索并可按平台筛选；支持局域网桌面伴侣同步与国内免代理多镜像 OTA 自动更新。
+
+```bash
+# 构建标准版（Android 6.0+ / API 23+）并运行 JVM 单元测试
+./scripts/build-android-tv.sh --test --version 1.0.0 --out-dir dist-tv release
+
+# 构建老电视/投影仪兼容版（Android 5.1 / API 22）
+./scripts/build-android-tv.sh --api22 --version 1.0.0 --out-dir dist-tv release
+```
+
+```powershell
+# Windows 本地一键构建（支持 -Api22 切换 Android 5.1 兼容版）
+.\scripts\build-android-tv.ps1 -Variant release -Version 1.0.0 -RunTests
+.\scripts\build-android-tv.ps1 -Api22 -Variant release -Version 1.0.0
+```
+
+仓库已配置 [.github/workflows/build-android-tv.yml](.github/workflows/build-android-tv.yml)，推送 `main` 或手动触发即自动编译并同步 **标准版 + API 22 兼容版** 共 6 个架构 APK 至 `tv-latest` Release 与 `releases/android-tv.json`。
 
 ### iOS 手机 / iPad 版构建与侧载
 

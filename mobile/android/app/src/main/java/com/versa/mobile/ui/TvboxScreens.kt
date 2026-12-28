@@ -42,6 +42,7 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -155,6 +156,68 @@ fun TvboxSourcesPane(vm: MobileViewModel) {
                                     Text("手动添加")
                                 }
                             }
+                        }
+                    }
+                }
+
+                item("content-restrict-toggle") {
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = VersaColors.surfaceCard,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Row(
+                            Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            Column(Modifier.weight(1f)) {
+                                Text("内容限制", style = MaterialTheme.typography.titleSmall, color = VersaColors.text)
+                                Text(
+                                    "开启后筛除不展示成人色情内容（仅色情内容）；关闭后正常展示全部片源",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = VersaColors.textDim,
+                                )
+                            }
+                            Switch(
+                                checked = vm.settings.contentRestrict,
+                                onCheckedChange = { enabled ->
+                                    vm.updateSettings { it.copy(contentRestrict = enabled) }
+                                    vm.refreshSources()
+                                    vm.refreshLiveGroups()
+                                    vm.showToast(if (enabled) "已开启内容限制：将筛除成人色情内容" else "已关闭内容限制：将正常展示全部片源")
+                                },
+                            )
+                        }
+                    }
+                }
+
+                item("community-share-toggle") {
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = VersaColors.surfaceCard,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Row(
+                            Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            Column(Modifier.weight(1f)) {
+                                Text("自动收集公开片源与直播源", style = MaterialTheme.typography.titleSmall, color = VersaColors.text)
+                                Text(
+                                    "默认开启：您新添加的公开 TVBox 订阅与 M3U/TXT 直播源经隐私过滤后自动汇总给全体用户，可手动关闭",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = VersaColors.textDim,
+                                )
+                            }
+                            Switch(
+                                checked = vm.settings.shareTVSources,
+                                onCheckedChange = { enabled ->
+                                    vm.updateSettings { it.copy(shareTVSources = enabled) }
+                                    vm.showToast(if (enabled) "已开启社区片源自动收集" else "已关闭社区片源自动收集")
+                                },
+                            )
                         }
                     }
                 }

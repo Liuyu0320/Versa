@@ -2829,7 +2829,7 @@ class MobileViewModel(app: Application) : AndroidViewModel(app) {
 
     fun checkUpdate(silent: Boolean = false) {
         val c = client ?: return
-        if (update is UpdateUi.Checking || update is UpdateUi.Downloading) return
+        if (update is UpdateUi.Checking || update is UpdateUi.Downloading || update is UpdateUi.Ready) return
         if (!silent) update = UpdateUi.Checking
         updateJob?.cancel()
         updateJob = viewModelScope.launch {
@@ -2838,6 +2838,11 @@ class MobileViewModel(app: Application) : AndroidViewModel(app) {
                     val next = checked(res)
                     if (!silent || next is UpdateUi.Found) {
                         update = next
+                    }
+                    // Seamless update: silently pre-download & verify APK in the background
+                    // so the user only taps once to confirm installation.
+                    if (silent && next is UpdateUi.Found) {
+                        downloadUpdate(autoInstall = false)
                     }
                 }
                 .onFailure { e ->
@@ -2848,7 +2853,7 @@ class MobileViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun downloadUpdate() {
+    fun downloadUpdate(autoInstall: Boolean = true) {
         val c = client ?: return
         val u = update.release ?: return
         if (update is UpdateUi.Downloading) return
@@ -2856,15 +2861,27 @@ class MobileViewModel(app: Application) : AndroidViewModel(app) {
         updateJob?.cancel()
         updateJob = viewModelScope.launch {
             var d = runCatching { c.startUpdateDownload(u.asset) }
-                .getOrElse { update = UpdateUi.Failed("下载失败：" + errorOf(it).message, u); return@launch }
+                .getOrElse {
+                    update = if (autoInstall) UpdateUi.Failed("下载失败：" + errorOf(it).message, u) else UpdateUi.Found(u)
+                    return@launch
+                }
             while (true) {
                 update = downloadStep(u, d)
                 if (d.state != "downloading") break
                 delay(500)
                 d = runCatching { c.updateDownload() }
-                    .getOrElse { update = UpdateUi.Failed("下载失败：" + errorOf(it).message, u); return@launch }
+                    .getOrElse {
+                        update = if (autoInstall) UpdateUi.Failed("下载失败：" + errorOf(it).message, u) else UpdateUi.Found(u)
+                        return@launch
+                    }
             }
-            installUpdate()
+            if (update is UpdateUi.Ready) {
+                if (autoInstall) {
+                    installUpdate()
+                } else {
+                    showToast("新版本 v${u.latest} 已后台下载就绪，前往「设置 → 软件更新」一键安装")
+                }
+            }
         }
     }
 

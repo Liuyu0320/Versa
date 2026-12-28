@@ -21,9 +21,9 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: 'Version number (e.g. 1.0.2)'
+        description: 'Version number (e.g. 1.0.3)'
         required: false
-        default: '1.0.2'
+        default: '1.0.3'
       publish_prerelease:
         description: 'Publish IPA to rolling ios-latest prerelease for direct download'
         required: false
@@ -68,7 +68,7 @@ jobs:
             VER="${GITHUB_REF_NAME#v}"
           else
             VER="${{ inputs.version }}"
-            VER="${VER:-1.0.2}"
+            VER="${VER:-1.0.3}"
             VER="${VER#v}"
           fi
           echo "version=$VER" >> "$GITHUB_OUTPUT"
@@ -172,4 +172,67 @@ jobs:
                 --title "Versa iOS ${GITHUB_REF_NAME}" \
                 --notes "Versa iOS release ${GITHUB_REF_NAME}"
             fi
+          fi
+
+          python3 - "$GITHUB_WORKSPACE/dist-ios" "$VERSA_VERSION" "ios-latest" "$GITHUB_WORKSPACE/releases/ios.json" <<'PY'
+          import json, os, sys
+
+          dist_dir, ver, tag, out_path = sys.argv[1:5]
+          sums = {}
+          sums_file = os.path.join(dist_dir, "SHA256SUMS")
+          if os.path.isfile(sums_file):
+              with open(sums_file, "r", encoding="utf-8") as f:
+                  for line in f:
+                      parts = line.strip().split()
+                      if len(parts) >= 2:
+                          sums[parts[1].lstrip("*")] = parts[0].lower()
+
+          assets = {}
+          for name, sha in sorted(sums.items()):
+              p = os.path.join(dist_dir, name)
+              size = os.path.getsize(p) if os.path.isfile(p) else 0
+              assets[name] = {
+                  "sha256": sha,
+                  "size": size,
+                  "url": f"https://github.com/Liuyu0320/Versa/releases/download/{tag}/{name}",
+              }
+
+          mirrors = [
+              "https://edgeone.gh-proxy.org/",
+              "https://gh-proxy.com/",
+              "https://gh-proxy.org/",
+              "https://hk.gh-proxy.com/",
+              "https://ghproxy.cn/",
+              "https://wget.la/",
+              "https://ghproxy.net/",
+          ]
+          if os.path.isfile(out_path):
+              try:
+                  old = json.load(open(out_path, "r", encoding="utf-8"))
+                  if isinstance(old.get("mirrors"), list) and old["mirrors"]:
+                      mirrors = old["mirrors"]
+              except Exception:
+                  pass
+
+          manifest = {
+              "version": ver,
+              "tag": tag,
+              "notes": f"Versa iOS 版 v{ver} 已发布，支持国内免代理多镜像检测与侧载包更新。",
+              "mirrors": mirrors,
+              "assets": assets,
+          }
+          os.makedirs(os.path.dirname(out_path), exist_ok=True)
+          with open(out_path, "w", encoding="utf-8") as f:
+              json.dump(manifest, f, ensure_ascii=False, indent=2)
+              f.write("\n")
+          print(f"Wrote {out_path} for v{ver} ({len(assets)} assets)")
+          PY
+          gh release upload ios-latest releases/ios.json --clobber || true
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add releases/ios.json
+          if ! git diff --cached --quiet; then
+            git commit -m "chore(release): update iOS CDN manifest to v${VERSA_VERSION} [skip ci]"
+            git pull --rebase origin main || true
+            git push origin HEAD:main || true
           fi

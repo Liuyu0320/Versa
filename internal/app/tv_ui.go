@@ -1544,6 +1544,12 @@ func (a *app) tvChannelRows(c *ui.Context, row func(string, string, func())) {
 			a.tvToggleFilterAds()
 		}
 	})
+	row("片源内容限制", "开启后筛除并隐藏成人色情内容（仅色情内容）；关闭后正常展示全部片源", func() {
+		on := t.state.ContentRestricted()
+		if ui.Switch(c.Key("tv-set-content-restrict"), &on).Label(tl("片源内容限制开关")).Changed() {
+			a.tvToggleContentRestrict()
+		}
+	})
 }
 
 // tvAdvancedSettings renders MyTV's TMDB key & Android engine inside the
@@ -2060,6 +2066,17 @@ func (a *app) tvSubsPanel(c *ui.Context, t *tvApp) {
 				}
 			})
 			ui.Scroll(c.Key("tv-subs-body")).Shrink(1).MinHeight(0).TrackScroll(&t.subScroll).Gap(12).Children(func() {
+				ui.Row(c.Key("tv-subs-content-restrict")).Gap(10).Padding(10, 12).Radius(12).AlignItems(ui.Center).
+					Background(pal.hover).Border(1, pal.hairline).Children(func() {
+					ui.Column(c).Gap(2).Grow(1).Shrink(1).MinWidth(0).Children(func() {
+						ui.Text(c, tl("内容限制（过滤成人色情内容）")).FontSize(13).FontWeight(600).TextColor(pal.strong)
+						ui.Text(c, tl("开启后筛除不展示成人色情内容（仅色情内容）；关闭后正常展示全部片源")).FontSize(11.5).TextColor(pal.muted)
+					})
+					on := t.state.ContentRestricted()
+					if ui.Switch(c.Key("tv-subs-content-restrict-sw"), &on).Label(tl("内容限制开关")).Changed() {
+						a.tvToggleContentRestrict()
+					}
+				})
 				if len(t.state.Subscriptions) > 0 {
 					tvSectionLabel(c, "已聚合的片源（全部同时生效）")
 					ui.Column(c.Key("tv-subs-list")).Gap(6).Children(func() {

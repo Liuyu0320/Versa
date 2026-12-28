@@ -10,9 +10,9 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: 'Web UI version (e.g. 1.0.2)'
+        description: 'Web UI version (e.g. 1.0.3)'
         required: false
-        default: '1.0.2'
+        default: '1.0.3'
 
 permissions:
   contents: write
@@ -28,7 +28,7 @@ jobs:
       - name: Pack Web UI & Generate SHA-256 Manifest
         shell: bash
         env:
-          VER: ${{ inputs.version || '1.0.2' }}
+          VER: ${{ inputs.version || '1.0.3' }}
           REPO: ${{ github.repository }}
         run: |
           mkdir -p dist-webui
@@ -61,16 +61,39 @@ jobs:
                       "sha256": sha,
                   })
 
+          mirrors = [
+              "https://edgeone.gh-proxy.org/",
+              "https://gh-proxy.com/",
+              "https://gh-proxy.org/",
+              "https://hk.gh-proxy.com/",
+              "https://ghproxy.cn/",
+              "https://wget.la/",
+              "https://ghproxy.net/",
+          ]
+          repo_manifest = "releases/ios-webui.json"
+          if os.path.isfile(repo_manifest):
+              try:
+                  old = json.load(open(repo_manifest, "r", encoding="utf-8"))
+                  if isinstance(old.get("mirrors"), list) and old["mirrors"]:
+                      mirrors = old["mirrors"]
+              except Exception:
+                  pass
+
           manifest = {
               "version": ver,
               "buildId": build_id,
               "publishedAt": published_at,
               "notes": notes,
+              "mirrors": mirrors,
               "files": files,
           }
           manifest_path = os.path.join(out, "webui-manifest.json")
           with open(manifest_path, "w", encoding="utf-8") as f:
               json.dump(manifest, f, ensure_ascii=False, indent=2)
+          os.makedirs("releases", exist_ok=True)
+          with open(repo_manifest, "w", encoding="utf-8") as f:
+              json.dump(manifest, f, ensure_ascii=False, indent=2)
+              f.write("\n")
 
           zip_path = os.path.join(out, f"versa-ios-webui-{ver}.zip")
           with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED) as zf:
@@ -86,13 +109,21 @@ jobs:
       - name: Publish OTA Assets to GitHub Release (ios-latest)
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          VER: ${{ inputs.version || '1.0.2' }}
+          VER: ${{ inputs.version || '1.0.3' }}
         run: |
           if gh release view ios-latest >/dev/null 2>&1; then
-            gh release upload ios-latest dist-webui/* --clobber
+            gh release upload ios-latest dist-webui/* releases/ios-webui.json --clobber
           else
-            gh release create ios-latest dist-webui/* \
+            gh release create ios-latest dist-webui/* releases/ios-webui.json \
               --prerelease \
               --title "Versa iOS Dev (v${VER})" \
               --notes "Rolling Versa iOS build & OTA Web UI assets."
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add releases/ios-webui.json
+          if ! git diff --cached --quiet; then
+            git commit -m "chore(release): update iOS Web UI CDN manifest to ${VER} [skip ci]"
+            git pull --rebase origin main || true
+            git push origin HEAD:main || true
           fi

@@ -79,6 +79,17 @@ func legacyBuild(appVersion string) bool { return strings.HasSuffix(appVersion, 
 // "-mobile" suffix on its version name (e.g. "1.0.2-mobile").
 func mobileBuild(appVersion string) bool { return strings.HasSuffix(appVersion, "-mobile") }
 
+// versaTVBuild is the Versa Android TV / Projector package, identified by a
+// "-versatv" or "-versatv-api22" suffix on its version name.
+func versaTVBuild(appVersion string) bool {
+	return strings.HasSuffix(appVersion, "-versatv") || strings.HasSuffix(appVersion, "-versatv-api22")
+}
+
+// githubOTABuild reports whether appVersion updates from Liuyu0320/Versa GitHub Releases.
+func githubOTABuild(appVersion string) bool {
+	return mobileBuild(appVersion) || versaTVBuild(appVersion) || iosBuild(appVersion)
+}
+
 // iosBuild is the dedicated Versa iOS package, identified by a "-ios" suffix
 // on its version name (e.g. "1.0.2-ios").
 func iosBuild(appVersion string) bool { return strings.HasSuffix(appVersion, "-ios") }
@@ -89,6 +100,10 @@ func apkPrefix(appVersion string) string {
 		return "versa-ios-"
 	case mobileBuild(appVersion):
 		return "versa-android-"
+	case versaTVBuild(appVersion) && legacyBuild(appVersion):
+		return "versa-tv-api22-"
+	case versaTVBuild(appVersion):
+		return "versa-tv-"
 	case legacyBuild(appVersion):
 		return "mydouyin-tv-api22-"
 	default:
@@ -103,6 +118,20 @@ func assetSuffix(appVersion string) string {
 	return ".apk"
 }
 
+// assetMatchesVariant checks that asset belongs strictly to wantPrefix and does
+// not cross-match an "-api22-" legacy package against a standard prefix.
+func assetMatchesVariant(asset, wantPrefix string) bool {
+	if !strings.HasPrefix(asset, wantPrefix) {
+		return false
+	}
+	if !strings.HasSuffix(wantPrefix, "-api22-") {
+		legacyPrefix := strings.TrimSuffix(wantPrefix, "-") + "-api22-"
+		if strings.HasPrefix(asset, legacyPrefix) {
+			return false
+		}
+	}
+	return true
+}
 func tvPrefix(legacy bool) string {
 	if legacy {
 		return "mydouyin-tv-api22-"
@@ -254,9 +283,21 @@ func (c *Core) checkUpdate(r *http.Request) (any, error) {
 	}
 	current, _, _ := strings.Cut(c.cfg.AppVersion, "-")
 
-	// Versa Android phone builds update directly from Liuyu0320/Versa GitHub Releases.
-	if mobileBuild(c.cfg.AppVersion) {
-		plan, err := checkMobileGitHubUpdate(ctx, current, abis)
+	// Versa Android phone, Versa TV / Projector, and Versa iOS builds update
+	// directly from Liuyu0320/Versa GitHub Releases with domestic CDN manifest & mirror failover.
+	if githubOTABuild(c.cfg.AppVersion) {
+		var (
+			plan mobileUpdatePlan
+			err  error
+		)
+		switch {
+		case iosBuild(c.cfg.AppVersion):
+			plan, err = checkVersaIOSGitHubUpdate(ctx, current)
+		case versaTVBuild(c.cfg.AppVersion):
+			plan, err = checkVersaTVGitHubUpdate(ctx, current, legacyBuild(c.cfg.AppVersion), abis)
+		default:
+			plan, err = checkMobileGitHubUpdate(ctx, current, abis)
+		}
 		if err != nil {
 			return nil, ErrUpstream(fmt.Errorf("检查 GitHub 更新失败：%w", err))
 		}
@@ -350,14 +391,14 @@ func (c *Core) startDownload(r *http.Request) (any, error) {
 	sum, hasAsset := u.sums[body.Asset]
 	directURL := u.urls[body.Asset]
 	mirrors := append([]string(nil), u.mirrors...)
-	isMobile := mobileBuild(c.cfg.AppVersion)
+	isGitHubOTA := githubOTABuild(c.cfg.AppVersion)
 	hasProxy := strings.TrimSpace(c.env.settings.Get().ProxyURL) != ""
 	wantPrefix := apkPrefix(c.cfg.AppVersion)
-	if isMobile {
-		if !hasAsset || directURL == "" {
+	if isGitHubOTA {
+		if !hasAsset || directURL == "" || !assetMatchesVariant(body.Asset, wantPrefix) {
 			return nil, errBadRequest("先检查更新")
 		}
-	} else if sum == "" || !strings.HasPrefix(body.Asset, wantPrefix) {
+	} else if sum == "" || !assetMatchesVariant(body.Asset, wantPrefix) {
 		return nil, errBadRequest("先检查更新")
 	}
 	ctx, cancel := context.WithCancel(context.Background())
@@ -379,7 +420,7 @@ func (c *Core) startDownload(r *http.Request) (any, error) {
 			path string
 			err  error
 		)
-		if isMobile {
+		if isGitHubOTA {
 			candidates := buildMobileDownloadCandidates(directURL, sum, mirrors, hasProxy)
 			path, err = downloadAPKWithCandidates(ctx, c.updateDir(), dir, body.Asset, candidates, sum, report)
 		} else {

@@ -200,22 +200,49 @@ func (t *tvboxMode) config(ctx context.Context) (*tvbox.LoadedConfig, error) {
 	return cfg, nil
 }
 
-// loadAllSourcesConfig aggregates the built-in CineFlow source pack with every
-// other configured subscription concurrently, matching the desktop's 全源聚合.
+// loadAllSourcesConfig aggregates the built-in CineFlow source pack, compiled
+// community sources, live-fetched community sources/lives, and every other
+// configured subscription concurrently, matching the desktop's 全源聚合.
 func (t *tvboxMode) loadAllSourcesConfig(ctx context.Context, st tvbox.State) *tvbox.LoadedConfig {
 	var urls []string
 	seen := map[string]bool{strings.ToLower(tvbox.BuiltinCineFlowURL): true}
-	for _, s := range st.Subscriptions {
-		u := strings.TrimSpace(s.URL)
+	addURL := func(raw string) {
+		u := strings.TrimSpace(raw)
 		low := strings.ToLower(u)
 		if u == "" || tvbox.IsBuiltinAllSourcesURL(u) || seen[low] {
-			continue
+			return
 		}
 		seen[low] = true
 		urls = append(urls, u)
 	}
-	loaded := make([]*tvbox.LoadedConfig, len(urls)+1)
+	for _, s := range st.Subscriptions {
+		addURL(s.URL)
+	}
+	for _, u := range tvbox.EmbeddedCommunitySourceURLs() {
+		addURL(u)
+	}
+
+	communityLives := tvbox.EmbeddedCommunityLiveSources()
+	commCtx, commCancel := context.WithTimeout(ctx, 4*time.Second)
+	if m, err := tvbox.FetchCommunityManifest(commCtx); err == nil {
+		for _, item := range m.Sources {
+			addURL(item.URL)
+		}
+		for _, lv := range m.Lives {
+			name := strings.TrimSpace(lv.Name)
+			if name == "" {
+				name = "社区直播源"
+			}
+			communityLives = append(communityLives, tvbox.LiveSource{Name: name, URL: lv.URL})
+		}
+	}
+	commCancel()
+
+	loaded := make([]*tvbox.LoadedConfig, len(urls)+2)
 	loaded[0] = tvbox.BuiltinCineFlowConfig()
+	if len(communityLives) > 0 {
+		loaded[1] = &tvbox.LoadedConfig{Lives: communityLives}
+	}
 	if len(urls) > 0 {
 		lctx, cancel := context.WithTimeout(ctx, 12*time.Second)
 		defer cancel()
@@ -225,7 +252,7 @@ func (t *tvboxMode) loadAllSourcesConfig(ctx context.Context, st tvbox.State) *t
 			go func(idx int, subURL string) {
 				defer wg.Done()
 				if c, err := t.svc.LoadConfig(lctx, subURL, ""); err == nil && c != nil {
-					loaded[idx+1] = c
+					loaded[idx+2] = c
 				}
 			}(i, u)
 		}
@@ -267,10 +294,27 @@ func tvboxSites(cfg *tvbox.LoadedConfig) []tvbox.Site {
 	return out
 }
 
+func (t *tvboxMode) contentRestricted() bool {
+	if t.e == nil || t.e.settings == nil {
+		return true
+	}
+	return t.e.settings.Get().ContentRestrict
+}
+
+// sites returns cfg's usable sites, filtering adult/pornographic sites when
+// ContentRestrict is enabled.
+func (t *tvboxMode) sites(cfg *tvbox.LoadedConfig) []tvbox.Site {
+	sites := tvboxSites(cfg)
+	if t.contentRestricted() {
+		return tvbox.FilterAdultSites(sites)
+	}
+	return sites
+}
+
 // activeSite is the site 片库 shows: the one chosen last, else the first
 // visible one.
 func (t *tvboxMode) activeSite(cfg *tvbox.LoadedConfig) (tvbox.Site, bool) {
-	sites := tvboxSites(cfg)
+	sites := t.sites(cfg)
 	key := t.store.LoadState().ActiveSiteKey
 	for _, s := range sites {
 		if s.Key == key {
@@ -298,7 +342,7 @@ func (t *tvboxMode) site(ctx context.Context, key string) (tvbox.Site, error) {
 	if cfg == nil {
 		return tvbox.Site{}, errTVBoxNoSource()
 	}
-	for _, s := range tvboxSites(cfg) {
+	for _, s := range t.sites(cfg) {
 		if s.Key == key {
 			return s, nil
 		}
@@ -316,7 +360,7 @@ func (t *tvboxMode) searchSites(cfg *tvbox.LoadedConfig) []tvbox.Site {
 	if ok && active.CanSearch() {
 		out = append(out, active)
 	}
-	for _, s := range tvboxSites(cfg) {
+	for _, s := range t.sites(cfg) {
 		if len(out) >= tvboxSearchSites {
 			break
 		}
@@ -450,9 +494,13 @@ func (t *tvboxMode) vodCard(v tvbox.Vod) MediaCard {
 // vodCards are the items a TV can open: not a spider's login or config
 // action, which runs only on the desktop.
 func (t *tvboxMode) vodCards(items []tvbox.Vod, site tvbox.Site) []MediaCard {
+	restricted := t.contentRestricted()
 	out := make([]MediaCard, 0, len(items))
 	for _, v := range items {
 		if v.Action != "" {
+			continue
+		}
+		if restricted && tvbox.IsAdultVod(v) {
 			continue
 		}
 		if v.SiteKey == "" {
@@ -653,7 +701,7 @@ func (t *tvboxMode) libraryFeed(ctx context.Context, q FeedQuery) (FeedPage, err
 	if cfg == nil {
 		return FeedPage{}, errTVBoxNoSource()
 	}
-	sites := tvboxSites(cfg)
+	sites := t.sites(cfg)
 	if len(sites) == 0 {
 		if cfg.Diag.SkippedType3 > 0 {
 			return FeedPage{}, ErrNeedCompanion(tvboxNeedCompanion)
@@ -675,17 +723,21 @@ func (t *tvboxMode) libraryFeed(ctx context.Context, q FeedQuery) (FeedPage, err
 	if err != nil {
 		return FeedPage{}, err
 	}
+	cats := home.Categories
+	if t.contentRestricted() {
+		cats = tvbox.FilterAdultCategories(cats)
+	}
 	tid := q.Filter.Get("type")
-	if tid == "" && len(home.Items) == 0 && len(home.Categories) > 0 {
-		tid = home.Categories[0].ID
+	if tid == "" && len(home.Items) == 0 && len(cats) > 0 {
+		tid = cats[0].ID
 	}
 	var cat tvbox.Category
-	for _, c := range home.Categories {
+	for _, c := range cats {
 		if c.ID == tid {
 			cat = c
 		}
 	}
-	page := FeedPage{Filters: libraryFilters(sites, site, home, cat)}
+	page := FeedPage{Filters: libraryFilters(sites, site, home, cats, cat)}
 	if folder := q.Filter.Get("folder"); folder != "" {
 		tid = folder
 	} else if tid == "" {
@@ -718,7 +770,7 @@ func (t *tvboxMode) libraryFeed(ctx context.Context, q FeedQuery) (FeedPage, err
 	return page, nil
 }
 
-func libraryFilters(sites []tvbox.Site, site tvbox.Site, home *tvbox.HomeResult, cat tvbox.Category) []FilterGroup {
+func libraryFilters(sites []tvbox.Site, site tvbox.Site, home *tvbox.HomeResult, cats []tvbox.Category, cat tvbox.Category) []FilterGroup {
 	sg := FilterGroup{Key: "site", Label: "站点"}
 	for _, s := range sites {
 		if s.Hide == 0 || s.Key == site.Key {
@@ -729,7 +781,7 @@ func libraryFilters(sites []tvbox.Site, site tvbox.Site, home *tvbox.HomeResult,
 	if len(home.Items) > 0 {
 		tg.Options = append(tg.Options, FilterOption{Value: "", Label: "推荐"})
 	}
-	for _, c := range home.Categories {
+	for _, c := range cats {
 		tg.Options = append(tg.Options, FilterOption{Value: c.ID, Label: c.Name})
 	}
 	out := []FilterGroup{sg, tg}

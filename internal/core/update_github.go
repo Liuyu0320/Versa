@@ -59,6 +59,36 @@ var (
 		"https://raw.githubusercontent.com/Liuyu0320/Versa/main/releases/android-mobile.json",
 	}
 
+	// versaTVManifestURLs are raced CONCURRENTLY to fetch releases/android-tv.json
+	// for Versa TV / Projector (both standard API 23+ and legacy API 22 builds).
+	versaTVManifestURLs = []string{
+		"https://ghproxy.cn/https://raw.githubusercontent.com/Liuyu0320/Versa/main/releases/android-tv.json",
+		"https://wget.la/https://raw.githubusercontent.com/Liuyu0320/Versa/main/releases/android-tv.json",
+		"https://gh.nxnow.top/https://raw.githubusercontent.com/Liuyu0320/Versa/main/releases/android-tv.json",
+		"https://ghproxy.net/https://raw.githubusercontent.com/Liuyu0320/Versa/main/releases/android-tv.json",
+		"https://jsd.onmicrosoft.cn/gh/Liuyu0320/Versa@main/releases/android-tv.json",
+		"https://fastly.jsdelivr.net/gh/Liuyu0320/Versa@main/releases/android-tv.json",
+		"https://gcore.jsdelivr.net/gh/Liuyu0320/Versa@main/releases/android-tv.json",
+		"https://cdn.jsdelivr.net/gh/Liuyu0320/Versa@main/releases/android-tv.json",
+		"https://hk.gh-proxy.com/https://raw.githubusercontent.com/Liuyu0320/Versa/main/releases/android-tv.json",
+		"https://raw.githubusercontent.com/Liuyu0320/Versa/main/releases/android-tv.json",
+	}
+
+	// versaIOSManifestURLs are raced CONCURRENTLY to fetch releases/ios.json
+	// for Versa iOS (.ipa) sideload builds without requiring VPN in China mainland.
+	versaIOSManifestURLs = []string{
+		"https://ghproxy.cn/https://raw.githubusercontent.com/Liuyu0320/Versa/main/releases/ios.json",
+		"https://wget.la/https://raw.githubusercontent.com/Liuyu0320/Versa/main/releases/ios.json",
+		"https://gh.nxnow.top/https://raw.githubusercontent.com/Liuyu0320/Versa/main/releases/ios.json",
+		"https://ghproxy.net/https://raw.githubusercontent.com/Liuyu0320/Versa/main/releases/ios.json",
+		"https://jsd.onmicrosoft.cn/gh/Liuyu0320/Versa@main/releases/ios.json",
+		"https://fastly.jsdelivr.net/gh/Liuyu0320/Versa@main/releases/ios.json",
+		"https://gcore.jsdelivr.net/gh/Liuyu0320/Versa@main/releases/ios.json",
+		"https://cdn.jsdelivr.net/gh/Liuyu0320/Versa@main/releases/ios.json",
+		"https://hk.gh-proxy.com/https://raw.githubusercontent.com/Liuyu0320/Versa/main/releases/ios.json",
+		"https://raw.githubusercontent.com/Liuyu0320/Versa/main/releases/ios.json",
+	}
+
 	// Tunable thresholds for mirror stall/crawl failover (overridable in tests).
 	mobileDownloadStallTimeout = 20 * time.Second
 	mobileDownloadMinSpeedWait = 12 * time.Second
@@ -107,17 +137,107 @@ type mobileUpdatePlan struct {
 	mirrors []string          // optional hot-updated mirror prefixes from manifest
 }
 
+type githubOTAProfile struct {
+	prefix         string
+	ext            string
+	defaultTag     string
+	manifestURLs   []string
+	label          string
+	allowLoosePick bool
+}
+
+func mobileOTAProfile() githubOTAProfile {
+	return githubOTAProfile{
+		prefix:         "versa-android-",
+		ext:            ".apk",
+		defaultTag:     "android-latest",
+		manifestURLs:   versaManifestURLs,
+		label:          "安卓手机版",
+		allowLoosePick: true,
+	}
+}
+
+func versaTVOTAProfile(legacy bool) githubOTAProfile {
+	if legacy {
+		return githubOTAProfile{
+			prefix:         "versa-tv-api22-",
+			ext:            ".apk",
+			defaultTag:     "tv-latest",
+			manifestURLs:   versaTVManifestURLs,
+			label:          "电视/投影仪兼容版 (API 22)",
+			allowLoosePick: false,
+		}
+	}
+	return githubOTAProfile{
+		prefix:         "versa-tv-",
+		ext:            ".apk",
+		defaultTag:     "tv-latest",
+		manifestURLs:   versaTVManifestURLs,
+		label:          "电视/投影仪版",
+		allowLoosePick: false,
+	}
+}
+
+func versaIOSOTAProfile() githubOTAProfile {
+	return githubOTAProfile{
+		prefix:         "versa-ios-",
+		ext:            ".ipa",
+		defaultTag:     "ios-latest",
+		manifestURLs:   versaIOSManifestURLs,
+		label:          "iOS 版",
+		allowLoosePick: true,
+	}
+}
+
+func pickGitHubProfileAPK(assets map[string]string, version string, abis []string, p githubOTAProfile) string {
+	if p.ext == ".ipa" {
+		for _, candidate := range []string{
+			p.prefix + version + "-unsigned.ipa",
+			p.prefix + version + ".ipa",
+		} {
+			if _, ok := assets[candidate]; ok {
+				return candidate
+			}
+		}
+		for name := range assets {
+			if strings.HasSuffix(strings.ToLower(name), ".ipa") {
+				return name
+			}
+		}
+		return ""
+	}
+	if p.allowLoosePick {
+		return pickMobileGitHubAPK(assets, version, abis)
+	}
+	return pickAPKAsset(assets, version, p.prefix, abis)
+}
+
 // checkMobileGitHubUpdate checks for the newest Versa Android phone APK using
 // a China-mainland-friendly multi-channel strategy:
 //  1. Fast CDN manifest (jsDelivr / mirrors / raw) with hot-updatable mirror list.
 //  2. GitHub Releases REST API (also picks up manually uploaded releases).
 //  3. Rate-limit-free GitHub Web endpoints (direct + mirrored SHA256SUMS).
 func checkMobileGitHubUpdate(ctx context.Context, currentVersion string, abis []string) (mobileUpdatePlan, error) {
+	return checkGitHubProfileUpdate(ctx, currentVersion, abis, mobileOTAProfile())
+}
+
+// checkVersaTVGitHubUpdate checks for the newest Versa Android TV / Projector APK
+// (keeping standard API 23+ and legacy API 22 variants strictly isolated).
+func checkVersaTVGitHubUpdate(ctx context.Context, currentVersion string, legacy bool, abis []string) (mobileUpdatePlan, error) {
+	return checkGitHubProfileUpdate(ctx, currentVersion, abis, versaTVOTAProfile(legacy))
+}
+
+// checkVersaIOSGitHubUpdate checks for the newest Versa iOS IPA from Liuyu0320/Versa.
+func checkVersaIOSGitHubUpdate(ctx context.Context, currentVersion string) (mobileUpdatePlan, error) {
+	return checkGitHubProfileUpdate(ctx, currentVersion, nil, versaIOSOTAProfile())
+}
+
+func checkGitHubProfileUpdate(ctx context.Context, currentVersion string, abis []string, p githubOTAProfile) (mobileUpdatePlan, error) {
 	var best mobileUpdatePlan
 	var manifestMirrors []string
 
 	// Channel 1: CDN manifest (works directly in China mainland without VPN).
-	if mPlan, err := checkMobileCDNManifest(ctx, currentVersion, abis); err == nil && mPlan.latest != "" {
+	if mPlan, err := checkProfileCDNManifest(ctx, currentVersion, abis, p); err == nil && mPlan.latest != "" {
 		manifestMirrors = mPlan.mirrors
 		best = mPlan
 		// If CDN manifest already reports a newer version with SHA-256, return immediately!
@@ -136,13 +256,13 @@ func checkMobileGitHubUpdate(ctx context.Context, currentVersion string, abis []
 		defer fbCancel()
 	}
 	var ghErr error
-	if apiPlan, err := checkMobileGitHubAPI(fbCtx, currentVersion, abis); err == nil {
+	if apiPlan, err := checkProfileGitHubAPI(fbCtx, currentVersion, abis, p); err == nil {
 		if best.latest == "" || compareVersions(apiPlan.latest, best.latest) > 0 {
 			best = apiPlan
 		}
 	} else {
 		ghErr = err
-		if webPlan, webErr := checkMobileGitHubWeb(fbCtx, currentVersion, abis, manifestMirrors); webErr == nil {
+		if webPlan, webErr := checkProfileGitHubWeb(fbCtx, currentVersion, abis, manifestMirrors, p); webErr == nil {
 			if best.latest == "" || compareVersions(webPlan.latest, best.latest) > 0 {
 				best = webPlan
 			}
@@ -153,7 +273,7 @@ func checkMobileGitHubUpdate(ctx context.Context, currentVersion string, abis []
 		if ghErr != nil {
 			return mobileUpdatePlan{}, ghErr
 		}
-		return mobileUpdatePlan{}, errors.New("未在更新源找到手机版 APK 安装包")
+		return mobileUpdatePlan{}, fmt.Errorf("未在更新源找到%s APK 安装包", p.label)
 	}
 	if len(best.mirrors) == 0 && len(manifestMirrors) > 0 {
 		best.mirrors = manifestMirrors
@@ -161,9 +281,9 @@ func checkMobileGitHubUpdate(ctx context.Context, currentVersion string, abis []
 	return best, nil
 }
 
-func checkMobileCDNManifest(ctx context.Context, currentVersion string, abis []string) (mobileUpdatePlan, error) {
-	urls := make([]string, 0, len(versaManifestURLs))
-	for _, u := range versaManifestURLs {
+func checkProfileCDNManifest(ctx context.Context, currentVersion string, abis []string, p githubOTAProfile) (mobileUpdatePlan, error) {
+	urls := make([]string, 0, len(p.manifestURLs))
+	for _, u := range p.manifestURLs {
 		if s := strings.TrimSpace(u); s != "" {
 			urls = append(urls, s)
 		}
@@ -187,7 +307,7 @@ func checkMobileCDNManifest(ctx context.Context, currentVersion string, abis []s
 		wg.Add(1)
 		go func(target string) {
 			defer wg.Done()
-			plan, err := fetchOneMobileManifest(raceCtx, target, currentVersion, abis)
+			plan, err := fetchOneProfileManifest(raceCtx, target, currentVersion, abis, p)
 			ch <- probeRes{plan: plan, err: err}
 		}(rawURL)
 	}
@@ -212,7 +332,7 @@ func checkMobileCDNManifest(ctx context.Context, currentVersion string, abis []s
 	return mobileUpdatePlan{}, lastErr
 }
 
-func fetchOneMobileManifest(ctx context.Context, rawURL, currentVersion string, abis []string) (mobileUpdatePlan, error) {
+func fetchOneProfileManifest(ctx context.Context, rawURL, currentVersion string, abis []string, p githubOTAProfile) (mobileUpdatePlan, error) {
 	resp, err := directUpdateGet(ctx, rawURL, currentVersion)
 	if err != nil {
 		return mobileUpdatePlan{}, err
@@ -232,7 +352,7 @@ func fetchOneMobileManifest(ctx context.Context, rawURL, currentVersion string, 
 	urls := make(map[string]string, len(payload.Assets))
 	tag := strings.TrimSpace(payload.Tag)
 	if tag == "" {
-		tag = "android-latest"
+		tag = p.defaultTag
 	}
 	webBase := strings.TrimRight(versaGitHubWebBase, "/")
 	for name, info := range payload.Assets {
@@ -247,13 +367,13 @@ func fetchOneMobileManifest(ctx context.Context, rawURL, currentVersion string, 
 		}
 		urls[name] = u
 	}
-	asset := pickMobileGitHubAPK(sums, ver, abis)
+	asset := pickGitHubProfileAPK(sums, ver, abis, p)
 	if asset == "" {
 		return mobileUpdatePlan{}, errors.New("manifest has no matching ABI APK")
 	}
 	notes := strings.TrimSpace(payload.Notes)
 	if notes == "" {
-		notes = fmt.Sprintf("Versa 安卓手机版 v%s 已发布，点击即可下载并覆盖安装。", ver)
+		notes = fmt.Sprintf("Versa %s v%s 已发布，点击即可下载并覆盖安装。", p.label, ver)
 	}
 	return mobileUpdatePlan{
 		latest:  ver,
@@ -265,7 +385,7 @@ func fetchOneMobileManifest(ctx context.Context, rawURL, currentVersion string, 
 	}, nil
 }
 
-func checkMobileGitHubAPI(ctx context.Context, currentVersion string, abis []string) (mobileUpdatePlan, error) {
+func checkProfileGitHubAPI(ctx context.Context, currentVersion string, abis []string, p githubOTAProfile) (mobileUpdatePlan, error) {
 	apiURL := strings.TrimRight(versaGitHubAPIBase, "/") + "/repos/" + versaGitHubRepo + "/releases?per_page=10"
 	actx, cancel := context.WithTimeout(ctx, 8*time.Second)
 	defer cancel()
@@ -308,13 +428,13 @@ func checkMobileGitHubAPI(ctx context.Context, currentVersion string, abis []str
 			urls[name] = a.BrowserDownloadURL
 			if name == "SHA256SUMS" {
 				sumsURL = a.BrowserDownloadURL
-			} else if strings.HasSuffix(strings.ToLower(name), ".apk") {
+			} else if strings.HasSuffix(strings.ToLower(name), p.ext) {
 				sums[name] = "" // presence entry; hash populated from SHA256SUMS if available
 			}
 		}
 
-		ver := latestAPKVersion(sums, "versa-android-")
-		if ver == "" {
+		ver := latestAssetVersion(sums, p.prefix, p.ext)
+		if ver == "" && p.allowLoosePick {
 			if _, ok := parseVersion(rel.TagName); ok && len(sums) > 0 {
 				ver = strings.TrimPrefix(strings.TrimPrefix(strings.TrimSpace(rel.TagName), "v"), "V")
 				ver, _, _ = strings.Cut(ver, "-")
@@ -327,7 +447,7 @@ func checkMobileGitHubAPI(ctx context.Context, currentVersion string, abis []str
 			continue
 		}
 
-		asset := pickMobileGitHubAPK(sums, ver, abis)
+		asset := pickGitHubProfileAPK(sums, ver, abis, p)
 		if asset == "" {
 			continue
 		}
@@ -346,7 +466,7 @@ func checkMobileGitHubAPI(ctx context.Context, currentVersion string, abis []str
 	}
 
 	if best.latest == "" {
-		return mobileUpdatePlan{}, errors.New("GitHub Release 中暂无手机版 APK 安装包")
+		return mobileUpdatePlan{}, fmt.Errorf("GitHub Release 中暂无%s APK 安装包", p.label)
 	}
 
 	if bestSumsURL != "" {
@@ -364,26 +484,26 @@ func checkMobileGitHubAPI(ctx context.Context, currentVersion string, abis []str
 	return best, nil
 }
 
-// checkMobileGitHubWeb uses public GitHub web URLs (and mirror fallbacks for
+// checkProfileGitHubWeb uses public GitHub web URLs (and mirror fallbacks for
 // China-mainland users without VPN) with zero REST API rate limit.
-func checkMobileGitHubWeb(ctx context.Context, currentVersion string, abis []string, extraMirrors []string) (mobileUpdatePlan, error) {
+func checkProfileGitHubWeb(ctx context.Context, currentVersion string, abis []string, extraMirrors []string, p githubOTAProfile) (mobileUpdatePlan, error) {
 	webBase := strings.TrimRight(versaGitHubWebBase, "/")
 	var candidates []mobileUpdatePlan
 
-	// Candidate 1: android-latest SHA256SUMS (direct + mirrors)
-	if plan, err := fetchGitHubTagSumsWithMirrors(ctx, webBase, "android-latest", currentVersion, abis, extraMirrors); err == nil {
+	// Candidate 1: channel-specific latest tag SHA256SUMS (direct + mirrors)
+	if plan, err := fetchGitHubTagSumsWithMirrors(ctx, webBase, p.defaultTag, currentVersion, abis, extraMirrors, p); err == nil {
 		candidates = append(candidates, plan)
 	}
 
 	// Candidate 2: latest stable release tag via 302 redirect on /releases/latest
 	if tag, err := resolveGitHubLatestTag(ctx, webBase, currentVersion); err == nil && tag != "" {
-		if plan, err := fetchGitHubTagSumsWithMirrors(ctx, webBase, tag, currentVersion, abis, extraMirrors); err == nil {
+		if plan, err := fetchGitHubTagSumsWithMirrors(ctx, webBase, tag, currentVersion, abis, extraMirrors, p); err == nil {
 			candidates = append(candidates, plan)
 		} else if _, ok := parseVersion(tag); ok {
 			ver := strings.TrimPrefix(strings.TrimPrefix(tag, "v"), "V")
 			ver, _, _ = strings.Cut(ver, "-")
 			for _, suffix := range mobileABISuffixes(abis) {
-				name := fmt.Sprintf("versa-android-%s-%s.apk", ver, suffix)
+				name := fmt.Sprintf("%s%s-%s.apk", p.prefix, ver, suffix)
 				dlURL := fmt.Sprintf("%s/%s/releases/download/%s/%s", webBase, versaGitHubRepo, url.PathEscape(tag), name)
 				if headOK(ctx, dlURL, currentVersion) {
 					candidates = append(candidates, mobileUpdatePlan{
@@ -406,12 +526,12 @@ func checkMobileGitHubWeb(ctx context.Context, currentVersion string, abis []str
 		}
 	}
 	if best.latest == "" {
-		return mobileUpdatePlan{}, errors.New("未在 GitHub Releases 找到手机版安装包")
+		return mobileUpdatePlan{}, fmt.Errorf("未在 GitHub Releases 找到%s安装包", p.label)
 	}
 	return best, nil
 }
 
-func fetchGitHubTagSumsWithMirrors(ctx context.Context, webBase, tag, currentVersion string, abis []string, extraMirrors []string) (mobileUpdatePlan, error) {
+func fetchGitHubTagSumsWithMirrors(ctx context.Context, webBase, tag, currentVersion string, abis []string, extraMirrors []string, p githubOTAProfile) (mobileUpdatePlan, error) {
 	directSumsURL := fmt.Sprintf("%s/%s/releases/download/%s/SHA256SUMS", webBase, versaGitHubRepo, url.PathEscape(tag))
 	tryURLs := []string{directSumsURL}
 	if isPublicGitHubURL(directSumsURL) {
@@ -432,14 +552,14 @@ func fetchGitHubTagSumsWithMirrors(ctx context.Context, webBase, tag, currentVer
 		_ = resp.Body.Close()
 		cancel()
 
-		ver := latestAPKVersion(sums, "versa-android-")
+		ver := latestAssetVersion(sums, p.prefix, p.ext)
 		if ver == "" {
-			lastErr = errors.New("SHA256SUMS 中没有手机版 APK")
+			lastErr = fmt.Errorf("SHA256SUMS 中没有%s安装包", p.label)
 			continue
 		}
-		asset := pickMobileGitHubAPK(sums, ver, abis)
+		asset := pickGitHubProfileAPK(sums, ver, abis, p)
 		if asset == "" {
-			lastErr = errors.New("没有匹配当前手机架构的安装包")
+			lastErr = errors.New("没有匹配当前设备架构的安装包")
 			continue
 		}
 		urls := map[string]string{}
@@ -448,7 +568,7 @@ func fetchGitHubTagSumsWithMirrors(ctx context.Context, webBase, tag, currentVer
 		}
 		return mobileUpdatePlan{
 			latest: ver,
-			notes:  fmt.Sprintf("GitHub 已发布 Versa 安卓手机版 v%s，点击即可下载并覆盖安装。", ver),
+			notes:  fmt.Sprintf("GitHub 已发布 Versa %s v%s，点击即可下载并覆盖安装。", p.label, ver),
 			asset:  asset,
 			sums:   sums,
 			urls:   urls,

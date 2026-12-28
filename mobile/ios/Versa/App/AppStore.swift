@@ -235,6 +235,81 @@ final class AppStore {
             currentMode = firstVisible.id
         }
         await selectMode(currentMode)
+
+        // Android-parity startup: auto-bootstrap built-in + community TVBox sources on first launch,
+        // and silently check for Web UI / IPA updates in the background.
+        Task { await autoImportDefaultSourcesIfNeeded() }
+        Task { await silentStartupUpdateCheck() }
+    }
+
+    func autoImportDefaultSourcesIfNeeded() async {
+        guard let client else { return }
+        await refreshTVBoxSources()
+        let key = "Versa.tvboxAutoImportedV1"
+        guard tvboxSources.subscriptions.isEmpty, !UserDefaults.standard.bool(forKey: key) else { return }
+        UserDefaults.standard.set(true, forKey: key)
+        guard !tvboxPresets.isEmpty else { return }
+
+        let fastPresets = tvboxPresets
+            .filter { $0.url.lowercased().hasPrefix("builtin://") }
+            .sorted { a, _ in !a.url.lowercased().contains("all-sources") }
+        var fastAdded = 0
+        for p in fastPresets {
+            if (try? await client.addSource(TVSourceInput(kind: "sub", name: p.name, url: p.url))) != nil {
+                fastAdded += 1
+            }
+        }
+        if fastAdded > 0 {
+            await refreshTVBoxSources()
+            if currentMode == .tvbox {
+                await selectMode(.tvbox)
+            }
+        }
+        await importAllTVBoxPresets(silent: true)
+    }
+
+    func importAllTVBoxPresets(silent: Bool = false) async {
+        guard let client else { return }
+        if tvboxPresets.isEmpty {
+            await refreshTVBoxSources()
+        }
+        let installed = Set(tvboxSources.subscriptions.map { $0.url.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() })
+        let pending = tvboxPresets.filter { !installed.contains($0.url.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()) }
+        var okCount = 0
+        let nonAgg = pending.filter { $0.url.lowercased() != "builtin://all-sources" }
+        let agg = pending.first { $0.url.lowercased() == "builtin://all-sources" }
+        for p in nonAgg {
+            if (try? await client.addSource(TVSourceInput(kind: "sub", name: p.name, url: p.url))) != nil {
+                okCount += 1
+            }
+        }
+        if let agg {
+            if (try? await client.addSource(TVSourceInput(kind: "sub", name: agg.name, url: agg.url))) != nil {
+                okCount += 1
+            }
+        } else if let allSub = tvboxSources.subscriptions.first(where: { $0.url.lowercased() == "builtin://all-sources" }),
+                  tvboxSources.activeSubId != allSub.id {
+            try? await client.activateSource(id: allSub.id)
+        }
+        await refreshTVBoxSources()
+        if currentMode == .tvbox {
+            await selectMode(.tvbox)
+        }
+        if !silent {
+            showToast(okCount > 0 ? "已导入 \(okCount) 套片源并开启全源聚合" : "全部内置片源已就绪")
+        }
+    }
+
+    func silentStartupUpdateCheck() async {
+        // 1. Silent Web UI hot-update (seamless on next load / idle reload)
+        if let status = try? await RemoteUpdateManager.shared.checkForUpdates(),
+           status.webUIUpdateAvailable {
+            try? await RemoteUpdateManager.shared.applyWebUIUpdate()
+        }
+        // 2. Silent native IPA version check via Go core CDN manifest
+        if let client, let info = try? await client.checkUpdate(), info.newer {
+            updateInfo = info
+        }
     }
 
     func selectMode(_ mode: Mode) async {

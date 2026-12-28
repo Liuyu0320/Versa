@@ -15,6 +15,61 @@ struct TVBoxSourcesView: View {
 
     var body: some View {
         List {
+            Section {
+                Button {
+                    Task {
+                        isBusy = true
+                        await store.importAllTVBoxPresets(silent: false)
+                        isBusy = false
+                    }
+                } label: {
+                    Label("一键导入全部并开启全源聚合", systemImage: "sparkles")
+                }
+                .disabled(isBusy)
+
+                Toggle(isOn: Binding(
+                    get: { store.settings.contentRestrict },
+                    set: { enabled in
+                        var s = store.settings
+                        s.contentRestrict = enabled
+                        Task {
+                            await store.saveSettings(s)
+                            await store.refreshTVBoxSources()
+                            await store.refreshLiveGroups()
+                            store.showToast(enabled ? "已开启内容限制：将筛除成人色情内容" : "已关闭内容限制：将正常展示全部片源")
+                        }
+                    }
+                )) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("内容限制")
+                        Text("开启后筛除不展示成人色情内容（仅色情内容）；关闭后正常展示")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+
+                Toggle(isOn: Binding(
+                    get: { store.settings.shareTVSources },
+                    set: { enabled in
+                        var s = store.settings
+                        s.shareTVSources = enabled
+                        Task {
+                            await store.saveSettings(s)
+                            store.showToast(enabled ? "已开启社区片源自动收集" : "已关闭社区片源自动收集")
+                        }
+                    }
+                )) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("自动收集公开片源与直播源")
+                        Text("默认开启：自动隐私过滤并汇总给全体用户，可手动关闭")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+            } header: {
+                Text("智能片源聚合与社区共建")
+            }
+
             if !store.tvboxPresets.isEmpty {
                 Section("Versa 内置推荐源（一键导入）") {
                     ForEach(store.tvboxPresets) { preset in

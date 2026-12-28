@@ -551,7 +551,9 @@
       "live",
       "fanqie",
       "ximalaya"
-    ]
+    ],
+    "shareTVSources": true,
+    "contentRestrict": true
   },
   "startCoreConfig": {
     "deviceId": "android-tv-uuid",
@@ -587,6 +589,28 @@
     "total": 18145861,
     "path": "/data/user/0/dev.margbug.mydouyin.tv/cache/core/update/1/mydouyin-tv-0.2.91-arm64-v8a.apk",
     "error": ""
+  },
+  "tvPresetsResponse": {
+    "presets": [
+      {
+        "name": "全源聚合",
+        "url": "builtin://all-sources"
+      }
+    ]
+  },
+  "tvSourceAdded": {
+    "id": "sub-2",
+    "kind": "sub",
+    "name": "全源聚合"
+  },
+  "tvSourceInput": {
+    "kind": "sub",
+    "name": "全源聚合",
+    "url": "builtin://all-sources",
+    "type": "",
+    "username": "",
+    "password": "",
+    "token": ""
   },
   "tvUpdate": {
     "current": "0.2.90",

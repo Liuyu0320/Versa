@@ -358,6 +358,7 @@ type State struct {
 	Libraries         []RemoteLibrary     `json:"libraries,omitempty"`
 	TMDBKey           string              `json:"tmdbKey,omitempty"`
 	FilterAds         *bool               `json:"filterAds,omitempty"`
+	ContentRestrict   *bool               `json:"contentRestrict,omitempty"`
 	SearchHistory     []string            `json:"searchHistory,omitempty"`
 	SkipRules         map[string]SkipRule `json:"skipRules,omitempty"`
 	CompanionDir      string              `json:"companionDir,omitempty"`
@@ -373,6 +374,12 @@ type State struct {
 // AdsFiltered reports whether VOD HLS ad-segment filtering is enabled (default true).
 func (s State) AdsFiltered() bool {
 	return s.FilterAds == nil || *s.FilterAds
+}
+
+// ContentRestricted reports whether adult/pornographic content filtering is
+// enabled (default true). When true, only adult/pornographic content is hidden.
+func (s State) ContentRestricted() bool {
+	return s.ContentRestrict == nil || *s.ContentRestrict
 }
 
 // DiscoverCategory is one browsing shelf on the Discover page.

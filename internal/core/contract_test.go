@@ -317,6 +317,19 @@ func contractFixtures() map[string]any {
 			"engineUrl":     "",
 			"filterAds":     true,
 		},
+		"tvPresetsResponse": map[string]any{
+			"presets": []TVPreset{{Name: "全源聚合", URL: "builtin://all-sources"}},
+		},
+		"tvSourceInput": TVSourceInput{
+			Kind: "sub",
+			Name: "全源聚合",
+			URL:  "builtin://all-sources",
+		},
+		"tvSourceAdded": TVSourceAdded{
+			ID:   "sub-2",
+			Kind: "sub",
+			Name: "全源聚合",
+		},
 		"diskListing": map[string]any{
 			"entries": []map[string]any{
 				{"id": "remote:d1:/a.mp4", "cover": "", "name": "a.mp4", "path": "/a.mp4", "isDir": false, "size": 1024, "isVideo": true, "url": ""},
@@ -402,7 +415,7 @@ func TestCoreBridgeJNIExportsMatchKotlinAndBuildScript(t *testing.T) {
 	if err != nil {
 		t.Fatalf("read cmd/tvcore/main.go: %v", err)
 	}
-	ktSrc, err := os.ReadFile(filepath.Join("..", "..", "tv", "android", "app", "src", "main", "java", "dev", "margbug", "mydouyin", "tv", "core", "CoreBridge.kt"))
+	ktSrc, err := os.ReadFile(filepath.Join("..", "..", "tv", "android", "app", "src", "main", "java", "com", "versa", "tv", "core", "CoreBridge.kt"))
 	if err != nil {
 		t.Fatalf("read CoreBridge.kt: %v", err)
 	}
@@ -411,7 +424,7 @@ func TestCoreBridgeJNIExportsMatchKotlinAndBuildScript(t *testing.T) {
 		t.Fatalf("read scripts/build-android-tv-core.sh: %v", err)
 	}
 
-	prefix := "Java_dev_margbug_mydouyin_tv_core_CoreBridge_"
+	prefix := "Java_com_versa_tv_core_CoreBridge_"
 	goSyms := extractMatches(string(goSrc), `//export\s+`+prefix+`(\w+)`)
 	ktSyms := extractMatches(string(ktSrc), `external\s+fun\s+(\w+)\s*\(`)
 	shSyms := extractMatches(string(shSrc), prefix+`(\w+)`)
@@ -434,7 +447,7 @@ func TestCoreRoutesCoverKotlinClientPaths(t *testing.T) {
 	if err != nil {
 		t.Fatalf("read server.go: %v", err)
 	}
-	ktSrc, err := os.ReadFile(filepath.Join("..", "..", "tv", "android", "app", "src", "main", "java", "dev", "margbug", "mydouyin", "tv", "core", "CoreClient.kt"))
+	ktSrc, err := os.ReadFile(filepath.Join("..", "..", "tv", "android", "app", "src", "main", "java", "com", "versa", "tv", "core", "CoreClient.kt"))
 	if err != nil {
 		t.Fatalf("read CoreClient.kt: %v", err)
 	}
@@ -509,15 +522,15 @@ func TestCoreRoutesCoverKotlinClientPaths(t *testing.T) {
 // model introduced in Models.kt and referenced by CoreClient.kt is also covered
 // by ContractJsonTest.kt (preventing silent Go/Kotlin contract drift).
 func TestContractFixturesCoverCoreClientModels(t *testing.T) {
-	modelsSrc, err := os.ReadFile(filepath.Join("..", "..", "tv", "android", "app", "src", "main", "java", "dev", "margbug", "mydouyin", "tv", "core", "Models.kt"))
+	modelsSrc, err := os.ReadFile(filepath.Join("..", "..", "tv", "android", "app", "src", "main", "java", "com", "versa", "tv", "core", "Models.kt"))
 	if err != nil {
 		t.Fatalf("read Models.kt: %v", err)
 	}
-	clientSrc, err := os.ReadFile(filepath.Join("..", "..", "tv", "android", "app", "src", "main", "java", "dev", "margbug", "mydouyin", "tv", "core", "CoreClient.kt"))
+	clientSrc, err := os.ReadFile(filepath.Join("..", "..", "tv", "android", "app", "src", "main", "java", "com", "versa", "tv", "core", "CoreClient.kt"))
 	if err != nil {
 		t.Fatalf("read CoreClient.kt: %v", err)
 	}
-	testSrc, err := os.ReadFile(filepath.Join("..", "..", "tv", "android", "app", "src", "test", "java", "dev", "margbug", "mydouyin", "tv", "core", "ContractJsonTest.kt"))
+	testSrc, err := os.ReadFile(filepath.Join("..", "..", "tv", "android", "app", "src", "test", "java", "com", "versa", "tv", "core", "ContractJsonTest.kt"))
 	if err != nil {
 		t.Fatalf("read ContractJsonTest.kt: %v", err)
 	}
@@ -548,7 +561,7 @@ func TestCoreEventsMatchKotlinParser(t *testing.T) {
 	if err != nil {
 		t.Fatalf("read events.go: %v", err)
 	}
-	ktSrc, err := os.ReadFile(filepath.Join("..", "..", "tv", "android", "app", "src", "main", "java", "dev", "margbug", "mydouyin", "tv", "core", "Events.kt"))
+	ktSrc, err := os.ReadFile(filepath.Join("..", "..", "tv", "android", "app", "src", "main", "java", "com", "versa", "tv", "core", "Events.kt"))
 	if err != nil {
 		t.Fatalf("read Events.kt: %v", err)
 	}
