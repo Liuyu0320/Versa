@@ -1,29 +1,17 @@
 {
-  "updatedAt": "2026-12-22T00:00:00Z",
+  "updatedAt": "2026-12-28T12:52:40Z",
   "sources": [
     {
       "name": "摸鱼主线",
-      "url": "https://6800.kstore.vip/fish.json"
-    },
-    {
-      "name": "太阳主线",
-      "url": "https://9877.kstore.space/sun.json"
-    },
-    {
-      "name": "饭太硬",
-      "url": "http://www.饭太硬.cc/tv"
-    },
-    {
-      "name": "肥猫",
-      "url": "http://肥猫.net/tv"
-    },
-    {
-      "name": "饭太硬备用",
-      "url": "https://fty.888484.xyz/tv"
+      "url": "https://6800.kstore.vip/fish.json",
+      "verifiedAt": "2026-12-28T12:52:40Z",
+      "siteCount": 100
     },
     {
       "name": "Clun 聚合",
-      "url": "https://clun.top/fun.json"
+      "url": "https://clun.top/fun.json",
+      "verifiedAt": "2026-12-28T12:52:40Z",
+      "siteCount": 87
     }
   ]
 }
