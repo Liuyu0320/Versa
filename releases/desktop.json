@@ -3,16 +3,16 @@
   "tag": "v1.0.4",
   "notes": "feat(release): unify cross-platform silent OTA updates, community source/live curation, and adult content restriction",
   "mirrors": [
-    "https://edgeone.gh-proxy.org/",
     "https://gh-proxy.com/",
     "https://gh-proxy.org/",
-    "https://hk.gh-proxy.com/",
     "https://tvv.tw/",
+    "https://edgeone.gh-proxy.org/",
+    "https://hk.gh-proxy.com/",
     "https://gh.ddlc.top/",
-    "https://ghproxy.net/",
     "https://gh.dpik.top/",
     "https://ghfile.geekertao.top/",
-    "https://wget.la/"
+    "https://gh.nxnow.top/",
+    "https://ghproxy.net/"
   ],
   "assets": {
     "Versa.exe": {
@@ -22,4 +22,3 @@
     }
   }
 }
-
