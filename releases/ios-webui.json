@@ -1,8 +1,8 @@
 {
-  "version": "1.0.2",
-  "buildId": "1.0.2+bundled",
-  "publishedAt": "2026-12-28T00:00:00Z",
-  "notes": "Versa iOS Web UI 支持国内免代理多镜像后台静默热更新。",
+  "version": "1.0.3",
+  "buildId": "1.0.3+c549529",
+  "publishedAt": "2026-12-28T02:28:25Z",
+  "notes": "feat(release): unify cross-platform silent OTA updates, community source/live curation, and adult content restriction",
   "mirrors": [
     "https://edgeone.gh-proxy.org/",
     "https://gh-proxy.com/",
@@ -15,5 +15,21 @@
     "https://ghfile.geekertao.top/",
     "https://wget.la/"
   ],
-  "files": []
+  "files": [
+    {
+      "path": "index.html",
+      "url": "https://github.com/Liuyu0320/Versa/releases/download/ios-latest/webui-index.html",
+      "sha256": "b39cff449a7af6afc87d8219fae418ed81c3b7ab6eb59ebd3bc3c1a41dc1c771"
+    },
+    {
+      "path": "styles.css",
+      "url": "https://github.com/Liuyu0320/Versa/releases/download/ios-latest/webui-styles.css",
+      "sha256": "2625d81179d50dfb78a016deb9839a094400548a1b712c033704b49af061746c"
+    },
+    {
+      "path": "app.js",
+      "url": "https://github.com/Liuyu0320/Versa/releases/download/ios-latest/webui-app.js",
+      "sha256": "d419a7795694c7f17ee2bdd8ffba8f8cfa283696aa4c738231d0f8e7bce656cc"
+    }
+  ]
 }
