@@ -4,12 +4,12 @@
   "publishedAt": "2026-12-28T02:28:25Z",
   "notes": "feat(release): unify cross-platform silent OTA updates, community source/live curation, and adult content restriction",
   "mirrors": [
-    "https://tvv.tw/",
-    "https://gh.dpik.top/",
     "https://gh-proxy.com/",
+    "https://gh-proxy.org/",
     "https://edgeone.gh-proxy.org/",
     "https://hk.gh-proxy.com/",
-    "https://gh-proxy.org/",
+    "https://ghfile.geekertao.top/",
+    "https://gh.dpik.top/",
     "https://ghproxy.net/",
     "https://wget.la/",
     "https://gh.nxnow.top/"
