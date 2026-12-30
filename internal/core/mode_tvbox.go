@@ -74,6 +74,7 @@ type tvboxMode struct {
 
 type tvboxSiteHealth struct {
 	alive     bool
+	isAdult   bool
 	score     int
 	latencyMs int64
 	at        time.Time
@@ -343,6 +344,7 @@ func (t *tvboxMode) recordSiteHealth(siteKey string, res *tvbox.HomeResult, err 
 	h := tvboxSiteHealth{at: time.Now(), latencyMs: latencyMs}
 	if err == nil && res != nil && (len(res.Items) > 0 || len(res.Categories) > 0) {
 		h.alive = true
+		h.isAdult = tvbox.IsAdultHomeResult(res)
 		speedPts := 45 - int(latencyMs/100)
 		if speedPts < 5 {
 			speedPts = 5
@@ -412,11 +414,18 @@ func (t *tvboxMode) sites(cfg *tvbox.LoadedConfig) []tvbox.Site {
 	if len(health) == 0 {
 		return sites
 	}
-	// Filter out sites confirmed unreachable (unless every probed site failed).
+	// Filter out sites confirmed unreachable, and (when ContentRestrict is ON)
+	// sites whose fetched HomeResult was dynamically detected as adult/pornographic.
+	restricted := t.contentRestricted()
 	filtered := make([]tvbox.Site, 0, len(sites))
 	for _, s := range sites {
-		if h, ok := health[s.Key]; ok && !h.alive {
-			continue
+		if h, ok := health[s.Key]; ok {
+			if !h.alive {
+				continue
+			}
+			if restricted && h.isAdult {
+				continue
+			}
 		}
 		filtered = append(filtered, s)
 	}
@@ -832,6 +841,9 @@ func (t *tvboxMode) discoverFeed(ctx context.Context) (FeedPage, error) {
 			go func(idx int, site tvbox.Site) {
 				defer hwg.Done()
 				if h, err := t.home(hctx, site); err == nil && h != nil && len(h.Items) > 0 {
+					if t.contentRestricted() && tvbox.IsAdultHomeResult(h) {
+						return
+					}
 					cards := t.vodCardsFiltered(h.Items, site, h.Categories)
 					// Prefer cards with valid covers and higher ratings first within each bucket.
 					sort.SliceStable(cards, func(a, b int) bool {
@@ -997,7 +1009,12 @@ func (t *tvboxMode) libraryFeed(ctx context.Context, q FeedQuery) (FeedPage, err
 	homeCtx, homeCancel := context.WithTimeout(ctx, 7*time.Second)
 	home, err := t.home(homeCtx, site)
 	homeCancel()
-	// When no explicit site was forced (or on explicit refresh of a broken site) and the active site
+	if err == nil && t.contentRestricted() && tvbox.IsAdultHomeResult(home) {
+		err = errNotFound("当前站点属于内容限制范围")
+		home = nil
+		explicitSite = "" // auto-switch to a clean non-adult site below
+	}
+	// When no explicit site was forced (or on explicit refresh of a broken/adult site) and the active site
 	// fails or is empty, race up to 6 candidate sites in parallel so 片库 recovers in <=8s.
 	if (explicitSite == "" || forceRefresh) && (err != nil || home == nil || (len(home.Categories) == 0 && len(home.Items) == 0)) {
 		var cands []tvbox.Site
@@ -1029,6 +1046,9 @@ func (t *tvboxMode) libraryFeed(ctx context.Context, q FeedQuery) (FeedPage, err
 					defer wg.Done()
 					h, herr := t.home(raceCtx, s)
 					if herr == nil && h != nil && (len(h.Categories) > 0 || len(h.Items) > 0) {
+						if t.contentRestricted() && tvbox.IsAdultHomeResult(h) {
+							return
+						}
 						select {
 						case ch <- homePick{site: s, home: h}:
 						default:

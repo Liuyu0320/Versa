@@ -13,6 +13,13 @@ func TestAdultContentFilterPrecision(t *testing.T) {
 		{Key: "s4", Name: "18+ HD Porn", API: "https://example.com/vod"},
 		{Key: "s5", Name: "麻豆传媒专区", API: "https://example.com/vod"},
 		{Key: "s6", Name: "里番动漫", API: "https://example.com/vod"},
+		{Key: "s7", Name: "美少女", API: "https://example.com/vod"},
+		{Key: "s8", Name: "香奶 | 采集", API: "https://example.com/vod"},
+		{Key: "s9", Name: "沙鱼 | 采集", API: "https://example.com/vod"},
+		{Key: "s10", Name: "番号 | 采集", API: "https://example.com/vod"},
+		{Key: "s11", Name: "155 | 采集", API: "https://example.com/vod"},
+		{Key: "s12", Name: "水机 | 采集", API: "https://example.com/vod"},
+		{Key: "s13", Name: "精品 | 采集", API: "https://example.com/vod"},
 	}
 	for _, s := range adultSites {
 		if !IsAdultSite(s) {
@@ -73,10 +80,30 @@ func TestAdultContentFilterPrecision(t *testing.T) {
 		{ID: "12", Title: "MD-0123 剧情", TypeName: "电影"},
 		{ID: "13", Title: "普通标题", TypeName: "韩国伦理"},
 		{ID: "14", Title: "动物福利纪录片", TypeName: "纪录片"},
+		{ID: "15", Title: "GANA-2866 マジ軟派", TypeName: "推荐"},
+		{ID: "16", Title: "最新网曝事件站长推荐", TypeName: "推荐"},
+		{ID: "17", Title: "国模遭猥琐眼镜摄影师", TypeName: "推荐"},
 	}
 	keptVods := FilterAdultVods(vods)
 	if len(keptVods) != 7 {
 		t.Fatalf("FilterAdultVods kept %d items (%+v), want 7", len(keptVods), keptVods)
+	}
+
+	// Dynamic content-based site classification: disguised adult site vs mainstream site with 1 adult tab.
+	disguisedAdultHome := &HomeResult{
+		Categories: []Category{{ID: "1", Name: "国产精品"}, {ID: "2", Name: "日本无码"}, {ID: "3", Name: "人妻熟女"}},
+	}
+	if !IsAdultHomeResult(disguisedAdultHome) {
+		t.Fatal("expected disguised adult HomeResult to be detected as adult")
+	}
+	mainstreamHome := &HomeResult{
+		Categories: []Category{
+			{ID: "1", Name: "电影"}, {ID: "2", Name: "连续剧"}, {ID: "3", Name: "综艺"},
+			{ID: "4", Name: "动漫"}, {ID: "5", Name: "伦理片"}, {ID: "6", Name: "动作片"},
+		},
+	}
+	if IsAdultHomeResult(mainstreamHome) {
+		t.Fatal("unexpected false positive: mainstream site with 1 adult tab flagged as adult site")
 	}
 
 	// Live groups & channels.
