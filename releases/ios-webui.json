@@ -1,8 +1,8 @@
 {
   "version": "1.0.3",
-  "buildId": "1.0.3+c549529",
-  "publishedAt": "2026-12-28T02:28:25Z",
-  "notes": "feat(release): unify cross-platform silent OTA updates, community source/live curation, and adult content restriction",
+  "buildId": "1.0.3+5684b59",
+  "publishedAt": "2026-12-30T06:05:45Z",
+  "notes": "chore(repo): align CI workflows, build scripts, OTA manifest, and README with TV v1.3.0",
   "mirrors": [
     "https://gh-proxy.com/",
     "https://edgeone.gh-proxy.org/",
@@ -29,7 +29,7 @@
     {
       "path": "app.js",
       "url": "https://github.com/Liuyu0320/Versa/releases/download/ios-latest/webui-app.js",
-      "sha256": "d419a7795694c7f17ee2bdd8ffba8f8cfa283696aa4c738231d0f8e7bce656cc"
+      "sha256": "f64859279386cea6686108d807986b195fb7ae57491d910a51fec5e933f98d95"
     }
   ]
 }
