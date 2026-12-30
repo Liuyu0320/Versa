@@ -70,9 +70,12 @@ class CoreClient(
 
     /** URL of the core's image proxy for a remote cover (handles Referer, overseas proxy and HEIC). */
     fun imageUrl(url: String, source: Mode): String {
-        val parsed = url.toHttpUrlOrNullSafe() ?: return url
-        if (isCoreUrl(parsed)) return url
-        return v1("image").addQueryParameter("url", url).addQueryParameter("source", source.id).build().toString()
+        val trimmed = url.trim()
+        if (trimmed.isEmpty()) return ""
+        val normalized = if (trimmed.startsWith("//")) "https:$trimmed" else trimmed
+        val parsed = normalized.toHttpUrlOrNullSafe() ?: return normalized
+        if (isCoreUrl(parsed)) return normalized
+        return v1("image").addQueryParameter("url", normalized).addQueryParameter("source", source.id).build().toString()
     }
 
     // --- modes & browsing ---
@@ -286,11 +289,20 @@ class CoreClient(
         private val JSON = "application/json; charset=utf-8".toMediaType()
         private val EMPTY = ByteArray(0).toRequestBody(null)
 
-        fun defaultHttp(): OkHttpClient = OkHttpClient.Builder()
-            .connectTimeout(5, TimeUnit.SECONDS)
-            .readTimeout(45, TimeUnit.SECONDS)
-            .pingInterval(20, TimeUnit.SECONDS)
-            .build()
+        fun defaultHttp(): OkHttpClient {
+            // All API requests hit local loopback (127.0.0.1); OkHttp's default maxRequestsPerHost=5
+            // causes feed/detail/play calls to queue behind slow probes or WebSockets.
+            val dispatcher = okhttp3.Dispatcher().apply {
+                maxRequests = 64
+                maxRequestsPerHost = 32
+            }
+            return OkHttpClient.Builder()
+                .dispatcher(dispatcher)
+                .connectTimeout(5, TimeUnit.SECONDS)
+                .readTimeout(30, TimeUnit.SECONDS)
+                .pingInterval(20, TimeUnit.SECONDS)
+                .build()
+        }
 
         /** `filter` is one URL-encoded `k=v&...` string (contract §6). */
         fun encodeFilter(filter: Map<String, String>): String =

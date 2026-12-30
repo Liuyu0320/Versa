@@ -1,6 +1,11 @@
 package com.versa.tv.ui
 
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.Crossfade
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
@@ -27,9 +32,19 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -46,11 +61,16 @@ import com.versa.tv.core.MediaCard
 import com.versa.tv.core.Mode
 import com.versa.tv.core.Shelf
 import com.versa.tv.core.WebLoginSite
+import com.versa.tv.remote.RemoteState
 import androidx.compose.foundation.border
 import androidx.compose.foundation.shape.RoundedCornerShape
 import com.versa.tv.ui.theme.LocalAccent
 import com.versa.tv.ui.theme.LocalTvDisplay
 import com.versa.tv.ui.theme.TvColors
+import com.versa.tv.ui.theme.TvFeedSkeleton
+import com.versa.tv.ui.theme.TvMotion
+import com.versa.tv.ui.theme.horizontalFadingEdge
+import com.versa.tv.ui.theme.liquidGlass
 
 @OptIn(ExperimentalFoundationApi::class)
 private val ColumnPivot = PivotSpec(0.42f)
@@ -72,12 +92,22 @@ fun ChannelPane(vm: AppViewModel, tab: ChannelTab) {
 @Composable
 private fun FeedPane(vm: AppViewModel, tab: ChannelTab) {
     val key = vm.feedKey(vm.mode, tab.id)
-    val state = vm.feeds[key] ?: return StatusMessage("加载中…")
+    val state = vm.feeds[key] ?: return TvFeedSkeleton(vertical = vm.mode.vertical)
     when (val load = state.load) {
-        Load.Loading -> StatusMessage("加载中…")
+        Load.Loading -> TvFeedSkeleton(vertical = vm.mode.vertical)
         is Load.Failed -> ErrorPane(vm, load.error) { vm.reloadFeed() }
         is Load.Ready -> {
             val page = load.value
+            // Entering Douyin 推荐 immediately plays the first video ONCE (guarded in ViewModel so Back never loops!)
+            if (vm.mode == Mode.DOUYIN && tab.id == "recommend") {
+                val items = remember(page) { page.items.ifEmpty { page.shelves.flatMap { it.items } } }
+                LaunchedEffect(vm.douyinAutoPlayGen, items.firstOrNull()?.id) {
+                    val first = items.firstOrNull()
+                    if (first != null && vm.remote is RemoteState.Browse && vm.page == Page.FEED && vm.consumeDouyinAutoPlay()) {
+                        vm.openCard(first, items, key)
+                    }
+                }
+            }
             val asGrid = tab.kind == ChannelKind.GRID || tab.kind == ChannelKind.SHORT_FEED || tab.kind == ChannelKind.LIVE ||
                 page.shelves.isEmpty()
             if (asGrid) GridFeed(vm, key, tab, page, state) else ShelvesFeed(vm, key, page)
@@ -85,155 +115,228 @@ private fun FeedPane(vm: AppViewModel, tab: ChannelTab) {
     }
 }
 
-/** Cinema full-bleed poster backdrop behind the hero header; follows the debounced focused card. */
+/** Cinema full-bleed poster backdrop behind the hero header; defaults to the first recommendation immediately and tracks focus with a settle debounce. */
 @Composable
 fun HeroBackdrop(vm: AppViewModel) {
-    val hero = vm.hero ?: return
+    val rawHero = vm.activeFeedHeroCard() ?: return
+    var hero by remember { mutableStateOf(rawHero) }
+    LaunchedEffect(rawHero.source, rawHero.id) {
+        if (hero.source != rawHero.source || hero.id != rawHero.id) {
+            kotlinx.coroutines.delay(140L)
+            hero = rawHero
+        }
+    }
     val display = LocalTvDisplay.current
     val ground = display.groundColor
     val accent = LocalAccent.current
     val posterAlpha = when {
-        display.pureBlack -> 0.42f
-        display.highContrast -> 0.36f
-        else -> 0.62f
+        display.pureBlack -> 0.40f
+        display.highContrast -> 0.34f
+        display.isLight -> 0.44f
+        else -> 0.56f
     }
     val render: @Composable (MediaCard) -> Unit = { card ->
         Box(Modifier.fillMaxSize()) {
             Cover(
-                LocalCoverUrl.current(card),
-                Modifier.fillMaxWidth(0.76f).fillMaxHeight(0.74f).align(Alignment.TopEnd),
+                url = LocalCoverUrl.current(card),
+                modifier = Modifier
+                    .fillMaxWidth(0.78f)
+                    .fillMaxHeight(0.68f)
+                    .align(Alignment.TopEnd),
+                alignment = Alignment.TopCenter,
                 alpha = posterAlpha,
+                maxSizePx = 640,
             )
-            // Left cinema scrim ensures crystal-clear hero title legibility across the room.
+            // Single-pass GPU scrim replacing 3 stacked full-screen Boxes.
             Box(
-                Modifier.fillMaxSize().background(
-                    Brush.horizontalGradient(
-                        0.0f to ground,
-                        0.28f to ground,
-                        0.62f to ground.copy(alpha = 0.68f),
-                        1.0f to Color.Transparent,
-                    ),
-                ),
+                Modifier
+                    .fillMaxSize()
+                    .drawWithCache {
+                        val hScrim = Brush.horizontalGradient(
+                            0.0f to ground,
+                            0.24f to ground,
+                            0.58f to ground.copy(alpha = if (display.isLight) 0.55f else 0.58f),
+                            1.0f to Color.Transparent,
+                        )
+                        val vScrim = Brush.verticalGradient(
+                            0.0f to ground.copy(alpha = if (display.isLight) 0.28f else 0.32f),
+                            0.26f to Color.Transparent,
+                            0.58f to ground.copy(alpha = 0.90f),
+                            0.68f to ground,
+                        )
+                        val tintScrim = if (!display.pureBlack && !display.lowMemoryMode) {
+                            Brush.horizontalGradient(
+                                0.0f to accent.copy(alpha = 0.10f),
+                                0.42f to Color.Transparent,
+                            )
+                        } else null
+                        onDrawBehind {
+                            drawRect(hScrim)
+                            drawRect(vScrim)
+                            if (tintScrim != null) drawRect(tintScrim)
+                        }
+                    },
             )
-            // Bottom dissolve blends seamlessly into the poster shelves below.
-            Box(
-                Modifier.fillMaxSize().background(
-                    Brush.verticalGradient(
-                        0.0f to ground.copy(alpha = 0.35f),
-                        0.28f to Color.Transparent,
-                        0.64f to ground.copy(alpha = 0.94f),
-                        0.76f to ground,
-                    ),
-                ),
-            )
-            if (!display.pureBlack && !display.lowMemoryMode) {
-                Box(
-                    Modifier.fillMaxSize().background(
-                        Brush.horizontalGradient(
-                            0.0f to accent.copy(alpha = 0.12f),
-                            0.45f to Color.Transparent,
-                        ),
-                    ),
-                )
-            }
         }
     }
     if (display.lowMemoryMode) {
         render(hero)
     } else {
-        Crossfade(hero, label = "backdrop") { card -> render(card) }
+        Crossfade(hero, animationSpec = TvMotion.cinemaTween(TvMotion.HERO_CROSSFADE_MS), label = "backdrop") { card -> render(card) }
     }
 }
 
 @Composable
-private fun HeroHeader(vm: AppViewModel, card: MediaCard?) {
+private fun HeroHeader(vm: AppViewModel, fallbackCard: MediaCard?, cinemaShowcase: Boolean = false) {
+    val rawCard = vm.hero ?: fallbackCard
+    var card by remember { mutableStateOf(rawCard) }
+    LaunchedEffect(rawCard?.id) {
+        if (card == null || rawCard == null) {
+            card = rawCard
+        } else if (card?.id != rawCard.id) {
+            kotlinx.coroutines.delay(90L)
+            card = rawCard
+        }
+    }
     val accent = LocalAccent.current
     val display = LocalTvDisplay.current
-    Column(
-        Modifier.fillMaxWidth().height(152.dp).padding(top = 4.dp, end = 240.dp),
-        verticalArrangement = Arrangement.Bottom,
+    val stageHeight = if (cinemaShowcase) 226.dp else 126.dp
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .height(stageHeight)
+            .clipToBounds()
+            .padding(top = 4.dp, bottom = if (cinemaShowcase) 8.dp else 10.dp),
+        contentAlignment = Alignment.BottomStart,
     ) {
-        if (card == null) return@Column
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.padding(bottom = 6.dp),
-        ) {
-            Text(
-                vm.modeInfo(card.source).label,
-                style = MaterialTheme.typography.labelSmall,
-                color = Color.White,
-                modifier = Modifier
-                    .background(accent.copy(alpha = 0.34f), RoundedCornerShape(6.dp))
-                    .border(1.dp, accent.copy(alpha = 0.6f), RoundedCornerShape(6.dp))
-                    .padding(horizontal = 8.dp, vertical = 2.dp),
-            )
-            if (card.score.isNotEmpty()) {
-                Text(
-                    "★ ${card.score}",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = TvColors.gold,
-                    modifier = Modifier
-                        .background(Color(0xB80A0D16), RoundedCornerShape(6.dp))
-                        .padding(horizontal = 8.dp, vertical = 2.dp),
-                )
-            }
-            if (card.badge.isNotEmpty()) {
-                Text(
-                    card.badge,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = TvColors.text,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier
-                        .background(TvColors.glassSurface, RoundedCornerShape(6.dp))
-                        .padding(horizontal = 8.dp, vertical = 2.dp),
-                )
-            }
-            if (card.author.isNotEmpty()) {
-                Text(
-                    card.author,
-                    style = MaterialTheme.typography.labelMedium,
-                    color = display.dimTextColor,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-        }
-        Text(
-            card.title,
-            style = MaterialTheme.typography.headlineMedium,
-            color = TvColors.text,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-        if (card.subtitle.isNotEmpty()) {
-            Text(
-                card.subtitle,
-                style = MaterialTheme.typography.bodyMedium,
-                color = display.dimTextColor,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(top = 4.dp),
-            )
-        }
-        if (card.progressSec > 0) {
-            val verb = if (card.source == Mode.XIMALAYA) "听到" else "看到"
-            val epText = if (card.totalEpisodes > 0) " · 第 ${card.episode.coerceAtLeast(1)}/${card.totalEpisodes} 集" else ""
+        AnimatedContent(
+            targetState = card,
+            transitionSpec = {
+                if (display.lowMemoryMode) {
+                    fadeIn(TvMotion.cinemaTween(80)) togetherWith fadeOut(TvMotion.cinemaTween(60))
+                } else {
+                    (fadeIn(TvMotion.cinemaTween(220)) + slideInVertically(TvMotion.overlaySpring()) { 8 }) togetherWith
+                        fadeOut(TvMotion.cinemaTween(110))
+                }
+            },
+            contentKey = { it?.id ?: "none" },
+            label = "heroHeader",
+        ) { activeCard ->
+            if (activeCard == null) return@AnimatedContent
             Row(
-                Modifier.padding(top = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier.fillMaxSize(),
+                verticalAlignment = Alignment.Bottom,
+                horizontalArrangement = Arrangement.spacedBy(24.dp),
             ) {
-                Text(
-                    "▶ $verb ${formatTime(card.progressSec.toLong())}$epText",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = TvColors.text,
-                )
-                if (card.durationSec > 0) {
-                    val frac = (card.progressSec.toFloat() / card.durationSec.coerceAtLeast(1)).coerceIn(0f, 1f)
-                    Box(Modifier.width(120.dp).height(4.dp).background(Color(0x44FFFFFF), RoundedCornerShape(2.dp))) {
-                        Box(Modifier.fillMaxWidth(frac).height(4.dp).background(accent, RoundedCornerShape(2.dp)))
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(end = if (cinemaShowcase) 8.dp else 220.dp, bottom = if (cinemaShowcase) 8.dp else 0.dp),
+                    verticalArrangement = Arrangement.spacedBy(if (cinemaShowcase) 6.dp else 3.dp),
+                ) {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            desktopModeName(activeCard.source, vm.modeInfo(activeCard.source).label),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (display.isLight) display.textColor else Color.White,
+                            modifier = Modifier
+                                .liquidGlass(shape = RoundedCornerShape(8.dp), isLight = display.isLight, tint = accent)
+                                .padding(horizontal = 9.dp, vertical = 2.dp),
+                        )
+                        validRating(activeCard.score)?.let { rating ->
+                            Text(
+                                "★ $rating",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = if (display.isLight) Color(0xFFB45309) else TvColors.gold,
+                                modifier = Modifier
+                                    .background(if (display.isLight) Color(0x22F59E0B) else Color(0xB80A0D16), RoundedCornerShape(8.dp))
+                                    .padding(horizontal = 8.dp, vertical = 2.dp),
+                            )
+                        }
+                        if (activeCard.badge.isNotEmpty()) {
+                            Text(
+                                activeCard.badge,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = display.textColor,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier
+                                    .liquidGlass(shape = RoundedCornerShape(8.dp), isLight = display.isLight)
+                                    .padding(horizontal = 8.dp, vertical = 2.dp),
+                            )
+                        }
+                        if (activeCard.author.isNotEmpty() && activeCard.source != Mode.TVBOX) {
+                            Text(
+                                activeCard.author,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = display.dimTextColor,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                    Text(
+                        activeCard.title,
+                        style = if (cinemaShowcase) MaterialTheme.typography.headlineLarge else MaterialTheme.typography.headlineMedium,
+                        color = display.textColor,
+                        maxLines = if (cinemaShowcase) 2 else 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    if (activeCard.subtitle.isNotEmpty()) {
+                        Text(
+                            activeCard.subtitle,
+                            style = if (cinemaShowcase) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.bodySmall,
+                            color = display.dimTextColor,
+                            maxLines = if (cinemaShowcase) 2 else 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    if (activeCard.progressSec > 0) {
+                        val verb = if (activeCard.source == Mode.XIMALAYA) "听到" else "看到"
+                        val epText = if (activeCard.totalEpisodes > 0) " · 第 ${activeCard.episode.coerceAtLeast(1)}/${activeCard.totalEpisodes} 集" else ""
+                        Row(
+                            Modifier.padding(top = 2.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Text(
+                                "▶ $verb ${formatTime(activeCard.progressSec.toLong())}$epText",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = display.textColor,
+                            )
+                            if (activeCard.durationSec > 0) {
+                                val frac = (activeCard.progressSec.toFloat() / activeCard.durationSec.coerceAtLeast(1)).coerceIn(0f, 1f)
+                                Box(Modifier.width(110.dp).height(3.5.dp).background(display.glassBorderColor, RoundedCornerShape(2.dp))) {
+                                    Box(Modifier.fillMaxWidth(frac).height(3.5.dp).background(accent, RoundedCornerShape(2.dp)))
+                                }
+                            }
+                        }
+                    }
+                }
+                if (cinemaShowcase) {
+                    val coverUrl = LocalCoverUrl.current(activeCard)
+                    val isWide = activeCard.aspect == Aspect.LANDSCAPE
+                    val cardW = if (isWide) 288.dp else 140.dp
+                    val cardH = if (isWide) 162.dp else 202.dp
+                    Box(
+                        modifier = Modifier
+                            .padding(end = 10.dp, bottom = 4.dp)
+                            .width(cardW)
+                            .height(cardH)
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(display.surfaceColor)
+                            .border(1.2.dp, display.glassBorderColor, RoundedCornerShape(16.dp)),
+                    ) {
+                        Cover(
+                            url = coverUrl,
+                            modifier = Modifier.fillMaxSize(),
+                            contentScale = ContentScale.Crop,
+                            alignment = Alignment.TopCenter,
+                            maxSizePx = 480,
+                        )
                     }
                 }
             }
@@ -247,25 +350,42 @@ private fun HeroHeader(vm: AppViewModel, card: MediaCard?) {
 private fun ShelvesFeed(vm: AppViewModel, key: String, page: FeedPage) {
     val isTv = LocalIsTv.current
     val horizontal = !vm.mode.vertical
-    val continueRow = vm.history.valueOrNull?.filter { it.source == vm.mode && it.progressSec > 0 }.orEmpty()
-    val shelves = buildList {
-        if (horizontal && continueRow.isNotEmpty()) add(Shelf("continue", "继续观看", Aspect.LANDSCAPE, continueRow.take(20)))
-        addAll(page.shelves.filter { it.items.isNotEmpty() })
-        if (page.items.isNotEmpty()) add(Shelf("all", "全部", page.items.first().aspect, page.items))
+    val cinemaShowcase = isTv && horizontal && vm.mode == Mode.TVBOX
+    val shelves = remember(page) {
+        buildList {
+            // History / continue-watching now lives in the dedicated top-right History button.
+            addAll(
+                page.shelves.filter { sh ->
+                    sh.items.isNotEmpty() &&
+                        !sh.id.equals("history", ignoreCase = true) &&
+                        !sh.id.equals("continue", ignoreCase = true) &&
+                        !sh.title.contains("继续观看")
+                },
+            )
+            if (page.items.isNotEmpty()) add(Shelf("all", "全部", page.items.first().aspect, page.items))
+        }
     }
     if (shelves.isEmpty()) {
         StatusMessage("这里还没有内容")
         return
     }
     Column(Modifier.fillMaxSize()) {
-        if (isTv && horizontal) HeroHeader(vm, vm.hero ?: page.hero ?: shelves.firstOrNull()?.items?.firstOrNull())
+        if (isTv && horizontal) {
+            HeroHeader(
+                vm = vm,
+                fallbackCard = page.hero ?: shelves.firstOrNull()?.items?.firstOrNull(),
+                cinemaShowcase = cinemaShowcase,
+            )
+        }
         CompositionLocalProvider(LocalBringIntoViewSpec provides ColumnPivot) {
             LazyColumn(
                 Modifier.fillMaxSize().focusRestorer(),
-                contentPadding = PaddingValues(top = 12.dp, bottom = if (isTv) 120.dp else 20.dp),
-                verticalArrangement = Arrangement.spacedBy(20.dp),
+                contentPadding = PaddingValues(top = if (cinemaShowcase) 4.dp else 14.dp, bottom = if (isTv) 100.dp else 20.dp),
+                verticalArrangement = Arrangement.spacedBy(if (cinemaShowcase) 22.dp else 18.dp),
             ) {
-                itemsIndexed(shelves, key = { _, s -> s.id }) { row, shelf -> ShelfRow(vm, key, shelf, first = row == 0) }
+                itemsIndexed(shelves, key = { i, s -> "${s.id}#$i" }) { row, shelf ->
+                    ShelfRow(vm, key, shelf, first = row == 0, compactPoster = cinemaShowcase)
+                }
             }
         }
     }
@@ -273,25 +393,30 @@ private fun ShelvesFeed(vm: AppViewModel, key: String, page: FeedPage) {
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun ShelfRow(vm: AppViewModel, key: String, shelf: Shelf, first: Boolean) {
+private fun ShelfRow(vm: AppViewModel, key: String, shelf: Shelf, first: Boolean, compactPoster: Boolean = false) {
     val aspect = if (vm.mode.vertical && shelf.aspect == Aspect.LANDSCAPE) Aspect.VERTICAL else shelf.aspect
+    val cardW = if (compactPoster && aspect == Aspect.POSTER) 114.dp else cardWidth(aspect)
     Column {
         SectionTitle(shelf.title)
         CompositionLocalProvider(LocalBringIntoViewSpec provides RowPivot) {
             LazyRow(
-                Modifier.focusRestorer(),
+                Modifier.focusRestorer().horizontalFadingEdge(24.dp),
                 horizontalArrangement = Arrangement.spacedBy(16.dp),
-                contentPadding = PaddingValues(vertical = 10.dp, horizontal = 6.dp),
+                contentPadding = PaddingValues(vertical = if (compactPoster) 6.dp else 10.dp, horizontal = 14.dp),
             ) {
                 itemsIndexed(shelf.items, key = { i, c -> "${c.source.id}:${c.id}:$i" }) { i, card ->
                     val focusKey = "$key/${shelf.id}/${card.id}/$i"
                     MediaCardView(
                         card = card,
                         aspect = aspect,
+                        width = cardW,
                         onClick = { vm.openCard(card, shelf.items, if (shelf.id == "all") key else null) },
                         onFocused = { vm.onCardFocused(card, focusKey) },
                         restoreFocus = vm.restoreFocusKey == focusKey || (first && i == 0 && vm.restoreFocusKey == FOCUS_FIRST),
                         onRestored = { vm.restoreFocusKey = null },
+                        modifier = if (i == shelf.items.lastIndex) {
+                            Modifier.focusProperties { right = FocusRequester.Cancel }
+                        } else Modifier,
                     )
                 }
             }
@@ -303,7 +428,7 @@ private fun ShelfRow(vm: AppViewModel, key: String, shelf: Shelf, first: Boolean
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun GridFeed(vm: AppViewModel, key: String, tab: ChannelTab, page: FeedPage, state: FeedState) {
-    val items = page.items.ifEmpty { page.shelves.flatMap { it.items } }
+    val items = remember(page) { page.items.ifEmpty { page.shelves.flatMap { it.items } } }
     val aspect = when {
         vm.mode.vertical -> Aspect.VERTICAL
         items.isNotEmpty() -> items.first().aspect
@@ -313,14 +438,37 @@ private fun GridFeed(vm: AppViewModel, key: String, tab: ChannelTab, page: FeedP
     val mode = vm.mode
     Column(Modifier.fillMaxSize()) {
         if (page.filters.isNotEmpty()) {
-            Column(Modifier.padding(bottom = 8.dp).focusRestorer(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            val deadSites = vm.deadTvboxSites
+            Column(Modifier.padding(bottom = 4.dp).focusRestorer(), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 page.filters.forEach { group ->
+                    val rawOpts = group.options
+                    val filteredOpts = remember(rawOpts, deadSites, mode, group.key) {
+                        if (mode == Mode.TVBOX && group.key == "site" && deadSites.isNotEmpty()) {
+                            rawOpts.filterNot { it.value in deadSites }.ifEmpty { rawOpts }
+                        } else rawOpts
+                    }
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(group.label, style = MaterialTheme.typography.labelMedium, color = TvColors.textDim, modifier = Modifier.width(56.dp))
-                        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(vertical = 4.dp, horizontal = 4.dp)) {
-                            items(group.options, key = { it.value }) { opt ->
-                                val selected = (state.filter[group.key] ?: group.options.first().value) == opt.value
-                                PillButton(opt.label, { vm.setFilter(group.key, opt.value) }, selected = selected)
+                        Text(
+                            group.label,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = LocalTvDisplay.current.dimTextColor,
+                            modifier = Modifier.width(38.dp),
+                        )
+                        LazyRow(
+                            modifier = Modifier.weight(1f).horizontalFadingEdge(22.dp),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            contentPadding = PaddingValues(vertical = 2.dp, horizontal = 12.dp),
+                        ) {
+                            itemsIndexed(filteredOpts, key = { idx, opt -> "${opt.value}#$idx" }) { idx, opt ->
+                                val selected = (state.filter[group.key] ?: filteredOpts.first().value) == opt.value
+                                CompactFilterChip(
+                                    label = opt.label,
+                                    selected = selected,
+                                    onClick = { vm.setFilter(group.key, opt.value) },
+                                    modifier = if (idx == filteredOpts.lastIndex) {
+                                        Modifier.focusProperties { right = FocusRequester.Cancel }
+                                    } else Modifier,
+                                )
                             }
                         }
                     }
@@ -370,6 +518,8 @@ private fun GridFeed(vm: AppViewModel, key: String, tab: ChannelTab, page: FeedP
                 ) {
                     itemsIndexed(items, key = { i, c -> "${c.source.id}:${c.id}:$i" }) { i, card ->
                         val focusKey = "$key/grid/${card.id}/$i"
+                        val isRightEdge = (i % columns == columns - 1) || (i == items.lastIndex)
+                        val isBottomRow = i >= items.size - columns && !page.hasMore
                         MediaCardView(
                             card = card,
                             aspect = aspect,
@@ -381,10 +531,44 @@ private fun GridFeed(vm: AppViewModel, key: String, tab: ChannelTab, page: FeedP
                             },
                             restoreFocus = vm.restoreFocusKey == focusKey || (i == 0 && vm.restoreFocusKey == FOCUS_FIRST),
                             onRestored = { vm.restoreFocusKey = null },
+                            modifier = Modifier.focusProperties {
+                                if (isRightEdge) right = FocusRequester.Cancel
+                                if (isBottomRow) down = FocusRequester.Cancel
+                            },
                         )
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun CompactFilterChip(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val display = LocalTvDisplay.current
+    val accent = LocalAccent.current
+    TvSurface(
+        onClick = onClick,
+        modifier = modifier.height(28.dp),
+        shape = RoundedCornerShape(50),
+        container = if (selected) accent.copy(alpha = if (display.isLight) 0.18f else 0.30f) else display.surfaceColor,
+        focusedContainer = if (selected) accent.copy(alpha = 0.34f) else display.focusFillColor,
+    ) {
+        Box(
+            modifier = Modifier.fillMaxHeight().padding(horizontal = 11.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelMedium,
+                color = if (selected) accent else display.textColor,
+                maxLines = 1,
+            )
         }
     }
 }

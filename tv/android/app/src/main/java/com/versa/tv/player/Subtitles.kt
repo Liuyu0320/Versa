@@ -7,17 +7,28 @@ data class Cue(val startMs: Long, val endMs: Long, val lines: List<String>)
 object SubtitleParser {
     private val TIMING = Regex("""((?:\d+:)?\d{1,2}:\d{2}[.,]\d{1,3})\s*-->\s*((?:\d+:)?\d{1,2}:\d{2}[.,]\d{1,3})""")
     private val TAG = Regex("""<[^>]+>|\{\\[^}]*\}""")
+    private val BLANK_LINE = Regex("\n\\s*\n")
 
     fun parse(text: String): List<Cue> {
         val cues = ArrayList<Cue>()
-        val blocks = text.replace("\r\n", "\n").replace('\r', '\n').trimStart('\uFEFF').split(Regex("\n\\s*\n"))
+        val blocks = text.replace("\r\n", "\n").replace('\r', '\n').trimStart('\uFEFF').split(BLANK_LINE)
         for (block in blocks) {
             val lines = block.lines()
             val timingAt = lines.indexOfFirst { TIMING.containsMatchIn(it) }
             if (timingAt < 0) continue
             val m = TIMING.find(lines[timingAt]) ?: continue
             val body = lines.drop(timingAt + 1)
-                .map { it.replace(TAG, "").replace("&nbsp;", " ").replace("&amp;", "&").replace("&lt;", "<").replace("&gt;", ">").trim() }
+                .map {
+                    it.replace(TAG, "")
+                        .replace("&nbsp;", " ")
+                        .replace("&quot;", "\"")
+                        .replace("&#39;", "'")
+                        .replace("&apos;", "'")
+                        .replace("&lt;", "<")
+                        .replace("&gt;", ">")
+                        .replace("&amp;", "&")
+                        .trim()
+                }
                 .filter { it.isNotEmpty() }
             if (body.isEmpty()) continue
             cues += Cue(timestamp(m.groupValues[1]), timestamp(m.groupValues[2]), body)
@@ -42,18 +53,22 @@ class CueTrack(private val cues: List<Cue>, private val bilingual: Boolean) {
     /** Lines to show at [positionMs]; a bilingual track shows only its primary line when [showBoth] is off. */
     fun linesAt(positionMs: Long, showBoth: Boolean): List<String> {
         var i = starts.binarySearch(positionMs).let { if (it >= 0) it else -it - 2 }
+        if (i < 0) return emptyList()
         // Last cue starting at this exact time wins its slot; earlier ones may still overlap.
         while (i + 1 < starts.size && starts[i + 1] == positionMs) i++
-        val out = ArrayList<String>(2)
+        var out: ArrayList<String>? = null
         var j = i
         var scanned = 0
         while (j >= 0 && scanned < 8) {
             val c = cues[j]
-            if (positionMs < c.endMs) out.addAll(0, if (bilingual && !showBoth) c.lines.take(1) else c.lines)
+            if (positionMs < c.endMs) {
+                if (out == null) out = ArrayList(2)
+                out.addAll(0, if (bilingual && !showBoth) c.lines.take(1) else c.lines)
+            }
             j--
             scanned++
         }
-        return out
+        return out ?: emptyList()
     }
 
     val all: List<Cue> get() = cues

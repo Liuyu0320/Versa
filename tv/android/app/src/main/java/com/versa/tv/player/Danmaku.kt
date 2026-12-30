@@ -21,7 +21,7 @@ class DanmakuScheduler(
 ) {
     private data class Entry(val timeMs: Long, val item: DanmakuItem)
 
-    private var entries: List<Entry> = emptyList()
+    private val entries = ArrayList<Entry>()
     private val seen = HashSet<Pair<Long, String>>()
     private var cursor = 0
     private var lastPosMs = Long.MIN_VALUE
@@ -37,10 +37,18 @@ class DanmakuScheduler(
         set(value) {
             val v = value.coerceAtLeast(1)
             if (v == field) return
+            val old = field
             field = v
-            laneStart = LongArray(v) { Long.MIN_VALUE }
-            laneChars = IntArray(v)
-            fixedFreeAt = LongArray(v) { Long.MIN_VALUE }
+            val nextStart = LongArray(v) { Long.MIN_VALUE }
+            val nextChars = IntArray(v)
+            val nextFixed = LongArray(v) { Long.MIN_VALUE }
+            val keep = minOf(old, v)
+            laneStart.copyInto(nextStart, 0, 0, keep)
+            laneChars.copyInto(nextChars, 0, 0, keep)
+            fixedFreeAt.copyInto(nextFixed, 0, 0, keep)
+            laneStart = nextStart
+            laneChars = nextChars
+            fixedFreeAt = nextFixed
             active.removeAll { it.lane >= v }
         }
 
@@ -50,17 +58,28 @@ class DanmakuScheduler(
     fun add(items: List<DanmakuItem>) {
         val fresh = items.map { Entry((it.timeSec * 1000).toLong(), it) }.filter { seen.add(it.timeMs to it.item.text) }
         if (fresh.isEmpty()) return
-        entries = (entries + fresh).sortedBy { it.timeMs }
-        if (lastPosMs != Long.MIN_VALUE) cursor = firstAtOrAfter(lastPosMs + 1)
+        entries.addAll(fresh)
+        entries.sortBy { it.timeMs }
+        if (lastPosMs != Long.MIN_VALUE) cursor = firstAtOrAfter(lastPosMs)
     }
 
     /** Live danmaku have no media time; they enter at [nowMs] on the caller's clock. */
     fun pushLive(item: DanmakuItem, nowMs: Long) {
-        entries = entries + Entry(nowMs, item)
+        // Bound live buffer so active streams never leak RAM or do O(N^2) copies on Main thread.
+        if (cursor > 256) {
+            entries.subList(0, cursor).clear()
+            cursor = 0
+        }
+        if (entries.size >= MAX_LIVE_BUFFER) {
+            val drop = entries.size - MAX_LIVE_BUFFER + 1
+            entries.subList(0, drop).clear()
+            cursor = (cursor - drop).coerceAtLeast(0)
+        }
+        entries.add(Entry(nowMs, item))
     }
 
     fun clear() {
-        entries = emptyList()
+        entries.clear()
         seen.clear()
         reset(Long.MIN_VALUE)
     }
@@ -78,7 +97,7 @@ class DanmakuScheduler(
         }
         active.removeAll { posMs - it.startMs > if (it.kind == BulletKind.SCROLL) scrollMs else fixedMs }
         lastPosMs = posMs
-        return active.toList()
+        return if (active.isEmpty()) emptyList() else active.toList()
     }
 
     private fun place(e: Entry) {
@@ -134,6 +153,7 @@ class DanmakuScheduler(
 
     companion object {
         const val CATCH_UP_MS = 1_000L
+        const val MAX_LIVE_BUFFER = 512
 
         /** Bilibili modes 4/5 are bottom/top fixed; words are accepted too. */
         fun kindOf(mode: String): BulletKind = when (mode.lowercase()) {
@@ -142,12 +162,19 @@ class DanmakuScheduler(
             else -> BulletKind.SCROLL
         }
 
-        /** `16777215`, `#ffffff` or `ffffff` → opaque ARGB; anything else is white. */
+        /** `16777215`, `#ffffff`, `#fff`, `0xffffff` or `ffffff` → opaque ARGB; anything else is white. */
         fun colorOf(color: String): Long {
             val c = color.trim()
             val rgb = when {
                 c.isEmpty() -> 0xFFFFFF
-                c.startsWith("#") -> c.drop(1).toLongOrNull(16)
+                c.startsWith("#") -> {
+                    val hex = c.drop(1)
+                    if (hex.length == 3) {
+                        val expanded = buildString(6) { hex.forEach { append(it); append(it) } }
+                        expanded.toLongOrNull(16)
+                    } else hex.toLongOrNull(16)
+                }
+                c.startsWith("0x", ignoreCase = true) -> c.drop(2).toLongOrNull(16)
                 c.all { it.isDigit() } -> c.toLongOrNull()
                 else -> c.toLongOrNull(16)
             } ?: 0xFFFFFF

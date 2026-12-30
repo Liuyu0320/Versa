@@ -28,7 +28,17 @@ object CoverImages {
      * core's image proxy for JPEG instead.
      */
     fun loader(context: Context, client: CoreClient): ImageLoader {
+        // Dedicated Dispatcher & tighter readTimeout so slow/dead cover CDNs NEVER starve
+        // CoreClient API calls (/feed, /detail, /play) sharing 127.0.0.1.
+        val imageDispatcher = okhttp3.Dispatcher().apply {
+            maxRequests = 24
+            maxRequestsPerHost = 12
+        }
         val http = client.http.newBuilder()
+            .dispatcher(imageDispatcher)
+            .connectTimeout(5, java.util.concurrent.TimeUnit.SECONDS)
+            .readTimeout(15, java.util.concurrent.TimeUnit.SECONDS)
+            .retryOnConnectionFailure(true)
             .addInterceptor { chain ->
                 val req = chain.request()
                 if (client.isCoreUrl(req.url) && req.header("Accept") == null) {
@@ -38,24 +48,28 @@ object CoverImages {
                 }
             }
             .build()
+        @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+        val decodeDispatcher = kotlinx.coroutines.Dispatchers.IO.limitedParallelism(3)
         return ImageLoader.Builder(context)
             .components {
                 if (Build.VERSION.SDK_INT >= 28) add(HeifDecoder.Factory())
                 add(OkHttpNetworkFetcherFactory(callFactory = { http }))
             }
-            .memoryCache { MemoryCache.Builder().maxSizePercent(context, 0.15).build() }
+            .decoderCoroutineContext(decodeDispatcher)
+            .memoryCache { MemoryCache.Builder().maxSizePercent(context, 0.14).build() }
             .diskCache {
                 DiskCache.Builder()
                     .directory(context.cacheDir.resolve("covers").toOkioPath())
-                    .maxSizeBytes(192L * 1024 * 1024)
+                    .maxSizeBytes(128L * 1024 * 1024)
                     .build()
             }
-            .crossfade(true)
+            .crossfade(100)
             .build()
     }
 
     private val ACCEPT = if (Build.VERSION.SDK_INT >= 28) {
-        "image/avif,image/heic,image/heif,image/webp,image/jpeg,image/png,*/*;q=0.5"
+        // Avoid image/avif on TV boxes/emulators where software AV1 decoding stalls or fails.
+        "image/heic,image/heif,image/webp,image/jpeg,image/png,*/*;q=0.5"
     } else {
         "image/webp,image/jpeg,image/png;q=0.9"
     }

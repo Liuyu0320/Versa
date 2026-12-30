@@ -55,7 +55,7 @@ val UpdateUi.release: TvUpdate?
     }
 
 internal fun checked(r: TvUpdate): UpdateUi = when {
-    !r.newer -> UpdateUi.Latest(r.latest)
+    !r.newer -> UpdateUi.Latest(r.current.ifBlank { r.latest })
     r.asset.isEmpty() -> UpdateUi.Failed("新版本 ${r.latest} 没有适合这台设备的安装包")
     else -> UpdateUi.Found(r)
 }

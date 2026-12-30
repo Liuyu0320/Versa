@@ -171,4 +171,16 @@ class ModePickerTest {
         assertEquals(Mode.TIKTOK, mem.primaryMode(ModeGroup.SHORT_VIDEO, currentMode = Mode.HONGGUO, hidden = hidden))
         assertEquals(Mode.YOUTUBE, mem.primaryMode(ModeGroup.VIDEO_COMMUNITY, currentMode = Mode.HONGGUO, hidden = hidden))
     }
+
+    @Test
+    fun fourQuadrantModePickerWrapsCircularlyInAllFourDirections() {
+        val grid = modePickerFocusGrid(emptySet())
+        assertEquals(3, grid.size)
+        // Row 0: [DOUYIN, HONGGUO, TVBOX, BILI]
+        assertEquals(Mode.DOUYIN, modePickerWrapTarget(grid, Mode.BILI, com.versa.tv.remote.RemoteKey.RIGHT))
+        assertEquals(Mode.BILI, modePickerWrapTarget(grid, Mode.DOUYIN, com.versa.tv.remote.RemoteKey.LEFT))
+        // Vertical wrap: top row UP -> bottom row; bottom row DOWN -> top row.
+        assertEquals(Mode.LIVE, modePickerWrapTarget(grid, Mode.DOUYIN, com.versa.tv.remote.RemoteKey.UP))
+        assertEquals(Mode.DOUYIN, modePickerWrapTarget(grid, Mode.LIVE, com.versa.tv.remote.RemoteKey.DOWN))
+    }
 }

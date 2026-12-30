@@ -16,13 +16,14 @@ val keystore = Properties().apply {
 // for legacy TVs & projectors: its own application id (com.versa.tv.legacy), build
 // directory and Go core, and the last AndroidX/Media3/Coil releases supporting API 22.
 val api22 = providers.gradleProperty("api22").map(String::toBoolean).getOrElse(false)
+val includeX86_64 = providers.gradleProperty("includeX86_64").map(String::toBoolean).getOrElse(false)
 if (api22) {
     layout.buildDirectory.set(layout.projectDirectory.dir("build/api22"))
 }
 
 val versaVersion = providers.gradleProperty("versaVersion")
     .orElse(providers.environmentVariable("VERSA_VERSION"))
-    .getOrElse("1.0.1")
+    .getOrElse("1.3.0")
     .removePrefix("v")
 
 val parsedVersion = Regex("^(\\d+)\\.(\\d+)\\.(\\d+)").find(versaVersion)
@@ -44,15 +45,30 @@ android {
         versionCode = verMajor.toInt() * 10000 + verMinor.toInt() * 100 + verPatch.toInt()
         versionName = "$verMajor.$verMinor.$verPatch-versatv" + if (api22) "-api22" else ""
         resourceConfigurations += listOf("zh", "en")
+        if (!api22) {
+            ndk {
+                abiFilters += if (includeX86_64) {
+                    listOf("arm64-v8a", "armeabi-v7a", "x86_64")
+                } else {
+                    listOf("arm64-v8a", "armeabi-v7a")
+                }
+            }
+        }
     }
 
     splits {
         abi {
-            isEnable = true
-            reset()
-            include("arm64-v8a", "armeabi-v7a")
-            // The universal APK is what a local debug build installs on any box.
-            isUniversalApk = true
+            if (api22) {
+                // Android 5.1 (API 22) legacy TVs & projectors are overwhelmingly 32-bit ARM.
+                isEnable = true
+                reset()
+                include("armeabi-v7a")
+                isUniversalApk = false
+            } else {
+                // Standard build ships one universal (arm64-v8a + armeabi-v7a) APK so TV/projector
+                // owners never have to guess 32-bit vs 64-bit OS on 64-bit SoCs.
+                isEnable = false
+            }
         }
     }
 
@@ -104,8 +120,8 @@ android {
     }
 
     packaging {
-        // Before API 23 the package installer extracts the 16 KB-aligned Go core.
-        jniLibs.useLegacyPackaging = api22
+        // Compress libversa_tv_core.so inside the APK (~55MB universal -> ~23MB), matching mobile/android.
+        jniLibs.useLegacyPackaging = true
         resources {
             excludes += setOf(
                 "/META-INF/{AL2.0,LGPL2.1}",

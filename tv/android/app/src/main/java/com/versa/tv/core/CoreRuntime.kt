@@ -47,6 +47,7 @@ object CoreRuntime {
                 deviceName = deviceName(context),
                 appVersion = BuildConfig.VERSION_NAME,
                 systemProxy = systemProxy,
+                remotePort = 18962,
             )
             val raw = runCatching {
                 CoreBridge.startCore(

@@ -1,20 +1,27 @@
 package com.versa.tv.ui
 
+import android.os.SystemClock
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Search
-import androidx.compose.material.icons.outlined.Widgets
+import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -23,138 +30,280 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
-import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
-import com.versa.tv.core.Mode
-import com.versa.tv.remote.UiIntent
 import com.versa.tv.ui.theme.LocalAccent
 import com.versa.tv.ui.theme.LocalTvDisplay
-import com.versa.tv.ui.theme.TvColors
+import com.versa.tv.ui.theme.liquidGlass
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import kotlinx.coroutines.delay
 
 /**
- * Cinema-style top header inspired by Apple TV / Jellyfin TV / XGIMI Cinema:
- * shows active platform & source badge on the left, plus one-click global search,
- * platform switcher, and a subtle living-room clock on the right.
+ * Clean Apple TV Liquid Glass top bar:
+ * - Left: Back pill on sub-pages (platform switcher lives in the top-left App Logo).
+ * - Center: 2x-wide frosted glass Global Search pill with magnifying glass at trailing edge.
+ * - Right: History -> Settings -> Focusable Clock pill (click/OK enters Screensaver!).
  */
 @Composable
-fun CinemaTopBar(vm: AppViewModel, modifier: Modifier = Modifier) {
+fun CinemaTopBar(vm: AppViewModel, railExpanded: Boolean = false, modifier: Modifier = Modifier) {
     val accent = LocalAccent.current
     val display = LocalTvDisplay.current
-    val info = vm.modeInfo()
-    val channelTitle = if (vm.page == Page.FEED) vm.currentChannel()?.title.orEmpty() else ""
-    val sourceBadge = if (vm.mode == Mode.TVBOX && vm.page == Page.FEED) vm.activeTvboxSubLabel() else ""
+    val opticalX = com.versa.tv.ui.theme.LocalOpticalCenterOffset.current.x
+    var searchFocused by remember(vm.page) { mutableStateOf(false) }
 
-    Row(
+    Box(
         modifier = modifier
             .fillMaxWidth()
-            .padding(bottom = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
+            .padding(bottom = 8.dp)
+            .height(40.dp)
+            .focusProperties { up = FocusRequester.Cancel },
     ) {
-        // Active platform identity & current channel breadcrumb
+        // Left: clean icon-only circular Back button on sub-pages (Settings, History, Search, Companion)
+        if (vm.page != Page.FEED) {
+            var backFocused by remember { mutableStateOf(false) }
+            TvSurface(
+                onClick = {
+                    if (SystemClock.uptimeMillis() - vm.lastLongDeleteMs > 550L) {
+                        vm.navigateBack()
+                    }
+                },
+                shape = CircleShape,
+                container = Color.Transparent,
+                focusedContainer = Color.Transparent,
+                showFlowlight = false,
+                specularSheen = true,
+                onFocus = { backFocused = it },
+                modifier = Modifier
+                    .align(Alignment.CenterStart)
+                    .size(36.dp),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .liquidGlass(shape = CircleShape, isLight = display.isLight, focused = backFocused),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Image(
+                        Icons.AutoMirrored.Outlined.ArrowBack,
+                        contentDescription = "返回",
+                        colorFilter = ColorFilter.tint(if (backFocused) accent else display.textColor),
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
+            }
+        }
+
+        val inSettings = vm.page == Page.SETTINGS
+
+        // Center: Global Search pill on main pages; live editable Chinese/IME search box on Search page (hidden in Settings)
+        if (!inSettings) {
+            if (vm.page == Page.SEARCH) {
+                Row(
+                    modifier = Modifier
+                        .align(Alignment.Center)
+                        .offset(x = opticalX)
+                        .width(380.dp)
+                        .height(38.dp)
+                        .liquidGlass(
+                            shape = RoundedCornerShape(50),
+                            isLight = display.isLight,
+                            focused = searchFocused,
+                            tint = Color.Unspecified,
+                        )
+                        .padding(start = 16.dp, end = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    BasicTextField(
+                        value = vm.search.text,
+                        onValueChange = vm::setSearchText,
+                        modifier = Modifier
+                            .weight(1f)
+                            .onFocusChanged { searchFocused = it.isFocused },
+                        singleLine = true,
+                        textStyle = MaterialTheme.typography.bodyLarge.copy(color = display.textColor),
+                        cursorBrush = SolidColor(accent),
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                        keyboardActions = KeyboardActions(onSearch = { vm.submitSearch(vm.search.text) }),
+                        decorationBox = { innerField ->
+                            Box(contentAlignment = Alignment.CenterStart) {
+                                if (vm.search.text.isEmpty()) {
+                                    Text(
+                                        text = "输入汉字、拼音首字母或数字搜索",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = display.faintTextColor,
+                                        maxLines = 1,
+                                    )
+                                }
+                                innerField()
+                            }
+                        },
+                    )
+                    TvSurface(
+                        onClick = { vm.submitSearch(vm.search.text) },
+                        shape = CircleShape,
+                        container = Color.Transparent,
+                        focusedContainer = accent.copy(alpha = 0.18f),
+                        modifier = Modifier.size(30.dp),
+                    ) {
+                        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                            Image(
+                                Icons.Outlined.Search,
+                                contentDescription = "执行搜索",
+                                colorFilter = ColorFilter.tint(accent),
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
+                    }
+                }
+            } else {
+                TvSurface(
+                    onClick = { vm.openGlobalSearch() },
+                    shape = RoundedCornerShape(50),
+                    container = Color.Transparent,
+                    focusedContainer = Color.Transparent,
+                    showFlowlight = false,
+                    specularSheen = true,
+                    onFocus = { searchFocused = it },
+                    modifier = Modifier
+                        .align(Alignment.Center)
+                        .offset(x = opticalX)
+                        .width(280.dp)
+                        .height(36.dp),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .liquidGlass(
+                                shape = RoundedCornerShape(50),
+                                isLight = display.isLight,
+                                focused = searchFocused,
+                                tint = Color.Unspecified,
+                            )
+                            .padding(end = 16.dp),
+                        contentAlignment = Alignment.CenterEnd,
+                    ) {
+                        Image(
+                            Icons.Outlined.Search,
+                            contentDescription = "全局搜索",
+                            colorFilter = ColorFilter.tint(
+                                if (searchFocused) accent else display.dimTextColor,
+                            ),
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
+                }
+            }
+        }
+
+        // Right: History -> Settings (hidden in Settings) -> Focusable Clock (click/OK enters Screensaver!)
         Row(
-            modifier = Modifier
-                .background(TvColors.glassSurface, RoundedCornerShape(50))
-                .border(1.dp, TvColors.glassBorder, RoundedCornerShape(50))
-                .padding(horizontal = 12.dp, vertical = 6.dp),
+            modifier = Modifier.align(Alignment.CenterEnd),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            if (!inSettings) {
+                TopBarIconButton(
+                    icon = Icons.Outlined.History,
+                    contentDescription = "历史记录",
+                    selected = vm.page == Page.HISTORY,
+                    onClick = { vm.showPage(Page.HISTORY) },
+                )
+
+                TopBarIconButton(
+                    icon = Icons.Outlined.Settings,
+                    contentDescription = "设置",
+                    selected = false,
+                    onClick = {
+                        vm.settingsSubPage = SettingsSubPage.MAIN
+                        vm.showPage(Page.SETTINGS)
+                    },
+                )
+            }
+
+            if (display.showClock) {
+                var clockFocused by remember { mutableStateOf(false) }
+                TvSurface(
+                    onClick = { vm.enterScreensaver() },
+                    shape = RoundedCornerShape(50),
+                    container = Color.Transparent,
+                    focusedContainer = Color.Transparent,
+                    showFlowlight = false,
+                    specularSheen = true,
+                    onFocus = { clockFocused = it },
+                    modifier = Modifier.height(36.dp),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .liquidGlass(
+                                shape = RoundedCornerShape(50),
+                                isLight = display.isLight,
+                                focused = clockFocused,
+                                tint = if (clockFocused) accent else Color.Unspecified,
+                            )
+                            .padding(horizontal = 12.dp)
+                            .height(36.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        CinemaClock(color = if (clockFocused) accent else display.textColor)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TopBarIconButton(
+    icon: ImageVector,
+    contentDescription: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+) {
+    val accent = LocalAccent.current
+    val display = LocalTvDisplay.current
+    var focused by remember { mutableStateOf(false) }
+    val active = selected || focused
+    TvSurface(
+        onClick = onClick,
+        shape = CircleShape,
+        container = Color.Transparent,
+        focusedContainer = Color.Transparent,
+        showFlowlight = false,
+        specularSheen = true,
+        onFocus = { focused = it },
+        modifier = Modifier.size(36.dp),
+    ) {
+        Box(
+            Modifier
+                .fillMaxSize()
+                .liquidGlass(
+                    shape = CircleShape,
+                    isLight = display.isLight,
+                    focused = focused,
+                    tint = if (selected) accent else Color.Unspecified,
+                ),
+            contentAlignment = Alignment.Center,
         ) {
             Image(
-                painterResource(vm.mode.icon),
-                contentDescription = null,
-                modifier = Modifier.size(18.dp).clip(RoundedCornerShape(4.dp)),
+                icon,
+                contentDescription = contentDescription,
+                colorFilter = ColorFilter.tint(
+                    if (active) accent else display.textColor.copy(alpha = 0.84f),
+                ),
+                modifier = Modifier.size(18.dp),
             )
-            Text(
-                info.label,
-                style = MaterialTheme.typography.titleSmall,
-                color = TvColors.text,
-                maxLines = 1,
-            )
-            if (channelTitle.isNotEmpty()) {
-                Text("·", style = MaterialTheme.typography.labelLarge, color = TvColors.textFaint)
-                Text(
-                    channelTitle,
-                    style = MaterialTheme.typography.labelLarge,
-                    color = display.dimTextColor,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-        }
-
-        if (sourceBadge.isNotEmpty()) {
-            Text(
-                sourceBadge,
-                style = MaterialTheme.typography.labelSmall,
-                color = TvColors.text,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier
-                    .background(accent.copy(alpha = 0.24f), RoundedCornerShape(50))
-                    .border(1.dp, accent.copy(alpha = 0.48f), RoundedCornerShape(50))
-                    .padding(horizontal = 10.dp, vertical = 5.dp),
-            )
-        }
-
-        Spacer(Modifier.weight(1f))
-
-        // Prominent Global Search capsule (mirrors Versa desktop top bar & Apple TV search)
-        TvSurface(
-            onClick = { vm.openGlobalSearch() },
-            shape = RoundedCornerShape(50),
-            container = TvColors.glassSurface,
-            modifier = Modifier.height(36.dp),
-        ) {
-            Row(
-                Modifier.padding(horizontal = 14.dp).height(36.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                Image(
-                    Icons.Outlined.Search,
-                    contentDescription = null,
-                    colorFilter = ColorFilter.tint(TvColors.text),
-                    modifier = Modifier.size(17.dp),
-                )
-                Text("全局搜索", style = MaterialTheme.typography.labelLarge, color = TvColors.text, maxLines = 1)
-            }
-        }
-
-        TvSurface(
-            onClick = { vm.intent(UiIntent.OpenModePicker) },
-            shape = RoundedCornerShape(50),
-            container = TvColors.glassSurface,
-            modifier = Modifier.height(36.dp),
-        ) {
-            Row(
-                Modifier.padding(horizontal = 12.dp).height(36.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                Image(
-                    Icons.Outlined.Widgets,
-                    contentDescription = null,
-                    colorFilter = ColorFilter.tint(accent),
-                    modifier = Modifier.size(16.dp),
-                )
-                Text("切换平台", style = MaterialTheme.typography.labelLarge, color = TvColors.text, maxLines = 1)
-            }
-        }
-
-        if (display.showClock) {
-            Spacer(Modifier.width(2.dp))
-            CinemaClock()
         }
     }
 }

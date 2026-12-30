@@ -4,9 +4,12 @@ import android.os.SystemClock
 import android.view.SurfaceHolder
 import android.view.SurfaceView
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.focusable
@@ -14,6 +17,27 @@ import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.ChatBubbleOutline
+import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.outlined.FavoriteBorder
+import androidx.compose.material.icons.outlined.GridView
+import androidx.compose.material.icons.outlined.Pause
+import androidx.compose.material.icons.outlined.PlayArrow
+import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.SkipNext
+import androidx.compose.material.icons.outlined.SkipPrevious
+import androidx.compose.material.icons.outlined.StarBorder
+import androidx.compose.material.icons.outlined.Tune
+import androidx.compose.material.icons.outlined.VideoLibrary
+import androidx.compose.material.icons.outlined.Visibility
+import androidx.compose.material.icons.outlined.VisibilityOff
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -46,12 +70,13 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -65,6 +90,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
@@ -127,7 +153,9 @@ import com.versa.tv.ui.LocalImageLoader
 import com.versa.tv.ui.LocalIsTv
 import com.versa.tv.ui.PillButton
 import com.versa.tv.ui.ShortDrawerTab
+import com.versa.tv.ui.SleepTimerMode
 import com.versa.tv.ui.StatusMessage
+import com.versa.tv.ui.VideoAspectMode
 import com.versa.tv.ui.formatTime
 import com.versa.tv.ui.tvPointerClick
 import com.versa.tv.ui.valueOrNull
@@ -135,6 +163,7 @@ import com.versa.tv.ui.theme.LocalAccent
 import com.versa.tv.ui.theme.LocalTvDisplay
 import com.versa.tv.ui.theme.TvColors
 import com.versa.tv.ui.theme.TvDims
+import com.versa.tv.ui.theme.liquidGlass
 import kotlinx.coroutines.delay
 
 private val SIDE_PANEL = 320.dp
@@ -148,6 +177,14 @@ internal fun fittedVideoSize(maxWidth: Dp, maxHeight: Dp, videoAspect: Float): D
     val aspect = videoAspect.takeIf { it.isFinite() && it > 0f } ?: (16f / 9f)
     val width = minOf(maxWidth, maxHeight * aspect)
     return DpSize(width, minOf(maxHeight, width / aspect))
+}
+
+internal fun videoStageSize(maxWidth: Dp, maxHeight: Dp, videoAspect: Float, mode: VideoAspectMode): DpSize = when (mode) {
+    VideoAspectMode.AUTO -> fittedVideoSize(maxWidth, maxHeight, videoAspect)
+    VideoAspectMode.FILL -> DpSize(maxWidth, maxHeight)
+    VideoAspectMode.RATIO_16_9 -> fittedVideoSize(maxWidth, maxHeight, 16f / 9f)
+    VideoAspectMode.RATIO_4_3 -> fittedVideoSize(maxWidth, maxHeight, 4f / 3f)
+    VideoAspectMode.CINEMA_21_9 -> fittedVideoSize(maxWidth, maxHeight, 21f / 9f)
 }
 
 internal fun shortOverscanH(maxWidth: Dp): Dp = minOf(TvDims.overscanH, maxWidth * 0.05f)
@@ -270,6 +307,21 @@ fun PlayerSurface(pb: PlaybackController, modifier: Modifier = Modifier) {
 }
 
 /** Canvas danmaku in the top [TvSettings.danmakuArea] of the video; only draw invalidates per frame. */
+private val DanmakuShadow = Shadow(Color.Black.copy(alpha = 0.85f), Offset(1.5f, 1.5f), 3f)
+
+@Composable
+private fun DarkPlayerDisplay(content: @Composable () -> Unit) {
+    val display = LocalTvDisplay.current
+    val darkDisplay = remember(display) {
+        if (!display.isLight) display
+        else display.copy(
+            autoDayNight = false,
+            profile = com.versa.tv.ui.theme.CinemaDisplayProfile.OLED_PROJECTOR_BLACK,
+        )
+    }
+    CompositionLocalProvider(LocalTvDisplay provides darkDisplay, content = content)
+}
+
 @Composable
 fun DanmakuLayer(pb: PlaybackController, settings: TvSettings, live: Boolean, modifier: Modifier = Modifier) {
     if (!settings.danmakuEnabled) return
@@ -278,18 +330,36 @@ fun DanmakuLayer(pb: PlaybackController, settings: TvSettings, live: Boolean, mo
     var bullets by remember { mutableStateOf(emptyList<Bullet>()) }
     var now by remember { mutableLongStateOf(0L) }
     val measurer = rememberTextMeasurer(cacheSize = 256)
-    LaunchedEffect(session.sessionId, live) {
+    val baseSp = 22f * settings.danmakuFontScale
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val lineHPx = with(density) { baseSp.sp.toPx() * 1.45f }.coerceAtLeast(1f)
+    LaunchedEffect(session.sessionId, live, pb.isPlaying) {
+        if (!live && !pb.isPlaying) {
+            val pos = pb.positionMs()
+            now = pos
+            bullets = pb.danmaku.tick(pos)
+            return@LaunchedEffect
+        }
         while (true) {
             withFrameMillis { }
             val pos = if (live) SystemClock.uptimeMillis() else pb.positionMs()
-            now = pos
-            bullets = pb.danmaku.tick(pos)
+            val next = pb.danmaku.tick(pos)
+            if (next.isNotEmpty() || bullets.isNotEmpty()) {
+                now = pos
+                bullets = next
+            }
         }
     }
-    val baseSp = 22f * settings.danmakuFontScale
-    Canvas(modifier.fillMaxWidth().fillMaxHeight(settings.danmakuArea).clipToBounds()) {
-        val lineH = baseSp.sp.toPx() * 1.45f
-        pb.danmaku.laneCount = (size.height / lineH).toInt().coerceAtLeast(1)
+    Canvas(
+        modifier
+            .fillMaxWidth()
+            .fillMaxHeight(settings.danmakuArea)
+            .clipToBounds()
+            .onSizeChanged { sz ->
+                pb.danmaku.laneCount = (sz.height / lineHPx).toInt().coerceAtLeast(1)
+            },
+    ) {
+        if (bullets.isEmpty()) return@Canvas
         bullets.forEach { b ->
             val layout: TextLayoutResult = measurer.measure(
                 b.text,
@@ -297,7 +367,7 @@ fun DanmakuLayer(pb: PlaybackController, settings: TvSettings, live: Boolean, mo
                     color = Color(b.color).copy(alpha = settings.danmakuOpacity),
                     fontSize = (baseSp * (b.size / 25f).coerceIn(0.7f, 1.6f)).sp,
                     fontWeight = FontWeight.Medium,
-                    shadow = Shadow(Color.Black.copy(alpha = 0.85f), Offset(1.5f, 1.5f), 3f),
+                    shadow = DanmakuShadow,
                 ),
             )
             val w = layout.size.width.toFloat()
@@ -305,7 +375,7 @@ fun DanmakuLayer(pb: PlaybackController, settings: TvSettings, live: Boolean, mo
                 BulletKind.SCROLL -> size.width - (now - b.startMs).toFloat() / pb.danmaku.scrollMs * (size.width + w)
                 else -> (size.width - w) / 2f
             }
-            drawText(layout, topLeft = Offset(x, b.lane * lineH))
+            drawText(layout, topLeft = Offset(x, b.lane * lineHPx))
         }
     }
 }
@@ -316,9 +386,14 @@ fun SubtitleLayer(pb: PlaybackController, settings: TvSettings, modifier: Modifi
     val cues = pb.cues ?: return
     if (!settings.subtitlesEnabled) return
     var lines by remember { mutableStateOf(emptyList<String>()) }
-    LaunchedEffect(cues, settings.subtitlesBilingual) {
-        while (true) {
+    LaunchedEffect(cues, settings.subtitlesBilingual, pb.isPlaying) {
+        if (!pb.isPlaying) {
             lines = cues.linesAt(pb.positionMs(), settings.subtitlesBilingual)
+            return@LaunchedEffect
+        }
+        while (true) {
+            val next = cues.linesAt(pb.positionMs(), settings.subtitlesBilingual)
+            if (next != lines) lines = next
             delay(100)
         }
     }
@@ -343,9 +418,10 @@ fun SubtitleLayer(pb: PlaybackController, settings: TvSettings, modifier: Modifi
 @Composable
 private fun rememberChromeVisible(vm: AppViewModel, pinned: Boolean): Boolean {
     var visible by remember { mutableStateOf(true) }
-    LaunchedEffect(vm.playerInputTick, pinned, vm.playback.isPlaying) {
+    val playingOrBuffering = vm.playback.isPlaying || vm.playback.buffering
+    LaunchedEffect(vm.playerInputTick, pinned, playingOrBuffering) {
         visible = true
-        if (!pinned && vm.playback.isPlaying) {
+        if (!pinned && playingOrBuffering) {
             delay(4_000)
             visible = false
         }
@@ -355,12 +431,19 @@ private fun rememberChromeVisible(vm: AppViewModel, pinned: Boolean): Boolean {
 
 @Composable
 private fun Modifier.playerPointerInput(vm: AppViewModel): Modifier = pointerInput(vm) {
+    var lastMoveMs = 0L
     awaitPointerEventScope {
         while (true) {
             val event = awaitPointerEvent()
             if ((event.type == PointerEventType.Enter || event.type == PointerEventType.Move) &&
                 event.changes.any { it.type == PointerType.Mouse }
-            ) vm.showPlayerChrome()
+            ) {
+                val now = SystemClock.uptimeMillis()
+                if (now - lastMoveMs >= 450L) {
+                    lastMoveMs = now
+                    vm.showPlayerChrome()
+                }
+            }
         }
     }
 }.tvPointerClick(
@@ -375,10 +458,17 @@ private fun Modifier.playerPointerInput(vm: AppViewModel): Modifier = pointerInp
 
 @Composable
 fun LongPlayerScreen(vm: AppViewModel, state: RemoteState.LongPlayer) {
-    if (!LocalIsTv.current) {
-        TouchLongPlayer(vm, state)
-        return
+    DarkPlayerDisplay {
+        if (!LocalIsTv.current) {
+            TouchLongPlayer(vm, state)
+            return@DarkPlayerDisplay
+        }
+        LongPlayerTvContent(vm, state)
     }
+}
+
+@Composable
+private fun LongPlayerTvContent(vm: AppViewModel, state: RemoteState.LongPlayer) {
     val pb = vm.playback
     val session = pb.session
     val display = LocalTvDisplay.current
@@ -387,48 +477,76 @@ fun LongPlayerScreen(vm: AppViewModel, state: RemoteState.LongPlayer) {
     val root = remember { FocusRequester() }
     val switchFocus = remember { FocusRequester() }
     val phase = state.phase
-    val isTvboxVod = session != null && session.source == Mode.TVBOX && !session.isLive
-    val hasAlternateRoutes = (session?.routes?.size ?: 0) > 1
-    var showStallSwitch by remember(session?.sessionId) { mutableStateOf(false) }
+    val isVod = session?.isLive != true && audio == null
+    val canSwitchSource = isVod && vm.hasSwitchableSources()
+    var dismissedStall by remember(session?.sessionId) { mutableStateOf(false) }
 
-    LaunchedEffect(session?.sessionId, pb.buffering, pb.renderedFirstFrame, pb.error, isTvboxVod, hasAlternateRoutes) {
-        if (!isTvboxVod || !hasAlternateRoutes) {
-            showStallSwitch = false
+    LaunchedEffect(session?.sessionId, pb.buffering, pb.renderedFirstFrame, pb.error, canSwitchSource, dismissedStall, phase) {
+        if (!canSwitchSource || phase != LongPhase.Playing) {
             vm.stallSwitchPromptActive = false
             return@LaunchedEffect
         }
         if (pb.error != null) {
-            showStallSwitch = true
+            dismissedStall = false
             vm.stallSwitchPromptActive = true
             return@LaunchedEffect
         }
-        if (pb.buffering || !pb.renderedFirstFrame) {
+        if ((pb.buffering || !pb.renderedFirstFrame) && !dismissedStall) {
             delay(4_500L)
-            showStallSwitch = true
-            vm.stallSwitchPromptActive = true
+            if (phase == LongPhase.Playing && canSwitchSource && !dismissedStall) {
+                vm.stallSwitchPromptActive = true
+            }
         } else {
-            showStallSwitch = false
             vm.stallSwitchPromptActive = false
         }
-    }
-    LaunchedEffect(phase) {
-        if (phase != LongPhase.Playing) vm.stallSwitchPromptActive = false
     }
 
     // Where a pointer holds the seek bar, which keeps the chrome up until it lets go (#365).
     var pointerSeekMs by remember { mutableStateOf<Long?>(null) }
-    BoxWithConstraints(Modifier.fillMaxSize().background(Color.Black).focusRequester(root).focusable().playerPointerInput(vm)) {
+    val chrome = rememberChromeVisible(vm, pinned = phase != LongPhase.Playing || pb.isPaused || pointerSeekMs != null)
+    val showStallSwitch = vm.stallSwitchPromptActive && canSwitchSource && phase == LongPhase.Playing
+
+    BoxWithConstraints(
+        Modifier
+            .fillMaxSize()
+            .background(Color.Black)
+            .focusRequester(root)
+            .focusProperties { canFocus = phase == LongPhase.Playing || phase is LongPhase.SeekPreview }
+            .focusable()
+            .playerPointerInput(vm),
+    ) {
         if (audio == null) {
-            PlayerSurface(pb, Modifier.align(Alignment.Center).size(fittedVideoSize(maxWidth, maxHeight, pb.videoAspect)))
+            PlayerSurface(pb, Modifier.align(Alignment.Center).size(videoStageSize(maxWidth, maxHeight, pb.videoAspect, vm.videoAspectMode)))
         } else {
             AudioPlayerStage(audio, vm.settings.oledPureBlack || display.pureBlack || display.lowMemoryMode, Modifier.fillMaxSize())
         }
         DanmakuLayer(pb, vm.settings, state.live, Modifier.align(Alignment.TopCenter).padding(top = overscan.v))
         SubtitleLayer(pb, vm.settings, Modifier.align(Alignment.BottomCenter).padding(bottom = if (phase == LongPhase.BottomDrawer) 230.dp else 64.dp, start = 96.dp, end = 96.dp))
         if (session == null) {
-            if (audio == null) StatusMessage("正在解析播放地址…", Modifier.align(Alignment.Center))
+            if (pb.error != null) {
+                Text(
+                    pb.error!!,
+                    color = TvColors.danger,
+                    modifier = Modifier
+                        .align(Alignment.Center)
+                        .padding(bottom = 84.dp)
+                        .background(Color(0xD91A1210), RoundedCornerShape(12.dp))
+                        .padding(horizontal = 18.dp, vertical = 8.dp),
+                )
+            } else if (audio == null) {
+                StatusMessage("正在解析播放地址…", Modifier.align(Alignment.Center))
+            }
         } else {
-            if (pb.buffering && audio == null) Text("缓冲中…", color = TvColors.textDim, modifier = Modifier.align(Alignment.Center))
+            if (pb.buffering && audio == null) {
+                Text(
+                    "缓冲中…",
+                    color = Color.White,
+                    modifier = Modifier
+                        .align(Alignment.Center)
+                        .background(Color(0xB3080A12), RoundedCornerShape(20.dp))
+                        .padding(horizontal = 16.dp, vertical = 6.dp),
+                )
+            }
             pb.error?.let {
                 val errMod = if (audio != null) {
                     Modifier.align(Alignment.BottomCenter)
@@ -436,50 +554,66 @@ fun LongPlayerScreen(vm: AppViewModel, state: RemoteState.LongPlayer) {
                         .background(Color(0xD91A1210), RoundedCornerShape(12.dp))
                         .padding(horizontal = 18.dp, vertical = 8.dp)
                 } else {
-                    Modifier.align(Alignment.Center).padding(top = 60.dp)
+                    Modifier.align(Alignment.Center)
+                        .padding(top = 60.dp)
+                        .background(Color(0xD91A1210), RoundedCornerShape(12.dp))
+                        .padding(horizontal = 18.dp, vertical = 8.dp)
                 }
                 Text(it, color = TvColors.danger, modifier = errMod)
             }
-            val chrome = rememberChromeVisible(vm, pinned = phase != LongPhase.Playing || !pb.isPlaying || pointerSeekMs != null)
             AnimatedVisibility(chrome && phase !is LongPhase.ChannelList && phase != LongPhase.BottomDrawer, enter = fadeIn(), exit = fadeOut(), modifier = Modifier.fillMaxSize()) {
                 PlayerChrome(vm, session, state, pointerSeekMs) { pointerSeekMs = it }
-            }
-            AnimatedVisibility(
-                visible = showStallSwitch && hasAlternateRoutes && phase != LongPhase.BottomDrawer && phase != LongPhase.ChannelList,
-                enter = fadeIn(),
-                exit = fadeOut(),
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .padding(bottom = if (chrome) overscan.v + 116.dp else overscan.v + 24.dp),
-            ) {
-                val label = when {
-                    pb.error != null && vm.readyRouteIds.isNotEmpty() -> "当前线路失败 · 按 OK 一键换源（秒切）"
-                    pb.error != null -> "当前线路失败 · 按 OK 切换下一可用源"
-                    vm.readyRouteIds.isNotEmpty() -> "缓冲较慢 · 按 OK 一键换源（秒切）"
-                    else -> "缓冲较慢 · 按 OK 切换下一可用源"
-                }
-                PillButton(
-                    text = label,
-                    onClick = {
-                        showStallSwitch = false
-                        vm.stallSwitchPromptActive = false
-                        vm.switchToNextAvailableRoute()
-                    },
-                    modifier = Modifier.focusRequester(switchFocus),
-                    selected = true,
-                    leading = "⚡",
-                )
-            }
-            LaunchedEffect(showStallSwitch, pb.error != null) {
-                if (showStallSwitch && pb.error != null && phase == LongPhase.Playing) {
-                    withFrameNanos { }
-                    runCatching { switchFocus.requestFocus() }
-                }
             }
             when (phase) {
                 LongPhase.BottomDrawer -> BottomDrawer(vm, session, Modifier.align(Alignment.BottomCenter))
                 LongPhase.ChannelList -> ChannelList(vm, Modifier.align(Alignment.CenterStart))
                 else -> Unit
+            }
+        }
+        val chromeShowing = session != null && chrome
+        AnimatedVisibility(
+            visible = showStallSwitch,
+            enter = fadeIn(),
+            exit = fadeOut(),
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .padding(bottom = if (chromeShowing) overscan.v + 116.dp else overscan.v + 28.dp),
+        ) {
+            val resumeSec = vm.currentResumeSec()
+            val title = if (pb.error != null) "当前片源播放失败" else "当前片源缓冲卡顿"
+            val hint = if (resumeSec > 0) {
+                "已记住进度 ${formatTime(resumeSec.toLong())} · 按确认键立即换源续播，按返回键取消"
+            } else {
+                "检测到备用片源 · 按确认键立即换源，按返回键取消"
+            }
+            Column(
+                modifier = Modifier
+                    .liquidGlass(shape = RoundedCornerShape(18.dp), isLight = false)
+                    .padding(horizontal = 22.dp, vertical = 14.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Text(title, style = MaterialTheme.typography.titleMedium, color = Color.White)
+                Text(hint, style = MaterialTheme.typography.bodySmall, color = Color(0xFFD0D6E4))
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    PillButton(
+                        text = if (vm.readyRouteIds.isNotEmpty()) "立即换源（秒切续播）" else "立即更换片源（续播）",
+                        onClick = {
+                            vm.stallSwitchPromptActive = false
+                            vm.switchToNextAvailableRoute()
+                        },
+                        modifier = Modifier.focusRequester(switchFocus),
+                        selected = true,
+                        leading = "⚡",
+                    )
+                    PillButton(
+                        text = "继续等待",
+                        onClick = {
+                            dismissedStall = true
+                            vm.stallSwitchPromptActive = false
+                        },
+                    )
+                }
             }
         }
     }
@@ -492,12 +626,15 @@ fun LongPlayerScreen(vm: AppViewModel, state: RemoteState.LongPlayer) {
 }
 
 @Composable
-private fun rememberPlaybackPosition(pb: PlaybackController, sessionId: String): Long {
-    var pos by remember { mutableLongStateOf(0L) }
-    LaunchedEffect(sessionId) {
+private fun rememberPlaybackPosition(pb: PlaybackController, sessionId: String, live: Boolean = false): Long {
+    var pos by remember(sessionId) { mutableLongStateOf(pb.positionMs()) }
+    LaunchedEffect(sessionId, live, pb.isPlaying) {
+        if (live) return@LaunchedEffect
+        pos = pb.positionMs()
+        if (!pb.isPlaying) return@LaunchedEffect
         while (true) {
-            pos = pb.positionMs()
             delay(250)
+            pos = pb.positionMs()
         }
     }
     return pos
@@ -540,7 +677,18 @@ private fun TouchLongPlayer(vm: AppViewModel, state: RemoteState.LongPlayer) {
             })
         }
         if (session == null) {
-            if (audio == null) StatusMessage("正在解析播放地址…", Modifier.align(Alignment.Center))
+            if (pb.error != null) {
+                Text(
+                    pb.error!!,
+                    color = TvColors.danger,
+                    modifier = Modifier
+                        .align(Alignment.Center)
+                        .background(Color(0xD91A1210), RoundedCornerShape(12.dp))
+                        .padding(horizontal = 16.dp, vertical = 8.dp),
+                )
+            } else if (audio == null) {
+                StatusMessage("正在解析播放地址…", Modifier.align(Alignment.Center))
+            }
         } else {
             if (pb.buffering && audio == null) Text("缓冲中…", color = TvColors.textDim, modifier = Modifier.align(Alignment.Center))
             pb.error?.let {
@@ -631,7 +779,7 @@ private fun AudioPlayerStage(info: AudioStageInfo, oledPureBlack: Boolean, modif
     val coral = Color(0xFFF86442)
     BoxWithConstraints(modifier.background(Color(0xFF0A0706))) {
         if (!oledPureBlack && info.coverUrl.isNotEmpty()) {
-            Cover(info.coverUrl, Modifier.fillMaxSize().blur(56.dp), alpha = 0.28f)
+            Cover(info.coverUrl, Modifier.fillMaxSize(), alpha = 0.16f, maxSizePx = 160)
         }
         val glowPeak = if (oledPureBlack) Color(0x2BF86442) else Color(0x47F86442)
         val glowMid = if (oledPureBlack) Color(0x12F86442) else Color(0x1FF86442)
@@ -864,7 +1012,7 @@ private fun PlayerChrome(vm: AppViewModel, s: PlaySession, state: RemoteState.Lo
     val pb = vm.playback
     val display = LocalTvDisplay.current
     val overscan = display.overscan
-    val pos = rememberPlaybackPosition(pb, s.sessionId)
+    val pos = rememberPlaybackPosition(pb, s.sessionId, live = s.isLive)
     val dur = pb.durationMs()
     val preview = (state.phase as? LongPhase.SeekPreview)?.offsetSec
     val activeRoute = s.routes.firstOrNull { it.active }
@@ -882,7 +1030,20 @@ private fun PlayerChrome(vm: AppViewModel, s: PlaySession, state: RemoteState.Lo
                     activeRoute?.takeIf { s.source == Mode.TVBOX && s.routes.size > 1 }?.let { "线路：${it.name}" },
                     vm.readyRouteIds.takeIf { it.isNotEmpty() && s.source == Mode.TVBOX }?.let { "⚡ ${it.size} 备源就绪" },
                 ).filter { !it.isNullOrEmpty() }.joinToString(" · ")
-                if (sub.isNotEmpty()) Text(sub, style = MaterialTheme.typography.bodyMedium, color = display.dimTextColor, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (sub.isNotEmpty()) Text(sub, style = MaterialTheme.typography.bodyMedium, color = Color(0xD6FFFFFF), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            if (vm.sleepTimerMode != SleepTimerMode.OFF) {
+                Spacer(Modifier.width(12.dp))
+                val sleepBadge = when (vm.sleepTimerMode) {
+                    SleepTimerMode.END_OF_EPISODE -> "🌙 播完本集"
+                    else -> "🌙 ${vm.sleepRemainingMin}m"
+                }
+                Text(
+                    sleepBadge,
+                    style = MaterialTheme.typography.labelLarge,
+                    color = TvColors.gold,
+                    modifier = Modifier.padding(top = 4.dp),
+                )
             }
             if (display.showClock) {
                 Spacer(Modifier.width(16.dp))
@@ -920,18 +1081,18 @@ private fun PlayerChrome(vm: AppViewModel, s: PlaySession, state: RemoteState.Lo
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("${formatTime(shown / 1000)} / ${formatTime(dur / 1000)}", style = MaterialTheme.typography.labelLarge, color = Color.White)
-                    if (pb.speed != 1f) Text("  ${pb.speed}×", style = MaterialTheme.typography.labelLarge, color = LocalAccent.current)
-                    if (!pb.isPlaying) Text("  ❚❚ 已暂停", style = MaterialTheme.typography.labelLarge, color = TvColors.textDim)
+                    if (pb.speed != 1f) Text("  ${speedText(pb.speed)}", style = MaterialTheme.typography.labelLarge, color = LocalAccent.current)
+                    if (pb.isPaused) Text("  ❚❚ 已暂停", style = MaterialTheme.typography.labelLarge, color = TvColors.textDim)
                 }
             }
             Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(18.dp)) {
                 if (s.isLive) {
                     if ((vm.liveList?.flat?.size ?: 0) > 1) KeyHint("↑ ↓", "换台")
-                    KeyHint("OK / ← →", "频道列表") { vm.onKey(KeyInput(RemoteKey.LEFT)) }
+                    if (vm.liveList != null) KeyHint("OK / ← →", "频道列表") { vm.onKey(KeyInput(RemoteKey.LEFT)) }
                     KeyHint("长按 OK / 菜单", if (s.source == Mode.TVBOX && s.routes.size > 1) "换源 / 选集 / 设置" else "播放设置") { vm.onKey(KeyInput(RemoteKey.MENU)) }
                 } else {
                     KeyHint("← →", "快退快进 · 按住加速")
-                    KeyHint("OK", if (pb.isPlaying) "暂停" else "继续播放") { vm.onKey(KeyInput(RemoteKey.PLAY_PAUSE)) }
+                    KeyHint("OK", if (pb.isPaused) "继续播放" else "暂停") { vm.onKey(KeyInput(RemoteKey.PLAY_PAUSE)) }
                     if (s.episodes.size > 1) KeyHint("↑ ↓", "上下集")
                     else if ((vm.playbackQueue?.cards?.size ?: 0) > 1) KeyHint("↑ ↓", "切换视频")
                     KeyHint("长按 OK / 菜单", if (s.source == Mode.TVBOX && s.routes.size > 1) "换源 / 选集 / 设置" else "播放设置") { vm.onKey(KeyInput(RemoteKey.MENU)) }
@@ -942,7 +1103,7 @@ private fun PlayerChrome(vm: AppViewModel, s: PlaySession, state: RemoteState.Lo
 }
 
 private enum class DrawerTab(val label: String) {
-    EPISODES("选集"), ROUTES("线路"), QUALITY("画质"), SPEED("倍速"), SUBTITLES("字幕"), DANMAKU("弹幕"), SKIP("片头片尾"), INTERACT("互动");
+    EPISODES("选集"), ROUTES("线路"), QUALITY("画质"), SPEED("倍速"), ASPECT("画面"), SLEEP("定时"), SUBTITLES("字幕"), DANMAKU("弹幕"), SKIP("片头片尾"), INTERACT("互动");
 
     fun labelFor(source: Mode): String = when {
         source == Mode.TVBOX && this == ROUTES -> "换源"
@@ -957,6 +1118,8 @@ private fun drawerTabs(s: PlaySession) = buildList {
     if (s.routes.size > 1) add(DrawerTab.ROUTES)
     if (s.qualities.isNotEmpty()) add(DrawerTab.QUALITY)
     if (!s.isLive) add(DrawerTab.SPEED)
+    if (s.source != Mode.XIMALAYA) add(DrawerTab.ASPECT)
+    add(DrawerTab.SLEEP)
     if (s.subtitles.isNotEmpty()) add(DrawerTab.SUBTITLES)
     if (s.danmaku.supported) add(DrawerTab.DANMAKU)
     if (s.skipIntroSec > 0 || s.skipOutroSec > 0) add(DrawerTab.SKIP)
@@ -968,7 +1131,8 @@ private fun BottomDrawer(vm: AppViewModel, s: PlaySession, modifier: Modifier, i
     val isTv = LocalIsTv.current
     val pb = vm.playback
     val tabs = drawerTabs(s)
-    var tab by rememberSaveable { mutableStateOf(initialTab ?: tabs.firstOrNull() ?: DrawerTab.SPEED) }
+    var rawTab by rememberSaveable { mutableStateOf(initialTab ?: tabs.firstOrNull() ?: DrawerTab.SPEED) }
+    val tab = rawTab.takeIf { it in tabs } ?: tabs.firstOrNull() ?: DrawerTab.SPEED
     val first = remember { FocusRequester() }
     fun picked() = vm.intent(UiIntent.PickedFromList)
     val padding = if (isTv) {
@@ -984,7 +1148,7 @@ private fun BottomDrawer(vm: AppViewModel, s: PlaySession, modifier: Modifier, i
     ) {
         LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(4.dp), modifier = if (isTv) Modifier.focusRestorer(first) else Modifier) {
             items(tabs) { t ->
-                PillButton(t.labelFor(s.source), { tab = t }, if (isTv && t == tabs.first()) Modifier.focusRequester(first) else Modifier, selected = t == tab, onFocus = { if (it) tab = t })
+                PillButton(t.labelFor(s.source), { rawTab = t }, if (isTv && t == tabs.first()) Modifier.focusRequester(first) else Modifier, selected = t == tab, onFocus = { if (it) rawTab = t })
             }
         }
         LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(4.dp), modifier = if (isTv) Modifier.focusRestorer() else Modifier) {
@@ -1016,6 +1180,13 @@ private fun BottomDrawer(vm: AppViewModel, s: PlaySession, modifier: Modifier, i
                 DrawerTab.SPEED -> items(PlaybackController.SPEEDS) { sp ->
                     PillButton(speedText(sp), { pb.setPlaybackSpeed(sp); picked() }, selected = pb.speed == sp)
                 }
+                DrawerTab.ASPECT -> items(VideoAspectMode.entries) { m ->
+                    PillButton(m.label, { vm.setVideoAspect(m); picked() }, selected = vm.videoAspectMode == m)
+                }
+                DrawerTab.SLEEP -> items(SleepTimerMode.entries) { m ->
+                    val label = if (m == vm.sleepTimerMode && vm.sleepRemainingMin > 0) "${m.label}（剩 ${vm.sleepRemainingMin}m）" else m.label
+                    PillButton(label, { vm.setSleepTimer(m); picked() }, selected = vm.sleepTimerMode == m)
+                }
                 DrawerTab.SUBTITLES -> {
                     item { PillButton("关闭", { vm.updateSettings { it.copy(subtitlesEnabled = false) }; pb.selectSubtitle(null) }, selected = pb.subtitleId == null) }
                     items(s.subtitles, key = { it.id }) { t ->
@@ -1024,7 +1195,17 @@ private fun BottomDrawer(vm: AppViewModel, s: PlaySession, modifier: Modifier, i
                     item { PillButton(if (vm.settings.subtitlesBilingual) "双语：开" else "双语：关", { vm.updateSettings { it.copy(subtitlesBilingual = !it.subtitlesBilingual) } }) }
                 }
                 DrawerTab.DANMAKU -> {
-                    item { PillButton(if (vm.settings.danmakuEnabled) "弹幕：开" else "弹幕：关", { vm.updateSettings { it.copy(danmakuEnabled = !it.danmakuEnabled) } }, selected = vm.settings.danmakuEnabled) }
+                    item {
+                        PillButton(
+                            if (vm.settings.danmakuEnabled) "弹幕：开" else "弹幕：关",
+                            {
+                                val next = !vm.settings.danmakuEnabled
+                                vm.updateSettings { it.copy(danmakuEnabled = next) }
+                                pb.setDanmakuEnabled(next)
+                            },
+                            selected = vm.settings.danmakuEnabled,
+                        )
+                    }
                     items(listOf(0.3f to "稀疏", 0.6f to "适中", 1f to "密集")) { (d, label) ->
                         PillButton(label, { vm.updateSettings { it.copy(danmakuDensity = d) }; pb.danmaku.density = d }, selected = vm.settings.danmakuDensity == d)
                     }
@@ -1040,7 +1221,10 @@ private fun BottomDrawer(vm: AppViewModel, s: PlaySession, modifier: Modifier, i
                     )
                 }
                 DrawerTab.INTERACT -> {
-                    if (s.actions.canLike) item { PillButton("点赞 ${s.actions.likeCount}", { vm.interact(InteractAction.LIKE) }, leading = "♥") }
+                    if (s.actions.canLike) {
+                        val likeText = if (s.actions.liked) "已赞 ${s.actions.likeCount}" else "点赞 ${s.actions.likeCount}"
+                        item { PillButton(likeText.trim(), { vm.interact(InteractAction.LIKE) }, selected = s.actions.liked, leading = "♥") }
+                    }
                     if (s.source == Mode.BILI) {
                         item { PillButton("投币", { vm.interact(InteractAction.COIN) }) }
                         item { PillButton("一键三连", { vm.interact(InteractAction.TRIPLE) }) }
@@ -1074,7 +1258,8 @@ private fun ChannelList(vm: AppViewModel, modifier: Modifier) {
     val first = remember { FocusRequester() }
     var group by rememberSaveable { mutableStateOf(live.groups.indexOfFirst { g -> g.second.any { it == live.flat.getOrNull(live.index) } }.coerceAtLeast(0)) }
     val padding = if (isTv) {
-        Modifier.padding(start = TvDims.overscanH, top = TvDims.overscanV, bottom = TvDims.overscanV, end = 64.dp)
+        val overscan = LocalTvDisplay.current.overscan
+        Modifier.padding(start = overscan.h, top = overscan.v, bottom = overscan.v, end = 64.dp)
     } else {
         Modifier.safeDrawingPadding().padding(start = 16.dp, top = 60.dp, bottom = 16.dp, end = 16.dp)
     }
@@ -1092,7 +1277,7 @@ private fun ChannelList(vm: AppViewModel, modifier: Modifier) {
         val offset = live.groups.take(group).sumOf { it.second.size }
         val channels = live.groups.getOrNull(group)?.second.orEmpty()
         // Opens at the channel playing, which takes focus: one scrolled out of view could not (#222).
-        val list = rememberLazyListState(initialFirstVisibleItemIndex = (live.index - offset).coerceIn(0, (channels.size - 1).coerceAtLeast(0)))
+        val list = remember(group) { androidx.compose.foundation.lazy.LazyListState(firstVisibleItemIndex = (live.index - offset).coerceIn(0, (channels.size - 1).coerceAtLeast(0))) }
         LazyColumn(Modifier.width(240.dp).then(if (isTv) Modifier.focusRestorer() else Modifier), state = list, verticalArrangement = Arrangement.spacedBy(6.dp)) {
             itemsIndexed(channels) { i, ch ->
                 val flat = offset + i
@@ -1115,25 +1300,38 @@ private fun ChannelList(vm: AppViewModel, modifier: Modifier) {
 // ------------------------------------------------------------------ vertical stage
 
 /**
- * The golden 3-part stage for 9:16 video on a 16:9 screen: video centred at full height, a dim
- * ambient glow of its cover on both sides (or OLED black), and a context panel on the right that
- * expands into comments, the drama's episode list or bilingual captions.
+ * Desktop-inspired vertical theater stage for Douyin / TikTok & Hongguo short dramas on TV:
+ * - Douyin / TikTok: full-height centered vertical video + right floating circular icon rail
+ *   (Avatar/Follow, Like, Comment, Collect, Quality/Speed, Clean Screen) + bottom-left caption & thin progress bar.
+ * - Hongguo Short Drama: Desktop-style top drama header (Title, Episode pill, 追剧 heart, clock) +
+ *   centered full-height drama stage + bottom coral progress & theater control bar + right-side Episode/Related/Comment drawer.
  */
 @Composable
 fun ShortFeedScreen(vm: AppViewModel, state: RemoteState.ShortFeed) {
-    if (!LocalIsTv.current) {
-        TouchShortFeed(vm, state)
-        return
+    DarkPlayerDisplay {
+        if (!LocalIsTv.current) {
+            TouchShortFeed(vm, state)
+            return@DarkPlayerDisplay
+        }
+        ShortFeedTvContent(vm, state)
     }
+}
+
+@Composable
+private fun ShortFeedTvContent(vm: AppViewModel, state: RemoteState.ShortFeed) {
     val pb = vm.playback
     val session = pb.session
     val card = vm.playbackQueue?.current
+    val activeSource = session?.source ?: card?.source ?: vm.mode
+    val isHongguo = activeSource == Mode.HONGGUO
     val root = remember { FocusRequester() }
     var cleanScreen by remember { mutableStateOf(false) }
     val coverUrl = card?.let { LocalCoverUrl.current(it) } ?: session?.cover.orEmpty()
     val docked = state.phase == ShortPhase.ACTION_DOCK
     val drawer = state.phase == ShortPhase.SIDE_DRAWER && session != null
     val options = state.phase == ShortPhase.OPTIONS && session != null
+    var pointerSeekMs by remember { mutableStateOf<Long?>(null) }
+
     Box(
         Modifier.fillMaxSize().background(Color.Black)
             .focusRequester(root)
@@ -1142,37 +1340,155 @@ fun ShortFeedScreen(vm: AppViewModel, state: RemoteState.ShortFeed) {
             .playerPointerInput(vm),
     ) {
         val display = LocalTvDisplay.current
-        if (!vm.settings.oledPureBlack && !display.pureBlack && !display.lowMemoryMode && coverUrl.isNotEmpty()) {
-            Cover(coverUrl, Modifier.fillMaxSize().blur(48.dp), alpha = 0.32f)
-            Box(Modifier.fillMaxSize().background(Color(0x66000000)))
+        // Lightweight atmospheric tint behind vertical video (avoids heavy 1080p 48dp real-time blur during decoding).
+        if (!vm.settings.oledPureBlack && !display.pureBlack && !display.lowMemoryMode) {
+            val accent = LocalAccent.current
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .background(
+                        Brush.radialGradient(
+                            colors = listOf(accent.copy(alpha = 0.14f), Color(0xFF06070B), Color.Black),
+                        ),
+                    ),
+            )
         }
         BoxWithConstraints(Modifier.fillMaxSize()) {
             // Keep ShortVideoStage in one fixed Box slot for the whole feed session so portrait/landscape
-            // switches never tear down and recreate SurfaceView (#265), and ActionDock / PlaybackOptionsPanel
-            // always composite above the video with guaranteed width on every TV/projector resolution (#267).
+            // switches never tear down and recreate SurfaceView (#265).
             val layout = shortStageLayout(maxWidth, maxHeight, pb.videoAspect)
             val relatedCount = vm.relatedWorks?.valueOrNull?.size ?: 0
-            val buttons = remember(session, cleanScreen, pb.speed, relatedCount) { shortFeedButtons(session, cleanScreen, pb.speed, relatedCount) }
-            // The info panel shows on a key, an episode change or a pause, and leaves after 4s of play.
-            val chrome = rememberChromeVisible(vm, pinned = docked || drawer || options)
-            val infoShown = !drawer && !options && chrome && !cleanScreen
+            val chrome = rememberChromeVisible(
+                vm,
+                pinned = docked || drawer || options || pb.isPaused || pointerSeekMs != null,
+            )
+            val hudShown = !drawer && !options && !cleanScreen && (chrome || docked)
 
             ShortVideoStage(vm, coverUrl, Modifier.align(Alignment.Center).size(layout.stageSize))
 
-            FadingPanel(infoShown, Modifier.align(Alignment.CenterEnd).fillMaxHeight()) {
-                ShortRightPanelBox(layout, scrim = layout.rightPanelOverlapsStage) {
-                    InfoPanel(vm, session, buttons)
+            // Centered translucent play glyph ONLY when explicitly paused (never during rebuffering)
+            if (pb.isPaused && session != null && pb.renderedFirstFrame && pb.error == null && !drawer && !options) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.Center)
+                        .size(68.dp)
+                        .background(Color(0x88000000), CircleShape)
+                        .border(1.5.dp, Color.White.copy(alpha = 0.55f), CircleShape),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Image(
+                        Icons.Outlined.PlayArrow,
+                        contentDescription = "已暂停",
+                        colorFilter = ColorFilter.tint(Color.White),
+                        modifier = Modifier.size(38.dp),
+                    )
+                }
+            } else if (pb.buffering && session != null && pb.renderedFirstFrame && pb.error == null && !drawer && !options) {
+                Text(
+                    "缓冲中…",
+                    color = Color.White,
+                    modifier = Modifier
+                        .align(Alignment.Center)
+                        .background(Color(0xB3080A12), RoundedCornerShape(20.dp))
+                        .padding(horizontal = 16.dp, vertical = 6.dp),
+                )
+            }
+
+            if (isHongguo) {
+                // --- Hongguo Short Drama Desktop-Style Stage ---
+                FadingPanel(hudShown, Modifier.align(Alignment.TopCenter).fillMaxWidth()) {
+                    HongguoDesktopTopBar(
+                        vm = vm,
+                        session = session,
+                        fallbackTitle = card?.title.orEmpty(),
+                        edgeH = layout.edgeH,
+                        edgeV = layout.edgeV,
+                    )
+                }
+                FadingPanel(docked, Modifier.align(Alignment.CenterStart)) {
+                    HongguoDesktopLeftControls(
+                        vm = vm,
+                        session = session,
+                        dockFocused = docked,
+                        cleanScreen = cleanScreen,
+                        relatedCount = relatedCount,
+                        edgeH = layout.edgeH,
+                        onToggleClean = {
+                            cleanScreen = !cleanScreen
+                            if (docked) vm.intent(UiIntent.PickedFromList)
+                        },
+                    )
+                }
+                FadingPanel(hudShown, Modifier.align(Alignment.BottomCenter).fillMaxWidth()) {
+                    HongguoDesktopBottomBar(
+                        vm = vm,
+                        session = session,
+                        edgeH = layout.edgeH,
+                        edgeV = layout.edgeV,
+                        pointerSeekMs = pointerSeekMs,
+                        onPointerSeek = { pointerSeekMs = it },
+                    )
+                }
+            } else {
+                // --- Douyin / TikTok Desktop-Style Stage ---
+                FadingPanel(hudShown, Modifier.align(Alignment.TopCenter).fillMaxWidth()) {
+                    DouyinDesktopTopBar(
+                        source = activeSource,
+                        session = session,
+                        speed = pb.speed,
+                        edgeH = layout.edgeH,
+                        edgeV = layout.edgeV,
+                    )
+                }
+                FadingPanel(hudShown, Modifier.align(Alignment.BottomStart).fillMaxWidth()) {
+                    DouyinDesktopBottomBar(
+                        vm = vm,
+                        session = session,
+                        fallbackAuthor = card?.author.orEmpty(),
+                        fallbackTitle = card?.title.orEmpty(),
+                        edgeH = layout.edgeH,
+                        edgeV = layout.edgeV,
+                        pointerSeekMs = pointerSeekMs,
+                        onPointerSeek = { pointerSeekMs = it },
+                    )
+                }
+                FadingPanel(hudShown || docked, Modifier.align(Alignment.CenterEnd)) {
+                    DouyinDesktopActionRail(
+                        vm = vm,
+                        session = session,
+                        fallbackAuthor = card?.author.orEmpty(),
+                        dockFocused = docked,
+                        cleanScreen = cleanScreen,
+                        edgeH = layout.edgeH,
+                        onToggleClean = {
+                            cleanScreen = !cleanScreen
+                            if (docked) vm.intent(UiIntent.PickedFromList)
+                        },
+                    )
                 }
             }
 
-            if (docked) {
+            // Floating discrete "恢复显示" badge only for non-Hongguo (Hongguo left dock already has "显示信息")
+            if (cleanScreen && docked && !isHongguo) {
                 Box(
-                    Modifier.align(Alignment.CenterStart).fillMaxHeight()
-                        .background(Brush.horizontalGradient(listOf(Color(0xE6000000), Color(0xA6000000), Color.Transparent)))
-                        .padding(start = layout.edgeH, end = OVERLAY_SCRIM_FADE, top = layout.edgeV, bottom = layout.edgeV),
-                    contentAlignment = Alignment.CenterStart,
+                    Modifier
+                        .align(Alignment.BottomCenter)
+                        .padding(bottom = layout.edgeV + 18.dp),
                 ) {
-                    ActionDock(vm, buttons, layout.dockMaxWidth) { cleanScreen = !cleanScreen }
+                    val restoreFocus = remember { FocusRequester() }
+                    PillButton(
+                        text = "退出清屏 · 显示控制栏",
+                        onClick = {
+                            cleanScreen = false
+                            vm.intent(UiIntent.PickedFromList)
+                        },
+                        modifier = Modifier.focusRequester(restoreFocus),
+                        selected = true,
+                    )
+                    LaunchedEffect(Unit) {
+                        withFrameNanos { }
+                        runCatching { restoreFocus.requestFocus() }
+                    }
                 }
             }
 
@@ -1196,6 +1512,774 @@ fun ShortFeedScreen(vm: AppViewModel, state: RemoteState.ShortFeed) {
     }
 }
 
+private fun formatCompactCount(n: Long): String = when {
+    n >= 100_000_000L -> "%.1f亿".format(n / 100_000_000.0)
+    n >= 10_000L -> "%.1f万".format(n / 10_000.0)
+    n > 0L -> n.toString()
+    else -> ""
+}
+
+private val DOUYIN_CRIMSON = Color(0xFFFE2C55)
+private val HONGGUO_CORAL = Color(0xFFFF4D3D)
+private val COLLECT_GOLD = Color(0xFFFFC53D)
+
+/** Versa Desktop-style top bar for Douyin / TikTok player: subtle platform pill, active quality/speed & wall clock. */
+@Composable
+private fun DouyinDesktopTopBar(
+    source: Mode,
+    session: PlaySession?,
+    speed: Float,
+    edgeH: Dp,
+    edgeV: Dp,
+) {
+    val display = LocalTvDisplay.current
+    val brandColor = if (source == Mode.TIKTOK) Color(0xFF25F4EE) else DOUYIN_CRIMSON
+    val brandLabel = if (source == Mode.TIKTOK) "TikTok" else "抖音"
+    val activeQuality = session?.qualities?.firstOrNull { it.active }?.label.orEmpty()
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(Brush.verticalGradient(listOf(Color(0x9E000000), Color.Transparent)))
+            .padding(horizontal = edgeH, vertical = edgeV),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Row(
+            modifier = Modifier
+                .background(Color(0x66161823), RoundedCornerShape(50))
+                .border(1.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(50))
+                .padding(horizontal = 12.dp, vertical = 5.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Box(Modifier.size(7.dp).background(brandColor, CircleShape))
+            Text(brandLabel, style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold), color = Color.White)
+        }
+        if (session?.isLive == true) {
+            Text(
+                "● 直播中",
+                style = MaterialTheme.typography.labelMedium,
+                color = Color.White,
+                modifier = Modifier
+                    .background(DOUYIN_CRIMSON.copy(alpha = 0.85f), RoundedCornerShape(50))
+                    .padding(horizontal = 10.dp, vertical = 4.dp),
+            )
+        }
+        if (activeQuality.isNotEmpty()) {
+            Text(
+                activeQuality,
+                style = MaterialTheme.typography.labelSmall,
+                color = Color.White.copy(alpha = 0.9f),
+                modifier = Modifier
+                    .background(Color(0x55FFFFFF), RoundedCornerShape(6.dp))
+                    .padding(horizontal = 8.dp, vertical = 3.dp),
+            )
+        }
+        if (speed != 1f) {
+            Text(
+                speedText(speed),
+                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                color = brandColor,
+                modifier = Modifier
+                    .background(brandColor.copy(alpha = 0.22f), RoundedCornerShape(6.dp))
+                    .padding(horizontal = 8.dp, vertical = 3.dp),
+            )
+        }
+        Spacer(Modifier.weight(1f))
+        if (display.showClock) {
+            CinemaClock(color = Color.White.copy(alpha = 0.85f))
+        }
+    }
+}
+
+/**
+ * Versa Desktop-style floating vertical right action rail for Douyin / TikTok (`internal/app/ui.go` `rail()`):
+ * Author avatar + Follow badge, Like, Comments, Collect, Quality/Speed, and Clean Screen.
+ */
+@Composable
+private fun DouyinDesktopActionRail(
+    vm: AppViewModel,
+    session: PlaySession?,
+    fallbackAuthor: String,
+    dockFocused: Boolean,
+    cleanScreen: Boolean,
+    edgeH: Dp,
+    onToggleClean: () -> Unit,
+) {
+    val pb = vm.playback
+    val firstFocus = remember { FocusRequester() }
+    val actions = session?.actions
+    val authorName = session?.author?.ifBlank { fallbackAuthor } ?: fallbackAuthor
+    val authorInitial = authorName.trim().firstOrNull()?.uppercase() ?: "抖"
+    val likeText = formatCompactCount(actions?.likeCount ?: 0L).ifEmpty { "点赞" }
+    val commentText = formatCompactCount(actions?.commentCount ?: 0L).ifEmpty {
+        if (session?.source == Mode.TIKTOK && pb.cues != null) "文案" else "评论"
+    }
+    val collectText = if (actions?.collected == true) "已收藏" else "收藏"
+    val showAvatar = actions?.canFollow == true || authorName.isNotEmpty()
+    val showLike = actions?.canLike == true
+    val showComment = session != null
+    val showCollect = actions?.canCollect == true
+    val showSettings = session == null || !session.isLive || session.qualities.isNotEmpty()
+    val firstSlot = when {
+        showAvatar -> 0
+        showLike -> 1
+        showComment -> 2
+        showCollect -> 3
+        else -> 4
+    }
+
+    Column(
+        modifier = Modifier
+            .padding(end = edgeH, bottom = 52.dp)
+            .background(
+                Brush.horizontalGradient(listOf(Color.Transparent, Color(0x66000000))),
+                RoundedCornerShape(28.dp),
+            )
+            .padding(horizontal = 10.dp, vertical = 10.dp)
+            .focusProperties { canFocus = dockFocused }
+            .focusRestorer(firstFocus),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        // 1) 作者头像 / 关注（有关注能力时优先触发关注，否则关闭播放器搜作者作品）
+        if (showAvatar) {
+            val followed = actions?.followed == true
+            com.versa.tv.ui.TvSurface(
+                onClick = {
+                    if (actions?.canFollow == true) {
+                        vm.interact(InteractAction.FOLLOW)
+                    } else if (authorName.isNotEmpty()) {
+                        vm.searchSameTitleAcrossSources(authorName)
+                    }
+                },
+                shape = CircleShape,
+                container = Color.Transparent,
+                focusedContainer = Color.White.copy(alpha = 0.16f),
+                modifier = Modifier
+                    .size(width = 56.dp, height = 62.dp)
+                    .then(if (dockFocused && firstSlot == 0) Modifier.focusRequester(firstFocus) else Modifier),
+            ) {
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+                    Box(
+                        modifier = Modifier
+                            .size(46.dp)
+                            .background(
+                                Brush.linearGradient(listOf(Color(0xFF2B2D3E), Color(0xFF181A24))),
+                                CircleShape,
+                            )
+                            .border(2.dp, Color.White.copy(alpha = 0.92f), CircleShape),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            authorInitial,
+                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                            color = Color.White,
+                        )
+                    }
+                    if (actions?.canFollow == true) {
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.BottomCenter)
+                                .padding(bottom = 4.dp)
+                                .size(22.dp)
+                                .background(if (followed) Color(0xFF222634) else DOUYIN_CRIMSON, CircleShape)
+                                .border(1.5.dp, Color.White, CircleShape),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Image(
+                                imageVector = if (followed) Icons.Outlined.Check else Icons.Outlined.Add,
+                                contentDescription = if (followed) "已关注" else "关注",
+                                colorFilter = ColorFilter.tint(Color.White),
+                                modifier = Modifier.size(13.dp),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // 2) 点赞 (native Douyin crimson heart with spring bounce)
+        if (showLike) {
+            val liked = actions.liked
+            DouyinRailCircleButton(
+                icon = if (liked) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
+                label = likeText,
+                tint = if (liked) DOUYIN_CRIMSON else Color.White,
+                activeBg = liked,
+                popTrigger = liked,
+                modifier = if (dockFocused && firstSlot == 1) Modifier.focusRequester(firstFocus) else Modifier,
+                onClick = { vm.interact(InteractAction.LIKE) },
+            )
+        }
+
+        // 3) 查看评论 / 选集
+        if (showComment) {
+            DouyinRailCircleButton(
+                icon = Icons.Outlined.ChatBubbleOutline,
+                label = if (session.episodes.size > 1) "选集" else commentText,
+                tint = Color.White,
+                modifier = if (dockFocused && firstSlot == 2) Modifier.focusRequester(firstFocus) else Modifier,
+                onClick = {
+                    vm.openShortDrawer(if (session.episodes.size > 1) ShortDrawerTab.EPISODES else ShortDrawerTab.COMMENTS)
+                },
+            )
+        }
+
+        // 4) 收藏 (native Douyin gold star with spring bounce)
+        if (showCollect) {
+            val collected = actions.collected
+            DouyinRailCircleButton(
+                icon = if (collected) Icons.Filled.Star else Icons.Outlined.StarBorder,
+                label = collectText,
+                tint = if (collected) COLLECT_GOLD else Color.White,
+                activeBg = collected,
+                popTrigger = collected,
+                modifier = if (dockFocused && firstSlot == 3) Modifier.focusRequester(firstFocus) else Modifier,
+                onClick = { vm.interact(InteractAction.COLLECT) },
+            )
+        }
+
+        // 5) 设置 (quality, speed, danmaku & playback settings)
+        if (showSettings) {
+            DouyinRailCircleButton(
+                icon = Icons.Outlined.Settings,
+                label = "设置",
+                tint = if (pb.speed != 1f) DOUYIN_CRIMSON else Color.White,
+                modifier = if (dockFocused && firstSlot == 4) Modifier.focusRequester(firstFocus) else Modifier,
+                onClick = { vm.intent(UiIntent.OpenPlaybackOptions) },
+            )
+        }
+    }
+
+    LaunchedEffect(dockFocused) {
+        if (dockFocused) {
+            repeat(3) {
+                withFrameNanos { }
+                if (runCatching { firstFocus.requestFocus() }.getOrDefault(false)) return@LaunchedEffect
+            }
+        }
+    }
+}
+
+@Composable
+private fun DouyinRailCircleButton(
+    icon: ImageVector,
+    label: String,
+    tint: Color,
+    activeBg: Boolean = false,
+    popTrigger: Boolean = false,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+) {
+    val iconScale by animateFloatAsState(
+        targetValue = if (popTrigger) 1.18f else 1.0f,
+        animationSpec = spring(dampingRatio = 0.42f, stiffness = 420f),
+        label = "douyinIconPop",
+    )
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(3.dp),
+    ) {
+        com.versa.tv.ui.TvSurface(
+            onClick = onClick,
+            shape = CircleShape,
+            container = if (activeBg) tint.copy(alpha = 0.22f) else Color(0x52181A24),
+            focusedContainer = Color.White.copy(alpha = 0.28f),
+            modifier = modifier.size(44.dp),
+        ) {
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .border(1.dp, if (activeBg) tint.copy(alpha = 0.65f) else Color.White.copy(alpha = 0.18f), CircleShape),
+                contentAlignment = Alignment.Center,
+            ) {
+                Image(
+                    imageVector = icon,
+                    contentDescription = label,
+                    colorFilter = ColorFilter.tint(tint),
+                    modifier = Modifier.size(22.dp).graphicsLayer {
+                        scaleX = iconScale
+                        scaleY = iconScale
+                    },
+                )
+            }
+        }
+        Text(
+            label,
+            style = MaterialTheme.typography.labelSmall.copy(
+                fontWeight = FontWeight.SemiBold,
+                shadow = Shadow(Color.Black.copy(alpha = 0.65f), Offset(0f, 1f), 3f),
+            ),
+            color = Color.White.copy(alpha = 0.92f),
+            maxLines = 1,
+        )
+    }
+}
+
+/** Versa Desktop-style bottom author caption + sleek crimson progress bar for Douyin / TikTok. */
+@Composable
+private fun DouyinDesktopBottomBar(
+    vm: AppViewModel,
+    session: PlaySession?,
+    fallbackAuthor: String,
+    fallbackTitle: String,
+    edgeH: Dp,
+    edgeV: Dp,
+    pointerSeekMs: Long?,
+    onPointerSeek: (Long?) -> Unit,
+) {
+    val pb = vm.playback
+    val accent = if (session?.source == Mode.TIKTOK) Color(0xFF25F4EE) else DOUYIN_CRIMSON
+    val author = session?.author?.ifEmpty { null } ?: fallbackAuthor
+    val title = session?.title?.ifEmpty { null } ?: fallbackTitle
+    val pos = if (session != null) rememberPlaybackPosition(pb, session.sessionId) else 0L
+    val dur = pb.durationMs()
+    val shown = pointerSeekMs ?: pos
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xA6000000), Color(0xE0000000))))
+            .padding(start = edgeH, end = edgeH + 84.dp, top = 36.dp, bottom = edgeV),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        if (author.isNotEmpty()) {
+            Text(
+                "@$author",
+                style = MaterialTheme.typography.titleMedium.copy(
+                    fontWeight = FontWeight.Bold,
+                    shadow = Shadow(Color.Black.copy(alpha = 0.7f), Offset(0f, 1f), 4f),
+                ),
+                color = Color.White,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        if (title.isNotEmpty()) {
+            Text(
+                title,
+                style = MaterialTheme.typography.bodyMedium.copy(
+                    shadow = Shadow(Color.Black.copy(alpha = 0.7f), Offset(0f, 1f), 3f),
+                ),
+                color = Color.White.copy(alpha = 0.90f),
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.widthIn(max = 560.dp),
+            )
+        }
+        if (session != null && !session.isLive && dur > 0) {
+            ShortDesktopProgressBar(
+                positionMs = shown,
+                durationMs = dur,
+                accentColor = accent,
+                pointerSeekMs = pointerSeekMs,
+                onPointerSeek = onPointerSeek,
+                onSeekTo = pb::seekTo,
+            )
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            if (session != null && !session.isLive && dur > 0) {
+                Text(
+                    "${formatTime(shown / 1000)} / ${formatTime(dur / 1000)}",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = Color.White.copy(alpha = 0.88f),
+                )
+            }
+            if (!pb.isPlaying) {
+                Text("❚❚ 已暂停", style = MaterialTheme.typography.labelMedium, color = accent)
+            }
+            Spacer(Modifier.weight(1f))
+            KeyHint("↑ ↓", "切视频")
+            KeyHint("← / 菜单", "互动栏") { vm.onKey(KeyInput(RemoteKey.MENU)) }
+            KeyHint("→", if (session?.source == Mode.TIKTOK && pb.cues != null) "双语文案" else "评论") {
+                vm.onKey(KeyInput(RemoteKey.RIGHT, KeyPhase.UP))
+            }
+            KeyHint("按住 →", "2×倍速")
+        }
+    }
+}
+
+/**
+ * Versa Desktop-style top drama header for Hongguo Short Drama (`internal/app/hg_player.go` `hgStageTopOverlay`):
+ * Drama title, frosted episode capsule (`第 X / N 集`), coral-red `追剧 / 已追剧` pill, quality/speed & wall clock.
+ */
+@Composable
+private fun HongguoDesktopTopBar(
+    vm: AppViewModel,
+    session: PlaySession?,
+    fallbackTitle: String,
+    edgeH: Dp,
+    edgeV: Dp,
+) {
+    val pb = vm.playback
+    val display = LocalTvDisplay.current
+    val title = session?.title?.ifBlank { fallbackTitle } ?: fallbackTitle.ifBlank { "红果短剧" }
+    val totalEp = session?.episodes?.size ?: 0
+    val curEp = (session?.currentEpisodeIndex ?: 0) + 1
+    val collected = session?.actions?.collected == true
+    val activeQuality = session?.qualities?.firstOrNull { it.active }?.label.orEmpty()
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(Brush.verticalGradient(listOf(Color(0xB8000000), Color.Transparent)))
+            .padding(horizontal = edgeH, vertical = edgeV),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Text(
+            title,
+            style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+            color = Color.White,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f, fill = false),
+        )
+        if (totalEp > 0) {
+            Text(
+                if (totalEp > 1) "第 $curEp / $totalEp 集" else "第 $curEp 集",
+                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                color = Color.White,
+                modifier = Modifier
+                    .background(Color(0x38FFFFFF), RoundedCornerShape(50))
+                    .border(1.dp, Color.White.copy(alpha = 0.22f), RoundedCornerShape(50))
+                    .padding(horizontal = 10.dp, vertical = 4.dp),
+            )
+        }
+        if (session?.actions?.canCollect == true) {
+            Row(
+                modifier = Modifier
+                    .background(
+                        if (collected) HONGGUO_CORAL.copy(alpha = 0.30f) else Color(0x28FFFFFF),
+                        RoundedCornerShape(50),
+                    )
+                    .border(
+                        1.dp,
+                        if (collected) HONGGUO_CORAL.copy(alpha = 0.78f) else Color.White.copy(alpha = 0.22f),
+                        RoundedCornerShape(50),
+                    )
+                    .padding(horizontal = 10.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Image(
+                    imageVector = if (collected) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
+                    contentDescription = null,
+                    colorFilter = ColorFilter.tint(if (collected) HONGGUO_CORAL else Color.White),
+                    modifier = Modifier.size(13.dp),
+                )
+                Text(
+                    if (collected) "已追剧" else "追剧",
+                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                    color = Color.White,
+                )
+            }
+        }
+        Spacer(Modifier.weight(1f))
+        if (activeQuality.isNotEmpty()) {
+            Text(
+                activeQuality,
+                style = MaterialTheme.typography.labelSmall,
+                color = Color.White.copy(alpha = 0.90f),
+                modifier = Modifier
+                    .background(Color(0x33FFFFFF), RoundedCornerShape(6.dp))
+                    .padding(horizontal = 8.dp, vertical = 3.dp),
+            )
+        }
+        if (pb.speed != 1f) {
+            Text(
+                speedText(pb.speed),
+                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                color = HONGGUO_CORAL,
+                modifier = Modifier
+                    .background(HONGGUO_CORAL.copy(alpha = 0.24f), RoundedCornerShape(6.dp))
+                    .padding(horizontal = 8.dp, vertical = 3.dp),
+            )
+        }
+        if (display.showClock) {
+            CinemaClock(color = Color.White.copy(alpha = 0.85f))
+        }
+    }
+}
+
+/**
+ * Versa Desktop-inspired vertical theater control dock on the left margin for Hongguo Short Drama:
+ * navigated vertically via ↑ / ↓ (so → cleanly closes ACTION_DOCK per RemoteMachine), and directly clickable by pointer.
+ */
+@Composable
+private fun HongguoDesktopLeftControls(
+    vm: AppViewModel,
+    session: PlaySession?,
+    dockFocused: Boolean,
+    cleanScreen: Boolean,
+    relatedCount: Int,
+    edgeH: Dp,
+    onToggleClean: () -> Unit,
+) {
+    val pb = vm.playback
+    val firstFocus = remember { FocusRequester() }
+    val eps = session?.episodes.orEmpty()
+    val hasMultipleEps = eps.size > 1
+    val curEpPos = eps.indexOfFirst { it.index == session?.currentEpisodeIndex }.let { if (it >= 0) it else 0 }
+    val totalEps = eps.size
+    val collected = session?.actions?.collected == true
+    val optsLabel = session?.let { playbackOptionsText(it, pb.speed) } ?: "倍速 ${speedText(pb.speed)}"
+
+    Column(
+        modifier = Modifier
+            .padding(start = edgeH)
+            .width(IntrinsicSize.Max)
+            .widthIn(min = 148.dp, max = 210.dp)
+            .background(Color(0x9412141D), RoundedCornerShape(18.dp))
+            .border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(18.dp))
+            .padding(horizontal = 10.dp, vertical = 10.dp)
+            .focusRestorer(firstFocus),
+        verticalArrangement = Arrangement.spacedBy(7.dp),
+    ) {
+        HongguoControlChip(
+            icon = if (pb.isPaused) Icons.Outlined.PlayArrow else Icons.Outlined.Pause,
+            label = if (pb.isPaused) "继续播放" else "暂停播放",
+            modifier = Modifier.fillMaxWidth().then(if (dockFocused) Modifier.focusRequester(firstFocus) else Modifier),
+            onClick = { pb.togglePlayPause() },
+        )
+        if (hasMultipleEps) {
+            HongguoControlChip(
+                icon = Icons.Outlined.SkipPrevious,
+                label = "上一集",
+                enabled = curEpPos > 0,
+                modifier = Modifier.fillMaxWidth(),
+                onClick = {
+                    if (curEpPos > 0) {
+                        vm.playEpisode(eps[curEpPos - 1].index)
+                        if (dockFocused) vm.intent(UiIntent.PickedFromList)
+                    }
+                },
+            )
+            HongguoControlChip(
+                icon = Icons.Outlined.SkipNext,
+                label = "下一集",
+                enabled = curEpPos + 1 < totalEps,
+                modifier = Modifier.fillMaxWidth(),
+                onClick = {
+                    if (curEpPos + 1 < totalEps) {
+                        vm.playEpisode(eps[curEpPos + 1].index)
+                        if (dockFocused) vm.intent(UiIntent.PickedFromList)
+                    }
+                },
+            )
+        }
+        if (session?.actions?.canCollect == true) {
+            HongguoControlChip(
+                icon = if (collected) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
+                label = if (collected) "已追剧" else "追剧",
+                selected = collected,
+                accentColor = HONGGUO_CORAL,
+                modifier = Modifier.fillMaxWidth(),
+                onClick = { vm.interact(InteractAction.COLLECT) },
+            )
+        }
+        if (hasMultipleEps) {
+            HongguoControlChip(
+                icon = Icons.Outlined.GridView,
+                label = "选集 · 共${totalEps}集",
+                accentColor = HONGGUO_CORAL,
+                modifier = Modifier.fillMaxWidth(),
+                onClick = { vm.openShortDrawer(ShortDrawerTab.EPISODES) },
+            )
+        }
+        HongguoControlChip(
+            icon = Icons.Outlined.VideoLibrary,
+            label = if (relatedCount > 0) "相关作品 ($relatedCount)" else "相关作品",
+            modifier = Modifier.fillMaxWidth(),
+            onClick = { vm.openRelatedWorksDrawer() },
+        )
+        if (session != null) {
+            HongguoControlChip(
+                icon = Icons.Outlined.ChatBubbleOutline,
+                label = formatCompactCount(session.actions.commentCount).let { if (it.isNotEmpty()) "评论 · $it" else "评论" },
+                modifier = Modifier.fillMaxWidth(),
+                onClick = { vm.openShortDrawer(ShortDrawerTab.COMMENTS) },
+            )
+            HongguoControlChip(
+                icon = Icons.Outlined.Tune,
+                label = optsLabel,
+                selected = pb.speed != 1f,
+                accentColor = HONGGUO_CORAL,
+                modifier = Modifier.fillMaxWidth(),
+                onClick = { vm.intent(UiIntent.OpenPlaybackOptions) },
+            )
+        }
+        HongguoControlChip(
+            icon = if (cleanScreen) Icons.Outlined.Visibility else Icons.Outlined.VisibilityOff,
+            label = if (cleanScreen) "显示信息" else "清屏模式",
+            modifier = Modifier.fillMaxWidth(),
+            onClick = onToggleClean,
+        )
+    }
+
+    LaunchedEffect(dockFocused) {
+        if (dockFocused) {
+            repeat(3) {
+                withFrameNanos { }
+                if (runCatching { firstFocus.requestFocus() }.getOrDefault(false)) return@LaunchedEffect
+            }
+        }
+    }
+}
+
+/**
+ * Versa Desktop-style bottom coral progress bar & status strip for Hongguo Short Drama (`internal/app/hg_player.go` `hgProgress`).
+ */
+@Composable
+private fun HongguoDesktopBottomBar(
+    vm: AppViewModel,
+    session: PlaySession?,
+    edgeH: Dp,
+    edgeV: Dp,
+    pointerSeekMs: Long?,
+    onPointerSeek: (Long?) -> Unit,
+) {
+    val pb = vm.playback
+    val pos = if (session != null) rememberPlaybackPosition(pb, session.sessionId) else 0L
+    val dur = pb.durationMs()
+    val shown = pointerSeekMs ?: pos
+    val hasMultipleEps = (session?.episodes?.size ?: 0) > 1
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xB8000000), Color(0xEB000000))))
+            .padding(start = edgeH, end = edgeH, top = 32.dp, bottom = edgeV),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        if (session != null && !session.isLive && dur > 0) {
+            ShortDesktopProgressBar(
+                positionMs = shown,
+                durationMs = dur,
+                accentColor = HONGGUO_CORAL,
+                pointerSeekMs = pointerSeekMs,
+                onPointerSeek = onPointerSeek,
+                onSeekTo = pb::seekTo,
+            )
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            if (session != null && dur > 0) {
+                Text(
+                    "${formatTime(shown / 1000)} / ${formatTime(dur / 1000)}",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = Color.White.copy(alpha = 0.90f),
+                )
+            }
+            if (!pb.isPlaying) {
+                Text("❚❚ 已暂停", style = MaterialTheme.typography.labelMedium, color = HONGGUO_CORAL)
+            }
+            Spacer(Modifier.weight(1f))
+            KeyHint("↑ ↓", if (hasMultipleEps) "上下集" else "上下条")
+            KeyHint("← / 菜单", "剧集控制") { vm.onKey(KeyInput(RemoteKey.MENU)) }
+            KeyHint("→", if (hasMultipleEps) "选集 / 相关 / 评论" else "相关 / 评论") {
+                vm.onKey(KeyInput(RemoteKey.RIGHT, KeyPhase.UP))
+            }
+            KeyHint("按住 →", "2×倍速")
+        }
+    }
+}
+
+@Composable
+private fun HongguoControlChip(
+    icon: ImageVector,
+    label: String,
+    selected: Boolean = false,
+    enabled: Boolean = true,
+    accentColor: Color = HONGGUO_CORAL,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+) {
+    com.versa.tv.ui.TvSurface(
+        onClick = { if (enabled) onClick() },
+        shape = RoundedCornerShape(50),
+        container = when {
+            !enabled -> Color(0x18FFFFFF)
+            selected -> accentColor.copy(alpha = 0.28f)
+            else -> Color(0x28FFFFFF)
+        },
+        focusedContainer = accentColor.copy(alpha = 0.44f),
+        modifier = modifier.height(34.dp),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxSize()
+                .border(
+                    width = 1.dp,
+                    color = if (selected) accentColor.copy(alpha = 0.78f) else Color.White.copy(alpha = if (enabled) 0.18f else 0.08f),
+                    shape = RoundedCornerShape(50),
+                )
+                .padding(horizontal = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(7.dp),
+        ) {
+            Image(
+                imageVector = icon,
+                contentDescription = null,
+                colorFilter = ColorFilter.tint(
+                    when {
+                        !enabled -> Color.White.copy(alpha = 0.35f)
+                        selected -> accentColor
+                        else -> Color.White
+                    },
+                ),
+                modifier = Modifier.size(16.dp),
+            )
+            Text(
+                label,
+                style = MaterialTheme.typography.labelMedium.copy(
+                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                ),
+                color = if (enabled) Color.White else Color.White.copy(alpha = 0.35f),
+                maxLines = 1,
+            )
+        }
+    }
+}
+
+@Composable
+private fun ShortDesktopProgressBar(
+    positionMs: Long,
+    durationMs: Long,
+    accentColor: Color,
+    pointerSeekMs: Long?,
+    onPointerSeek: (Long?) -> Unit,
+    onSeekTo: (Long) -> Unit,
+) {
+    val hover = remember { MutableInteractionSource() }
+    val lit = hover.collectIsHoveredAsState().value || pointerSeekMs != null
+    val fraction = (positionMs.toFloat() / durationMs.coerceAtLeast(1L)).coerceIn(0f, 1f)
+    Canvas(
+        Modifier
+            .fillMaxWidth()
+            .height(22.dp)
+            .hoverable(hover)
+            .seekBarInput(durationMs, 0.dp, onPointerSeek, onSeekTo),
+    ) {
+        val thick = (if (lit) 5.dp else 3.dp).toPx()
+        val top = center.y - thick / 2f
+        val corner = CornerRadius(thick / 2f)
+        drawRoundRect(Color(0x4DFFFFFF), Offset(0f, top), Size(size.width, thick), corner)
+        drawRoundRect(accentColor, Offset(0f, top), Size(size.width * fraction, thick), corner)
+        if (lit) {
+            drawCircle(Color.White, 6.5.dp.toPx(), Offset(size.width * fraction, center.y))
+        }
+    }
+}
+
 @Composable
 private fun TouchShortFeed(vm: AppViewModel, state: RemoteState.ShortFeed) {
     val pb = vm.playback
@@ -1210,9 +2294,9 @@ private fun TouchShortFeed(vm: AppViewModel, state: RemoteState.ShortFeed) {
     val showControls = !lock.locked && !drawer && !options && (chrome || state.phase == ShortPhase.ACTION_DOCK)
     BoxWithConstraints(Modifier.fillMaxSize().background(Color.Black)) {
         val portrait = maxHeight >= maxWidth
-        if (!portrait && !vm.settings.oledPureBlack && coverUrl.isNotEmpty()) {
-            Cover(coverUrl, Modifier.matchParentSize().blur(48.dp), alpha = 0.32f)
-            Box(Modifier.matchParentSize().background(Color(0x66000000)))
+        if (!portrait && !vm.settings.oledPureBlack && !LocalTvDisplay.current.lowMemoryMode && coverUrl.isNotEmpty()) {
+            Cover(coverUrl, Modifier.matchParentSize(), alpha = 0.16f, maxSizePx = 160)
+            Box(Modifier.matchParentSize().background(Color(0x99000000)))
         }
         val stage = if (portrait) Modifier.matchParentSize()
         else Modifier.align(Alignment.Center).size(fittedVideoSize(maxWidth, maxHeight, pb.videoAspect))
@@ -1323,7 +2407,7 @@ private fun ShortVideoStage(
     Box(modifier) {
         if (isTv) PlayerSurface(pb, Modifier.fillMaxSize()) else TouchPlayerSurface(pb, Modifier.matchParentSize(), touchScale)
         val danmakuModifier = if (isTv) {
-            Modifier.align(Alignment.TopCenter).padding(top = TvDims.overscanV)
+            Modifier.align(Alignment.TopCenter).padding(top = TvDims.overscanV + 34.dp)
         } else {
             Modifier.align(Alignment.TopCenter)
                 .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
@@ -1371,7 +2455,16 @@ private fun ShortVideoStage(
                     .padding(top = if (isTv) 40.dp else 64.dp).background(Color(0x99000000), RoundedCornerShape(20.dp)).padding(horizontal = 16.dp, vertical = 6.dp),
             )
         }
-        pb.error?.let { Text(it, color = TvColors.danger, modifier = Modifier.align(Alignment.Center)) }
+        pb.error?.let {
+            Text(
+                it,
+                color = TvColors.danger,
+                modifier = Modifier
+                    .align(Alignment.Center)
+                    .background(Color(0xD91A1210), RoundedCornerShape(12.dp))
+                    .padding(horizontal = 16.dp, vertical = 8.dp),
+            )
+        }
     }
 }
 
@@ -1379,27 +2472,6 @@ private fun ShortVideoStage(
 @Composable
 private fun FadingPanel(shown: Boolean, modifier: Modifier, content: @Composable () -> Unit) {
     AnimatedVisibility(shown, modifier, enter = fadeIn(), exit = fadeOut()) { content() }
-}
-
-@Composable
-private fun InfoPanel(vm: AppViewModel, s: PlaySession?, buttons: List<DockButton>) {
-    val card = vm.playbackQueue?.current
-    Column(Modifier.fillMaxHeight(), verticalArrangement = Arrangement.Bottom) {
-        ShortInfo(s, card?.author.orEmpty(), card?.title.orEmpty())
-        Spacer(Modifier.height(28.dp))
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            KeyHint("↑ ↓", if (s != null && s.episodes.size > 1) "上下集" else "上下条")
-            KeyHint("按住 →", "2 倍速")
-            KeyHint("→", when {
-                s?.source == Mode.HONGGUO && s.episodes.size > 1 -> "选集 / 相关作品"
-                s?.source == Mode.HONGGUO -> "相关作品 / 评论"
-                s != null && s.episodes.size > 1 -> "选集"
-                s?.source == Mode.TIKTOK -> "双语文案"
-                else -> "评论"
-            }) { vm.onKey(KeyInput(RemoteKey.RIGHT, KeyPhase.UP)) }
-            KeyHint("← / 菜单", buttons.joinToString(" ") { it.label }) { vm.onKey(KeyInput(RemoteKey.MENU)) }
-        }
-    }
 }
 
 @Composable
@@ -1463,7 +2535,14 @@ private fun SideDrawer(vm: AppViewModel, s: PlaySession) {
     } else {
         Modifier
     }
-    Column(Modifier.fillMaxSize().background(Color(0xE6101014), RoundedCornerShape(16.dp)).padding(16.dp).then(leftEdgeCloses)) {
+    Column(
+        Modifier
+            .fillMaxSize()
+            .background(Color(0xEB14161F), RoundedCornerShape(18.dp))
+            .border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(18.dp))
+            .padding(16.dp)
+            .then(leftEdgeCloses),
+    ) {
         if (tabs.size > 1) {
             LazyRow(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -1532,7 +2611,7 @@ private fun SideDrawer(vm: AppViewModel, s: PlaySession) {
                 val cues = vm.playback.cues?.all.orEmpty()
                 LazyColumn(listModifier, verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     itemsIndexed(cues) { i, cue ->
-                        PillButton(cue.lines.joinToString("\n"), { vm.playback.seekBy(((cue.startMs - vm.playback.positionMs()) / 1000).toInt()) }, if (isTv && i == 0) Modifier.focusRequester(first) else Modifier)
+                        PillButton(cue.lines.joinToString("\n"), { vm.playback.seekTo(cue.startMs) }, if (isTv && i == 0) Modifier.focusRequester(first) else Modifier)
                     }
                 }
             }
@@ -1553,7 +2632,7 @@ private fun SideDrawer(vm: AppViewModel, s: PlaySession) {
             }
         }
     }
-    if (isTv) LaunchedEffect(s.sessionId, vm.comments is Load.Ready, vm.relatedWorks is Load.Ready) {
+    if (isTv) LaunchedEffect(s.sessionId, activeTab, vm.comments, vm.relatedWorks) {
         if (!drawerHasFocus || panelFocused) {
             withFrameNanos { }
             if (!runCatching { first.requestFocus(FocusDirection.Enter) }.getOrDefault(false)) {
@@ -1566,7 +2645,13 @@ private fun SideDrawer(vm: AppViewModel, s: PlaySession) {
 @Composable
 private fun RelatedWorkRow(card: MediaCard, modifier: Modifier, onClick: () -> Unit) {
     val accent = LocalAccent.current
-    com.versa.tv.ui.TvSurface(onClick = onClick, modifier = modifier.fillMaxWidth(), shape = RoundedCornerShape(10.dp)) {
+    com.versa.tv.ui.TvSurface(
+        onClick = onClick,
+        modifier = modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(10.dp),
+        container = Color(0xCC181B24),
+        focusedContainer = Color(0xEE232838),
+    ) {
         Row(
             Modifier.fillMaxWidth().padding(8.dp),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -1619,15 +2704,39 @@ private fun EpisodeCell(number: Int, current: Boolean, modifier: Modifier, onCli
         onClick = onClick,
         modifier = modifier.height(44.dp),
         shape = RoundedCornerShape(10.dp),
-        container = if (current) accent.copy(alpha = 0.3f) else TvColors.surfaceHigh,
+        container = if (current) accent.copy(alpha = 0.34f) else Color(0xFF21232E),
+        focusedContainer = accent.copy(alpha = 0.55f),
     ) {
-        Text("$number", style = MaterialTheme.typography.labelLarge, color = TvColors.text, modifier = Modifier.align(Alignment.Center))
+        Box(
+            Modifier
+                .fillMaxSize()
+                .border(
+                    width = if (current) 1.5.dp else 1.dp,
+                    color = if (current) accent else Color.White.copy(alpha = 0.10f),
+                    shape = RoundedCornerShape(10.dp),
+                ),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                "$number",
+                style = MaterialTheme.typography.labelLarge.copy(
+                    fontWeight = if (current) FontWeight.Bold else FontWeight.Medium,
+                ),
+                color = Color.White,
+            )
+        }
     }
 }
 
 @Composable
 private fun CommentRow(c: Comment, modifier: Modifier) {
-    com.versa.tv.ui.TvSurface(onClick = {}, modifier = modifier.fillMaxWidth(), shape = RoundedCornerShape(10.dp)) {
+    com.versa.tv.ui.TvSurface(
+        onClick = {},
+        modifier = modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(10.dp),
+        container = Color(0xCC181B24),
+        focusedContainer = Color(0xEE232838),
+    ) {
         Column(Modifier.padding(12.dp)) {
             Text("${c.author}  ·  ${c.timeText}", style = MaterialTheme.typography.labelMedium, color = TvColors.textDim)
             Text(c.text, style = MaterialTheme.typography.bodyMedium, color = TvColors.text, modifier = Modifier.padding(top = 4.dp))
@@ -1725,42 +2834,5 @@ private fun PlaybackOptionsPanel(vm: AppViewModel, s: PlaySession, modifier: Mod
             if (runCatching { first.requestFocus() }.getOrDefault(false)) return@LaunchedEffect
         }
         if (!hasOptions) runCatching { panel.requestFocus() }
-    }
-}
-
-@Composable
-private fun ActionDock(
-    vm: AppViewModel,
-    buttons: List<DockButton>,
-    maxWidth: Dp,
-    toggleClean: () -> Unit,
-) {
-    val first = remember { FocusRequester() }
-    var hasFocus by remember { mutableStateOf(false) }
-    // As wide as its widest button, capped to the available width so 「画质 1080P · 倍速 1.25×」 is never cut.
-    Column(
-        Modifier
-            .width(IntrinsicSize.Max)
-            .widthIn(min = DOCK_MIN_WIDTH, max = maxWidth)
-            .onFocusChanged { hasFocus = it.hasFocus }
-            .focusRestorer(first),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-        buttons.forEachIndexed { index, button ->
-            PillButton(
-                button.text,
-                { vm.pressDock(button.action, toggleClean) },
-                if (index == 0) Modifier.fillMaxWidth().focusRequester(first) else Modifier.fillMaxWidth(),
-                leading = button.icon,
-                selected = button.selected,
-            )
-        }
-    }
-    LaunchedEffect(buttons.size) {
-        if (buttons.isEmpty() || hasFocus) return@LaunchedEffect
-        repeat(3) {
-            withFrameNanos { }
-            if (runCatching { first.requestFocus() }.getOrDefault(false)) return@LaunchedEffect
-        }
     }
 }

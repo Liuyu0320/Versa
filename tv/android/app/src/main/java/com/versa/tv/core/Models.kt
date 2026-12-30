@@ -1,6 +1,7 @@
 package com.versa.tv.core
 
 import androidx.annotation.DrawableRes
+import androidx.compose.runtime.Immutable
 import com.versa.tv.R
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.SerialName
@@ -51,6 +52,7 @@ enum class Mode(
     }
 }
 
+@Immutable
 @Serializable
 data class ModeInfo(
     val id: Mode,
@@ -78,6 +80,7 @@ enum class Aspect(val ratio: Float) {
 @Serializable
 enum class CoverFormat { @SerialName("auto") AUTO, @SerialName("heic") HEIC }
 
+@Immutable
 @Serializable
 data class MediaCard(
     val source: Mode,
@@ -114,18 +117,22 @@ enum class ChannelKind {
     @SerialName("disk") DISK,
 }
 
+@Immutable
 @Serializable
 data class ChannelTab(val id: String, val title: String, val kind: ChannelKind = ChannelKind.SHELVES)
 
 @Serializable
 data class ChannelsResponse(val channels: List<ChannelTab> = emptyList())
 
+@Immutable
 @Serializable
 data class FilterOption(val value: String, val label: String)
 
+@Immutable
 @Serializable
 data class FilterGroup(val key: String, val label: String, val options: List<FilterOption> = emptyList())
 
+@Immutable
 @Serializable
 data class Shelf(
     val id: String,
@@ -136,6 +143,7 @@ data class Shelf(
     val cursor: String = "",
 )
 
+@Immutable
 @Serializable
 data class FeedPage(
     val hero: MediaCard? = null,
@@ -146,6 +154,7 @@ data class FeedPage(
     val hasMore: Boolean = false,
 )
 
+@Immutable
 @Serializable
 data class Episode(
     val index: Int,
@@ -157,6 +166,7 @@ data class Episode(
     val extra: JsonObject = EmptyExtra,
 )
 
+@Immutable
 @Serializable
 data class Route(val id: String, val name: String = "", val episodes: List<Episode> = emptyList())
 
@@ -174,6 +184,7 @@ object OptionalCardSerializer : KSerializer<MediaCard?> {
     }
 }
 
+@Immutable
 @Serializable
 data class Detail(
     @Serializable(with = OptionalCardSerializer::class)

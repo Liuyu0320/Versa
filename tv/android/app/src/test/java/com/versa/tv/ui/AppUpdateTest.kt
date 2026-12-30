@@ -22,6 +22,11 @@ class AppUpdateTest {
     fun aCheckFindsTheReleaseOrSaysTheBoxIsCurrent() {
         assertEquals(UpdateUi.Found(found), checked(found))
         assertEquals(UpdateUi.Latest("0.2.91"), checked(TvUpdate(current = "0.2.91", latest = "0.2.91")))
+        assertEquals(
+            "local build ahead of remote manifest should report current installed version",
+            UpdateUi.Latest("1.3.0"),
+            checked(TvUpdate(current = "1.3.0", latest = "1.0.0", newer = false)),
+        )
         val noApk = checked(found.copy(asset = ""))
         assertEquals(UpdateUi.Failed("新版本 0.2.91 没有适合这台设备的安装包"), noApk)
         assertNull("no APK: retrying checks again", noApk.release)

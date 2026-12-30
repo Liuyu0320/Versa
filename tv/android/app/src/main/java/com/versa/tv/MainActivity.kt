@@ -14,6 +14,7 @@ import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.core.view.WindowCompat
@@ -26,6 +27,7 @@ import com.versa.tv.remote.RemoteKey
 import com.versa.tv.ui.AppRoot
 import com.versa.tv.ui.AppViewModel
 import com.versa.tv.ui.LocalIsTv
+import com.versa.tv.ui.MediaPickerRequest
 import com.versa.tv.ui.Page
 import kotlinx.coroutines.launch
 
@@ -41,6 +43,15 @@ class MainActivity : ComponentActivity() {
 
     /** The MiTV 4 remote sends some presses twice: see [KeyRepeatFilter]. */
     private val repeats = KeyRepeatFilter(DUP_WINDOW_MS)
+
+    private var pendingPickerKind: MediaPickerRequest? = null
+    private val documentPicker = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        val kind = pendingPickerKind
+        pendingPickerKind = null
+        if (uri != null && kind != null) {
+            vm.handlePickedMediaUri(kind, uri)
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -60,6 +71,19 @@ class MainActivity : ComponentActivity() {
             }
         }
         lifecycleScope.launch { vm.exitRequests.collect { finish() } }
+        lifecycleScope.launch {
+            vm.mediaPickerRequests.collect { kind ->
+                pendingPickerKind = kind
+                val mime = when (kind) {
+                    MediaPickerRequest.BACKGROUND_IMAGE, MediaPickerRequest.SCREENSAVER_IMAGE -> arrayOf("image/*")
+                    MediaPickerRequest.SCREENSAVER_VIDEO -> arrayOf("video/*")
+                }
+                runCatching { documentPicker.launch(mime) }.onFailure {
+                    pendingPickerKind = null
+                    vm.showToast("当前系统没有自带文件选择器，请先安装文件管理器或下载内置素材")
+                }
+            }
+        }
         lifecycleScope.launch {
             vm.injectKeys.collect { name ->
                 val code = PHONE_KEYS[name] ?: return@collect
@@ -97,6 +121,17 @@ class MainActivity : ComponentActivity() {
     /** Every key passes the remote state machine first; what it does not consume goes to Compose focus. */
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         val code = event.keyCode
+        if (event.action == KeyEvent.ACTION_DOWN) {
+            vm.recordUserInteraction()
+            // Any key exits screensaver immediately without triggering controls underneath.
+            if (vm.screensaverActive) {
+                vm.exitScreensaver()
+                swallowed += code
+                return true
+            }
+        } else if (event.action == KeyEvent.ACTION_UP && swallowed.remove(code)) {
+            return true
+        }
         if (!isTv && (code == KeyEvent.KEYCODE_BACK || vm.page == Page.SEARCH && event.isPrintingKey)) {
             return super.dispatchKeyEvent(event)
         }

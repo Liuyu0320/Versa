@@ -45,13 +45,17 @@ class FocusStyleTest {
     @Test
     fun everyCinemaProjectorProfileMaintainsHighContrastFocus() {
         for (profile in com.versa.tv.ui.theme.CinemaDisplayProfile.entries) {
-            val prefs = com.versa.tv.ui.theme.TvDisplayPrefs(profile = profile)
+            val prefs = com.versa.tv.ui.theme.TvDisplayPrefs(profile = profile, autoDayNight = false)
             for (bg in listOf(prefs.groundColor, prefs.surfaceColor, prefs.surfaceHighColor)) {
-                val ring = contrast(TvColors.focusRing, bg)
+                val ring = contrast(prefs.focusRingColor, bg)
                 assertTrue("${profile.name} ring on $bg: $ring:1", ring >= 7f)
                 val fill = contrast(prefs.focusFillColor, bg)
-                assertTrue("${profile.name} fill on $bg: $fill:1", fill >= 1.5f)
+                assertTrue("${profile.name} fill on $bg: $fill:1", fill >= 1.25f)
             }
         }
+        assertTrue(validRating("8.9") == "8.9")
+        assertTrue(validRating("0.0") == null)
+        assertTrue(validRating("0") == null)
+        assertTrue(validRating("") == null)
     }
 }

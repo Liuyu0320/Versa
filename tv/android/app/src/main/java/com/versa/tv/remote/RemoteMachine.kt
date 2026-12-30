@@ -164,14 +164,15 @@ object RemoteMachine {
             }
         }
         return onDown(state, input) {
+            val cleared = if (state.pendingOk) state.copy(pendingOk = false) else state
             when (it) {
                 RemoteKey.RIGHT, RemoteKey.DOWN, RemoteKey.CHANNEL_DOWN, RemoteKey.NEXT, RemoteKey.FAST_FORWARD, RemoteKey.PLAY_PAUSE ->
-                    Transition(state, listOf(Effect.PageStep(+1)))
+                    Transition(cleared, listOf(Effect.PageStep(+1)))
                 RemoteKey.LEFT, RemoteKey.UP, RemoteKey.CHANNEL_UP, RemoteKey.PREVIOUS, RemoteKey.REWIND ->
-                    Transition(state, listOf(Effect.PageStep(-1)))
-                RemoteKey.MENU -> Transition(state.copy(menu = true))
-                RemoteKey.BACK -> Transition(state.returnTo, listOf(Effect.CloseReader))
-                RemoteKey.OK, RemoteKey.PLAY, RemoteKey.PAUSE -> Transition(state)
+                    Transition(cleared, listOf(Effect.PageStep(-1)))
+                RemoteKey.MENU -> Transition(cleared.copy(menu = true))
+                RemoteKey.BACK -> Transition(cleared.returnTo, listOf(Effect.CloseReader))
+                RemoteKey.OK, RemoteKey.PLAY, RemoteKey.PAUSE -> Transition(cleared)
             }
         }
     }
@@ -187,7 +188,7 @@ object RemoteMachine {
             ShortPhase.FEED_PLAYING -> Transition(state, listOf(Effect.TogglePlayPause))
             ShortPhase.SIDE_DRAWER, ShortPhase.ACTION_DOCK, ShortPhase.OPTIONS ->
                 Transition(state.copy(phase = ShortPhase.FEED_PLAYING))
-            ShortPhase.SPEED_2X -> Transition(state)
+            ShortPhase.SPEED_2X -> Transition(state.copy(phase = ShortPhase.FEED_PLAYING), listOf(Effect.Boost(false)))
         }
         else -> Transition(state)
     }
@@ -264,7 +265,7 @@ object RemoteMachine {
             }
             LongPhase.ChannelList -> onDown(state, input) {
                 when (key) {
-                    RemoteKey.BACK -> Transition(state.copy(phase = LongPhase.Playing))
+                    RemoteKey.BACK, RemoteKey.MENU -> Transition(state.copy(phase = LongPhase.Playing))
                     RemoteKey.CHANNEL_UP -> Transition(state, listOf(Effect.ChannelStep(-1)))
                     RemoteKey.CHANNEL_DOWN -> Transition(state, listOf(Effect.ChannelStep(+1)))
                     else -> pass(state)
@@ -302,7 +303,9 @@ object RemoteMachine {
                 }
             }
             ShortPhase.SPEED_2X ->
-                if (key == RemoteKey.RIGHT && input.phase == KeyPhase.UP) {
+                if ((key == RemoteKey.RIGHT && input.phase == KeyPhase.UP) ||
+                    (key == RemoteKey.BACK && input.phase == KeyPhase.DOWN)
+                ) {
                     Transition(state.copy(phase = ShortPhase.FEED_PLAYING), listOf(Effect.Boost(false)))
                 } else {
                     Transition(state)

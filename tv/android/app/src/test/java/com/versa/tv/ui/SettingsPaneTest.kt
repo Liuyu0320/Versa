@@ -12,11 +12,86 @@ import org.junit.Test
 /** Verifies #414 categorized settings, platform visibility toggling, and per-platform filtering. */
 class SettingsPaneTest {
     @Test
-    fun settingsCategoriesCoverAllFiveSections() {
+    fun settingsCategoriesCoverAllSixSections() {
         assertEquals(
-            listOf("通用与播放", "影院与投影", "弹幕与字幕", "平台管理", "平台与账号"),
+            listOf("外观", "播放", "字幕", "片源", "平台", "系统"),
             SettingsCategory.entries.map { it.title },
         )
+        // Verify HSV <-> Hex custom color picker math round-trips cleanly.
+        assertEquals("#FF0000", hsvToHex(0f, 1f, 1f))
+        assertEquals("#00FF00", hsvToHex(120f, 1f, 1f))
+        assertEquals("#0000FF", hsvToHex(240f, 1f, 1f))
+        val (h, s, v) = hexToHsv("#38BDF8")
+        assertEquals("#38BDF8", hsvToHex(h, s, v))
+
+        // Verify 5 light themes + sunrise-sunset auto day/night switching.
+        assertEquals(5, com.versa.tv.ui.theme.CinemaDisplayProfile.lightThemes.size)
+        assertTrue(com.versa.tv.ui.theme.isDaytimeHour(12, 0))
+        assertFalse(com.versa.tv.ui.theme.isDaytimeHour(22, 0))
+        val dayPrefs = com.versa.tv.ui.theme.TvDisplayPrefs(autoDayNight = true, isDaytimeNow = true)
+        val nightPrefs = com.versa.tv.ui.theme.TvDisplayPrefs(autoDayNight = true, isDaytimeNow = false)
+        assertTrue(dayPrefs.isLight)
+        assertFalse(nightPrefs.isLight)
+
+        // Verify multi-dimensional alternate source quality scoring ranks fast 4K complete sources highest.
+        val fast4k = scoreAlternateSource(
+            queryTitle = "沙丘",
+            hitCard = com.versa.tv.core.MediaCard(Mode.TVBOX, "a", title = "沙丘", badge = "4K 蓝光"),
+            det = com.versa.tv.core.Detail(
+                routes = listOf(
+                    com.versa.tv.core.Route("r0", "4K极速", listOf(com.versa.tv.core.Episode(0, "0", "正片"))),
+                    com.versa.tv.core.Route("r1", "蓝光备用", listOf(com.versa.tv.core.Episode(0, "0", "正片"))),
+                ),
+            ),
+            latencyMs = 350L,
+            primaryEpisodes = 1,
+        )
+        val slowCam = scoreAlternateSource(
+            queryTitle = "沙丘",
+            hitCard = com.versa.tv.core.MediaCard(Mode.TVBOX, "b", title = "沙丘抢先版", badge = "TC抢先"),
+            det = com.versa.tv.core.Detail(
+                routes = listOf(com.versa.tv.core.Route("r0", "TC线路", listOf(com.versa.tv.core.Episode(0, "0", "抢先")))),
+            ),
+            latencyMs = 4500L,
+            primaryEpisodes = 1,
+        )
+        assertTrue("4K fast source (${fast4k.first}) should outrank slow TC (${slowCam.first})", fast4k.first > slowCam.first)
+
+        // Verify screensaver defaults (15s slideshow, FILL video scale, 30min idle, 5 images + 6 videos).
+        val ssDefaults = ScreensaverPrefs()
+        assertEquals(15, ssDefaults.slideshowIntervalSec)
+        assertEquals(ScreensaverVideoScale.FILL, ssDefaults.videoScale)
+        assertEquals(30, ssDefaults.idleTimeoutMin)
+        assertEquals(5, BUILTIN_SCREENSAVER_ASSETS.count { !it.isVideo })
+        assertEquals(6, BUILTIN_SCREENSAVER_ASSETS.count { it.isVideo })
+        assertTrue(BUILTIN_SCREENSAVER_ASSETS.filter { it.isVideo }.all { it.hdSizeBytes in 1 until it.sizeBytes })
+
+        // Verify global search ranking: current platform first, then highest content relevance to query.
+        val ranked = rankSearchSections(
+            query = "沙丘",
+            currentMode = Mode.BILI,
+            sections = listOf(
+                com.versa.tv.core.SearchSection(
+                    source = Mode.DOUYIN,
+                    label = "抖音",
+                    items = listOf(com.versa.tv.core.MediaCard(Mode.DOUYIN, "d1", title = "日常随拍")),
+                ),
+                com.versa.tv.core.SearchSection(
+                    source = Mode.TVBOX,
+                    label = "影视",
+                    items = listOf(
+                        com.versa.tv.core.MediaCard(Mode.TVBOX, "t1", title = "沙丘"),
+                        com.versa.tv.core.MediaCard(Mode.TVBOX, "t2", title = "沙丘：第二部"),
+                    ),
+                ),
+                com.versa.tv.core.SearchSection(
+                    source = Mode.BILI,
+                    label = "Bilibili",
+                    items = listOf(com.versa.tv.core.MediaCard(Mode.BILI, "b1", title = "沙丘解说")),
+                ),
+            ),
+        )
+        assertEquals(listOf(Mode.BILI, Mode.TVBOX, Mode.DOUYIN), ranked.map { it.source })
     }
 
     @Test
