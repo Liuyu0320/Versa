@@ -33,9 +33,9 @@ on:
           - release
           - debug
       version:
-        description: 'Version number (e.g. 1.0.1)'
+        description: 'Version number (e.g. 1.3.0)'
         required: false
-        default: '1.0.1'
+        default: '1.3.0'
       build_api22:
         description: 'Also build Android 5.1 (API 22) legacy TV/projector APKs'
         required: false
@@ -114,7 +114,7 @@ jobs:
             API22="true"
           else
             VER="${{ inputs.version }}"
-            VER="${VER:-1.0.1}"
+            VER="${VER:-1.3.0}"
             VER="${VER#v}"
             VAR="${{ inputs.variant }}"
             VAR="${VAR:-release}"
@@ -240,21 +240,18 @@ jobs:
           NOTES="$(cat <<EOF
           ## Versa TV / 智能投影仪版 v${VERSA_VERSION}
 
-          ### 安装包选择指南
-          - **现代电视 / 极米 / 坚果 / 当贝 / 安卓 6.0+ 盒子（推荐）**：
-            - 64 位设备（体积更小）：\`versa-tv-${VERSA_VERSION}-arm64-v8a.apk\`
-            - 32 位盒子 / 电视：\`versa-tv-${VERSA_VERSION}-armeabi-v7a.apk\`
-            - 不确定架构：\`versa-tv-${VERSA_VERSION}-universal.apk\`
+          ### 安装包选择指南（精简双包，无需纠结 32/64 位）
+          - **绝大多数电视 / 极米 / 坚果 / 当贝 / 安卓 6.0+ 盒子（推荐）**：
+            - 下载 \`versa-tv-${VERSA_VERSION}-universal.apk\`（32/64 位通用，压缩体积约 23 MB）
           - **老旧电视 / 老款投影仪兼容版（Android 5.1 / API 22，独立包名 \`com.versa.tv.legacy\`）**：
-            - 32 位老盒子/投影仪（最常见）：\`versa-tv-api22-${VERSA_VERSION}-armeabi-v7a.apk\`
-            - 全架构通用：\`versa-tv-api22-${VERSA_VERSION}-universal.apk\`
+            - 下载 \`versa-tv-api22-${VERSA_VERSION}-armeabi-v7a.apk\`（约 12.8 MB）
 
           ### 主要特性
-          - **影院流媒体风格**：全幅海报沉浸背景 + 左侧可折叠导航 + 顶部全局搜索与客厅时钟 + 投影仪暗场高对比主题（影院流光 / OLED·投影纯黑 / 暗场高对比）
-          - **投影仪与老电视专项适配**：屏幕安全区（过扫/梯形校正）4 档校准、低配/老投影省内存流畅模式
-          - **TVBox 智能全源聚合 & 一键秒切**：首次启动自动导入内置精选源并开启全源聚合；播放中静默预热备用线路，卡顿/报错自动弹出「一键换源（秒切）」并保持当前集数与进度
-          - **跨平台全局搜索**：遥控器 T9 九宫格 / A-Z 键盘 / 手机扫码输入，默认全平台并发检索并支持单平台筛选
-          - **国内免代理 OTA 更新**：支持标准版与 API 22 兼容版隔离检测与多镜像自动容灾覆盖安装
+          - **Apple TV Liquid Glass 界面与物理动效**：液态玻璃质感控件、真实物理 Metaball 粘连导航、按需降频旋转流光边框、视觉居中加载沙漏与提示
+          - **多主题与全屏自定义屏保**：内置亮/暗多套主题与日出日落自动切换、HSV 自由调色与壁纸玻璃罩（模糊/遮罩无极调节）；支持单图/单视频/轮播屏保、5 套时间日期/农历/节气布局与手机扫码上传素材
+          - **四象限循环平台切换 & 跨平台全局搜索**：14 平台四象限无缝循环切换；支持电视 A–Z / T9 键盘、汉字联想与手机扫码输入，全平台并发检索按关联度排序
+          - **TVBox 智能全源聚合 & 播放体验升级**：启动静默测速择优、详情页多源并发评分排序、卡顿一键无缝保进度换源；抖音/红果原生流式播放、短/长视频统一遥控交互与实时弹幕/字幕
+          - **老设备适配 & 国内免代理 OTA 更新**：屏幕安全区 4 档校准、低配省内存流畅模式、标准版与 API 22 兼容版隔离多镜像自动容灾更新
           EOF
           )"
           if gh release view "$TAG" >/dev/null 2>&1; then
@@ -313,7 +310,7 @@ jobs:
           manifest = {
               "version": ver,
               "tag": tag,
-              "notes": f"Versa TV / 投影仪版 v{ver} 已发布，带来影院流媒体界面、投影仪暗场高对比与安全区校准、TVBox 全源聚合与卡顿一键秒切、跨平台全局搜索及 API 22 老设备兼容支持。",
+              "notes": f"Versa TV / 投影仪版 v{ver} 已发布：Apple TV Liquid Glass 液态玻璃与物理动效、日出日落自动亮暗主题、自由调色与壁纸玻璃罩、全屏自定义屏保、TVBox 启动静默测速择优与详情页多源评分、抖音/红果原生播放及国内免代理 OTA 更新。",
               "mirrors": mirrors,
               "assets": assets,
           }

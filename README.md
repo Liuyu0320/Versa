@@ -10,6 +10,7 @@
 
 [![Latest Release](https://img.shields.io/github/v/release/Liuyu0320/Versa?style=flat-square&label=%E6%9C%80%E6%96%B0%E7%89%88%E6%9C%AC&color=2563eb)](https://github.com/Liuyu0320/Versa/releases/latest)
 [![Android Phone APK](https://img.shields.io/badge/Android%20%E6%89%8B%E6%9C%BA%E7%89%88-v1.0.28%20APK-3ddc84?style=flat-square&logo=android&logoColor=white)](https://github.com/Liuyu0320/Versa/releases/tag/android-latest)
+[![Android TV APK](https://img.shields.io/badge/Android%20TV%20%2F%20%E6%8A%95%E5%BD%B1%E4%BB%AA-v1.3.0%20APK-6366f1?style=flat-square&logo=android&logoColor=white)](https://github.com/Liuyu0320/Versa/releases/tag/tv-latest)
 [![iOS Mobile IPA](https://img.shields.io/badge/iOS%20%E6%89%8B%E6%9C%BA%E7%89%88-IPA%20%E4%BE%A7%E8%BD%BD-111111?style=flat-square&logo=apple&logoColor=white)](https://github.com/Liuyu0320/Versa/releases/tag/ios-latest)
 ![Windows 10/11 x64](https://img.shields.io/badge/Windows-10%20%7C%2011%20x64-0078d4?style=flat-square)
 ![Go + MyGo](https://img.shields.io/badge/Go-MyGo%20Native-00add8?style=flat-square&logo=go&logoColor=white)
@@ -31,7 +32,7 @@
   <img src="docs/ximalaya-icon.png" width="42" height="42" alt="喜马拉雅">
 </p>
 
-**[立即下载全平台客户端](#立即下载)** · **[安卓手机版 APK](https://github.com/Liuyu0320/Versa/releases/tag/android-latest)** · **[全部 Releases](https://github.com/Liuyu0320/Versa/releases)** · [核心特性](#核心特性) · [内置平台矩阵](#内置平台矩阵) · [从源码构建](#从源码构建)
+**[立即下载全平台客户端](#立即下载)** · **[安卓手机版 APK](https://github.com/Liuyu0320/Versa/releases/tag/android-latest)** · **[电视 / 投影仪版 APK](https://github.com/Liuyu0320/Versa/releases/tag/tv-latest)** · **[全部 Releases](https://github.com/Liuyu0320/Versa/releases)** · [核心特性](#核心特性) · [内置平台矩阵](#内置平台矩阵) · [从源码构建](#从源码构建)
 
 </div>
 
@@ -44,10 +45,10 @@
 
 | 平台 | 推荐安装包 | 说明 | 下载入口 |
 | --- | --- | --- | --- |
-| **Android 手机端（推荐 64 位）** | `versa-android-1.0.9-arm64-v8a.apk` | 适用于绝大多数现代安卓手机，体积更小；内置 9 套亮/暗主题、抖音/红果/TikTok/B站原生样式、TVbox 静默预热与卡顿一键换源、手机端自动捕获登录、全平台后台 DLNA 投屏与国内免代理更新 | **[直接下载 64 位 APK](https://github.com/Liuyu0320/Versa/releases/download/android-latest/versa-android-1.0.9-arm64-v8a.apk)** · [发布页](https://github.com/Liuyu0320/Versa/releases/tag/android-latest) |
-| **Android 手机端（全架构通用）** | `versa-android-1.0.9-universal.apk` | 兼容老机型（32 位 + 64 位通用） | **[直接下载通用版 APK](https://github.com/Liuyu0320/Versa/releases/download/android-latest/versa-android-1.0.9-universal.apk)** |
-| **Android TV / 智能投影仪版（Android 6.0+）** | `versa-tv-*-arm64-v8a.apk` / `universal.apk` | 专为电视与极米/坚果/当贝等智能投影仪打造：影院流媒体大海报界面、暗场高对比与安全区过扫校准、TVbox 全源聚合与卡顿一键秒切、跨平台全局搜索与国内免代理更新 | **[前往 TV 发布页下载](https://github.com/Liuyu0320/Versa/releases/tag/tv-latest)** |
-| **老旧电视 / 投影仪兼容版（Android 5.1 / API 22）** | `versa-tv-api22-*-armeabi-v7a.apk` / `universal.apk` | 独立包名 `com.versa.tv.legacy`，默认开启低配省内存流畅模式，适配老旧电视盒子与投影仪 | **[前往 TV 发布页下载](https://github.com/Liuyu0320/Versa/releases/tag/tv-latest)** |
+| **Android 手机端（推荐 64 位）** | `versa-android-1.0.28-arm64-v8a.apk` | 适用于绝大多数现代安卓手机，体积更小；内置多套亮/暗主题、抖音/红果/TikTok/B站原生样式、TVbox 静默预热与卡顿一键换源、手机端自动捕获登录、全平台后台 DLNA 投屏与国内免代理更新 | **[直接下载 64 位 APK](https://github.com/Liuyu0320/Versa/releases/download/android-latest/versa-android-1.0.28-arm64-v8a.apk)** · [发布页](https://github.com/Liuyu0320/Versa/releases/tag/android-latest) |
+| **Android 手机端（全架构通用）** | `versa-android-1.0.28-universal.apk` | 兼容老机型（32 位 + 64 位通用） | **[直接下载通用版 APK](https://github.com/Liuyu0320/Versa/releases/download/android-latest/versa-android-1.0.28-universal.apk)** |
+| **Android TV / 智能投影仪版（Android 6.0+）** | `versa-tv-1.3.0-universal.apk` | 专为电视与极米/坚果/当贝等智能投影仪打造（32/64 位通用，约 23 MB）：Apple TV Liquid Glass 液态玻璃与物理动效、日出日落自动亮暗主题与壁纸玻璃罩、全屏自定义屏保、TVbox 启动静默测速择优与卡顿一键秒切、跨平台全局搜索与国内免代理更新 | **[前往 TV 发布页下载](https://github.com/Liuyu0320/Versa/releases/tag/tv-latest)** |
+| **老旧电视 / 投影仪兼容版（Android 5.1 / API 22）** | `versa-tv-api22-1.3.0-armeabi-v7a.apk` | 独立包名 `com.versa.tv.legacy`（约 13 MB），默认开启低配省内存流畅模式，适配老旧电视盒子与投影仪 | **[前往 TV 发布页下载](https://github.com/Liuyu0320/Versa/releases/tag/tv-latest)** |
 | **Windows 桌面端** | `Versa.exe` | Windows 10 / 11 x64 单文件绿色运行，支持自动静默更新 | **[前往 Latest Release 下载](https://github.com/Liuyu0320/Versa/releases/latest)** |
 | **iOS / iPad 手机端** | `versa-ios-*-unsigned.ipa` | iOS 17.0+，支持 TrollStore / AltStore / SideStore / Sideloadly 侧载 | **[前往 iOS 发布页下载](https://github.com/Liuyu0320/Versa/releases/tag/ios-latest)** |
 
@@ -111,7 +112,7 @@ go build -ldflags "-H=windowsgui -X douyin/internal/app.BuildVersion=1.0.1" -o V
 
 ```bash
 # 本地或 GitHub Actions 一键编译 Go NDK 内核、运行单测并输出 arm64-v8a / armeabi-v7a / universal APK
-./scripts/build-android-mobile.sh --test --version 1.0.9 --out-dir dist-android debug
+./scripts/build-android-mobile.sh --test --version 1.0.28 --out-dir dist-android debug
 ```
 
 仓库已配置 [.github/workflows/build-android-mobile.yml](.github/workflows/build-android-mobile.yml)，每次推送 `main` 或打 `v*` 标签都会自动构建并同步到 GitHub Releases。
@@ -120,26 +121,26 @@ go build -ldflags "-H=windowsgui -X douyin/internal/app.BuildVersion=1.0.1" -o V
 
 电视 / 投影仪端位于 `tv/android`（Kotlin + Jetpack Compose for TV + Media3 ExoPlayer，通过 JNI 内嵌 Go 核心 `cmd/tvcore` → `libversa_tv_core.so`），同时提供 **标准版（Android 6.0+ / API 23+，`com.versa.tv`）** 与 **老设备兼容版（Android 5.1 / API 22，`com.versa.tv.legacy`）**：
 
-- **影院流媒体交互（参考 Apple TV / Jellyfin TV / 极米影院）**：全幅海报沉浸背景 + 左侧可折叠导航栏 + 顶部「全局搜索 / 切换平台 / 客厅时钟」沉浸顶栏 + 遥控器 D-pad 焦点放大与高对比白框光晕。
-- **投影仪与老电视专项适配**：内置「影院流光 / OLED·投影纯黑 / 暗场高对比」3 种暗场画布风格、4 档屏幕安全区（过扫/梯形校正边距）实时校准，以及专为 1–2 GB 老盒子与 API 22 老投影仪打造的省内存流畅模式。
-- **TVbox 智能全源聚合 & 卡顿一键秒切**：首次启动自动导入内置精选源并开启「全源聚合」；播放中静默后台预热备用线路，遇到缓冲卡顿或播放失败时自动弹出「一键换源（秒切）」，无缝保留当前集数与精确播放进度。
-- **跨平台全局搜索 & 手机/电脑协同**：支持电视 T9 九宫格、A–Z 键盘及手机扫码直接输入，默认跨平台并发检索并可按平台筛选；支持局域网桌面伴侣同步与国内免代理多镜像 OTA 自动更新。
+- **Apple TV Liquid Glass 影院交互**：液态玻璃质感界面、真实物理 Metaball 液态粘连导航、按需降频旋转流光焦点边框、全幅海报沉浸背景、四象限无缝循环平台切换与小米电视式直觉方向键返回逻辑。
+- **多主题、自由调色与全屏自定义屏保**：内置亮/暗多套三字主题与日出日落自动切换、HSV 自由调色与自定义壁纸玻璃罩（模糊/遮罩无极调节）；内置全屏屏保系统（支持单图/单视频/轮播、5 套时间/日期/农历/节气布局与手机扫码上传素材）及 4 档屏幕安全区过扫校准、低配省内存流畅模式。
+- **TVbox 智能全源聚合 & 播放体验升级**：首次启动自动导入内置精选源并开启「全源聚合」，后台静默测速择优并自动隔离失效站点；详情页静默检索并按多维度评分展示全部可用源；卡顿/失败自动弹出「一键换源」并保进度无缝切换；提供抖音/红果原生流式播放与短/长视频统一遥控交互。
+- **跨平台全局搜索 & 手机/电脑协同**：支持电视 A–Z / T9 键盘、汉字联想及手机扫码直接输入，全平台并发检索按关联度与当前平台优先排序；支持局域网桌面伴侣同步与国内免代理多镜像 OTA 自动更新。
 
 ```bash
 # 构建标准版（Android 6.0+ / API 23+）并运行 JVM 单元测试
-./scripts/build-android-tv.sh --test --version 1.0.0 --out-dir dist-tv release
+./scripts/build-android-tv.sh --test --version 1.3.0 --out-dir dist-tv release
 
 # 构建老电视/投影仪兼容版（Android 5.1 / API 22）
-./scripts/build-android-tv.sh --api22 --version 1.0.0 --out-dir dist-tv release
+./scripts/build-android-tv.sh --api22 --version 1.3.0 --out-dir dist-tv release
 ```
 
 ```powershell
-# Windows 本地一键构建（支持 -Api22 切换 Android 5.1 兼容版）
-.\scripts\build-android-tv.ps1 -Variant release -Version 1.0.0 -RunTests
-.\scripts\build-android-tv.ps1 -Api22 -Variant release -Version 1.0.0
+# Windows 本地一键构建（支持 -Api22 切换 Android 5.1 兼容版，-DeployToEmulator 自动装入模拟器）
+.\scripts\build-android-tv.ps1 -Variant release -Version 1.3.0 -RunTests
+.\scripts\build-android-tv.ps1 -Api22 -Variant release -Version 1.3.0
 ```
 
-仓库已配置 [.github/workflows/build-android-tv.yml](.github/workflows/build-android-tv.yml)，推送 `main` 或手动触发即自动编译并同步 **标准版 + API 22 兼容版** 共 6 个架构 APK 至 `tv-latest` Release 与 `releases/android-tv.json`。
+仓库已配置 [.github/workflows/build-android-tv.yml](.github/workflows/build-android-tv.yml)，推送 `main` 或手动触发即自动编译并同步 **标准通用版 + API 22 兼容版** 共 2 个精简 APK 至 `tv-latest` Release 与 `releases/android-tv.json`。
 
 ### iOS 手机 / iPad 版构建与侧载
 

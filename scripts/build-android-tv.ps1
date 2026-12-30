@@ -2,14 +2,16 @@
 # Outputs named APKs into dist-tv/ (plus SHA256SUMS), ready for local emulator testing or GitHub Release upload.
 #
 # Usage:
-#   .\scripts\build-android-tv.ps1 [-Variant debug|release] [-Version 1.0.0] [-Api22] [-All] [-SkipCore] [-RunTests] [-OutDir dist-tv]
+#   .\scripts\build-android-tv.ps1 [-Variant debug|release] [-Version 1.3.0] [-Api22] [-All] [-SkipCore] [-RunTests] [-OutDir dist-tv]
 param(
     [ValidateSet('debug', 'release')]
     [string]$Variant = 'release',
-    [string]$Version = '1.0.0',
+    [string]$Version = '1.3.0',
     [string[]]$Abis = @('arm64-v8a', 'armeabi-v7a'),
     [switch]$Api22,
     [switch]$All,
+    [switch]$IncludeEmulatorAbi,
+    [switch]$DeployToEmulator,
     [switch]$SkipCore,
     [switch]$RunTests,
     [string]$OutDir = 'dist-tv'
@@ -91,6 +93,13 @@ function Invoke-BuildOne([bool]$IsApi22, [bool]$ShouldTest) {
     $CoreBaseDir = if ($IsApi22) { Join-Path $AppDir 'app\build\api22-jni' } else { Join-Path $AppDir 'app\src\main\jniLibs' }
     $Api = if ($IsApi22) { '22' } elseif ($env:ANDROID_API) { $env:ANDROID_API } else { '23' }
     $AssetPrefix = if ($IsApi22) { 'versa-tv-api22' } else { 'versa-tv' }
+    $TargetAbis = if ($IsApi22) {
+        @('armeabi-v7a')
+    } elseif ($IncludeEmulatorAbi) {
+        @('arm64-v8a', 'armeabi-v7a', 'x86_64')
+    } else {
+        $Abis
+    }
 
     if (-not $SkipCore) {
         $Ndk = $env:ANDROID_NDK_HOME
@@ -105,10 +114,18 @@ function Invoke-BuildOne([bool]$IsApi22, [bool]$ShouldTest) {
 
         Push-Location $Root
         try {
-            foreach ($abi in $Abis) {
-                $goarch = if ($abi -eq 'arm64-v8a') { 'arm64' } else { 'arm' }
+            foreach ($abi in $TargetAbis) {
+                $goarch = switch ($abi) {
+                    'arm64-v8a' { 'arm64' }
+                    'x86_64' { 'amd64' }
+                    default { 'arm' }
+                }
                 $goarm = if ($abi -eq 'armeabi-v7a') { '7' } else { '' }
-                $ccName = if ($abi -eq 'arm64-v8a') { "aarch64-linux-android$Api-clang.cmd" } else { "armv7a-linux-androideabi$Api-clang.cmd" }
+                $ccName = switch ($abi) {
+                    'arm64-v8a' { "aarch64-linux-android$Api-clang.cmd" }
+                    'x86_64' { "x86_64-linux-android$Api-clang.cmd" }
+                    default { "armv7a-linux-androideabi$Api-clang.cmd" }
+                }
                 $cc = Join-Path $TcBin $ccName
                 if (-not (Test-Path $cc)) { throw "Missing NDK compiler: $cc" }
 
@@ -143,6 +160,7 @@ function Invoke-BuildOne([bool]$IsApi22, [bool]$ShouldTest) {
     try {
         $gradleArgs = @('--console=plain', "-PversaVersion=$CleanVersion")
         if ($IsApi22) { $gradleArgs += '-Papi22=true' }
+        if ($IncludeEmulatorAbi -and -not $IsApi22) { $gradleArgs += '-PincludeX86_64=true' }
         if ($ShouldTest) { $gradleArgs += 'testDebugUnitTest' }
         $gradleArgs += if ($Variant -eq 'release') { 'assembleRelease' } else { 'assembleDebug' }
         Write-Host "==> gradlew.bat $($gradleArgs -join ' ')"
@@ -155,16 +173,22 @@ function Invoke-BuildOne([bool]$IsApi22, [bool]$ShouldTest) {
         }
 
         New-Item -ItemType Directory -Force -Path $ResolvedOutDir | Out-Null
-        foreach ($abi in @('arm64-v8a', 'armeabi-v7a', 'universal')) {
-            $srcApk = Join-Path $apkDir "app-$abi-$Variant.apk"
-            if (Test-Path $srcApk) {
-                $dstName = "$AssetPrefix-$CleanVersion-$abi.apk"
-                Copy-Item -Force $srcApk (Join-Path $ResolvedOutDir $dstName)
-            }
+        if ($IsApi22) {
+            $srcApk = Join-Path $apkDir "app-armeabi-v7a-$Variant.apk"
+            if (-not (Test-Path $srcApk)) { throw "Missing expected API 22 APK: $srcApk" }
+            Copy-Item -Force $srcApk (Join-Path $ResolvedOutDir "$AssetPrefix-$CleanVersion-armeabi-v7a.apk")
+        } else {
+            $srcApk = Join-Path $apkDir "app-$Variant.apk"
+            if (-not (Test-Path $srcApk)) { throw "Missing expected universal APK: $srcApk" }
+            Copy-Item -Force $srcApk (Join-Path $ResolvedOutDir "$AssetPrefix-$CleanVersion-universal.apk")
         }
     } finally {
         Pop-Location
     }
+}
+
+if (Test-Path $ResolvedOutDir) {
+    Get-ChildItem $ResolvedOutDir -Filter '*.apk' | Remove-Item -Force -ErrorAction SilentlyContinue
 }
 
 if ($All) {
@@ -184,3 +208,22 @@ $sumLines = foreach ($f in $apks) {
 
 Write-Host "`n==> Built APKs in $ResolvedOutDir"
 $apks | Select-Object Name, @{N='MB';E={[Math]::Round($_.Length/1MB, 1)}} | Format-Table -AutoSize
+
+if ($DeployToEmulator) {
+    $adb = Join-Path $Sdk 'platform-tools\adb.exe'
+    $targetApk = Join-Path $ResolvedOutDir "versa-tv-$CleanVersion-universal.apk"
+    if ((Test-Path $adb) -and (Test-Path $targetApk)) {
+        $emu = (& $adb devices | Select-String -Pattern '^(emulator-\d+)\s+device' | Select-Object -First 1)
+        if ($emu) {
+            $serial = $emu.Matches[0].Groups[1].Value
+            Write-Host "==> Deploying $targetApk to $serial..."
+            & $adb -s $serial install -r -d $targetApk
+            if ($LASTEXITCODE -eq 0) {
+                & $adb -s $serial shell am force-stop com.versa.tv
+                & $adb -s $serial shell am start -n com.versa.tv/.MainActivity
+            }
+        } else {
+            Write-Host "No running emulator detected; skipping auto-deploy."
+        }
+    }
+}
