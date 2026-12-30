@@ -16,18 +16,18 @@
   ],
   "assets": {
     "versa-android-1.0.29-arm64-v8a.apk": {
-      "sha256": "448aad6637ce7669a9fc5df768ff0cf6dad03ba69a4249d94b49221675764594",
-      "size": 13183029,
+      "sha256": "57011257b3facf7b15a0a6207a9765c7bf4122bed19e9c85a4a6c1441b96c372",
+      "size": 13193101,
       "url": "https://github.com/Liuyu0320/Versa/releases/download/android-latest/versa-android-1.0.29-arm64-v8a.apk"
     },
     "versa-android-1.0.29-armeabi-v7a.apk": {
-      "sha256": "7f30ef1630ac156cd190058ad97e5dc2dd56f86f7aa0e8a0406573979fdf0db9",
-      "size": 13743841,
+      "sha256": "e7769f062735ad1c1b09b907bdee14856515f4c849391ba0c04682374c572834",
+      "size": 13749421,
       "url": "https://github.com/Liuyu0320/Versa/releases/download/android-latest/versa-android-1.0.29-armeabi-v7a.apk"
     },
     "versa-android-1.0.29-universal.apk": {
-      "sha256": "4abea0e984e115b5f22d45ef0080909ad3ca353632e002e2497a40854cf081d1",
-      "size": 23781068,
+      "sha256": "b4afefbba44fa4845261f104984e8bb18035decd2b6b362bfdc539296eedcb3f",
+      "size": 23796720,
       "url": "https://github.com/Liuyu0320/Versa/releases/download/android-latest/versa-android-1.0.29-universal.apk"
     }
   }
