@@ -46,6 +46,7 @@ import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -388,7 +389,14 @@ private fun ShelvesFeed(vm: AppViewModel, key: String, page: FeedPage) {
                 verticalArrangement = Arrangement.spacedBy(if (cinemaShowcase) 22.dp else 18.dp),
             ) {
                 itemsIndexed(shelves, key = { i, s -> "${s.id}#$i" }) { row, shelf ->
-                    ShelfRow(vm, key, shelf, first = row == 0, compactPoster = cinemaShowcase)
+                    ShelfRow(
+                        vm = vm,
+                        key = key,
+                        shelf = shelf,
+                        first = row == 0,
+                        last = row == shelves.lastIndex,
+                        compactPoster = cinemaShowcase,
+                    )
                 }
             }
         }
@@ -397,10 +405,19 @@ private fun ShelvesFeed(vm: AppViewModel, key: String, page: FeedPage) {
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun ShelfRow(vm: AppViewModel, key: String, shelf: Shelf, first: Boolean, compactPoster: Boolean = false) {
+private fun ShelfRow(
+    vm: AppViewModel,
+    key: String,
+    shelf: Shelf,
+    first: Boolean,
+    last: Boolean = false,
+    compactPoster: Boolean = false,
+) {
     val aspect = if (vm.mode.vertical && shelf.aspect == Aspect.LANDSCAPE) Aspect.VERTICAL else shelf.aspect
     val cardW = if (compactPoster && aspect == Aspect.POSTER) 114.dp else cardWidth(aspect)
     val rowState = rememberLazyListState()
+    val railFocus = LocalActiveRailFocus.current
+    val topBarFocus = LocalTopBarFocus.current
     Column {
         SectionTitle(shelf.title, modifier = Modifier.padding(start = 14.dp, end = 14.dp, top = 2.dp))
         CompositionLocalProvider(LocalBringIntoViewSpec provides RowPivot) {
@@ -412,6 +429,8 @@ private fun ShelfRow(vm: AppViewModel, key: String, shelf: Shelf, first: Boolean
             ) {
                 itemsIndexed(shelf.items, key = { i, c -> "${c.source.id}:${c.id}:$i" }) { i, card ->
                     val focusKey = "$key/${shelf.id}/${card.id}/$i"
+                    val isLeftEdge = i == 0
+                    val isRightEdge = i == shelf.items.lastIndex
                     MediaCardView(
                         card = card,
                         aspect = aspect,
@@ -420,9 +439,12 @@ private fun ShelfRow(vm: AppViewModel, key: String, shelf: Shelf, first: Boolean
                         onFocused = { vm.onCardFocused(card, focusKey) },
                         restoreFocus = vm.restoreFocusKey == focusKey || (first && i == 0 && vm.restoreFocusKey == FOCUS_FIRST),
                         onRestored = { vm.restoreFocusKey = null },
-                        modifier = if (i == shelf.items.lastIndex) {
-                            Modifier.focusProperties { right = FocusRequester.Cancel }
-                        } else Modifier,
+                        modifier = Modifier.focusProperties {
+                            if (isLeftEdge && railFocus != null) left = railFocus
+                            if (isRightEdge) right = FocusRequester.Cancel
+                            if (first && topBarFocus != null) up = topBarFocus
+                            if (last) down = FocusRequester.Cancel
+                        },
                     )
                 }
             }
@@ -442,12 +464,16 @@ private fun GridFeed(vm: AppViewModel, key: String, tab: ChannelTab, page: FeedP
     }
     val isTv = LocalIsTv.current
     val mode = vm.mode
+    val railFocus = LocalActiveRailFocus.current
+    val topBarFocus = LocalTopBarFocus.current
+    val filterRowRequesters = remember(page.filters.size) { List(page.filters.size) { FocusRequester() } }
+    val gridFocus = remember { FocusRequester() }
     Column(Modifier.fillMaxSize()) {
         if (page.filters.isNotEmpty()) {
             val deadSites = vm.deadTvboxSites
             val rankedSites = vm.rankedTvboxSites
-            Column(Modifier.padding(bottom = 4.dp).focusRestorer(), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                page.filters.forEach { group ->
+            Column(Modifier.padding(bottom = 4.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                page.filters.forEachIndexed { gIdx, group ->
                     val rawOpts = group.options
                     val filteredOpts = remember(rawOpts, deadSites, rankedSites, mode, group.key) {
                         if (mode == Mode.TVBOX && group.key == "site") {
@@ -468,19 +494,36 @@ private fun GridFeed(vm: AppViewModel, key: String, tab: ChannelTab, page: FeedP
                         )
                         LazyRow(
                             state = chipState,
-                            modifier = Modifier.weight(1f).horizontalFadingEdge(chipState, 24.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .focusRequester(filterRowRequesters[gIdx])
+                                .focusRestorer()
+                                .horizontalFadingEdge(chipState, 24.dp),
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                             contentPadding = PaddingValues(vertical = 2.dp, horizontal = 12.dp),
                         ) {
                             itemsIndexed(filteredOpts, key = { idx, opt -> "${opt.value}#$idx" }) { idx, opt ->
                                 val selected = (state.filter[group.key] ?: filteredOpts.first().value) == opt.value
+                                val isLeftEdge = idx == 0
+                                val isRightEdge = idx == filteredOpts.lastIndex
                                 CompactFilterChip(
                                     label = opt.label,
                                     selected = selected,
                                     onClick = { vm.setFilter(group.key, opt.value) },
-                                    modifier = if (idx == filteredOpts.lastIndex) {
-                                        Modifier.focusProperties { right = FocusRequester.Cancel }
-                                    } else Modifier,
+                                    modifier = Modifier.focusProperties {
+                                        if (isLeftEdge && railFocus != null) left = railFocus
+                                        if (isRightEdge) right = FocusRequester.Cancel
+                                        if (gIdx == 0) {
+                                            if (topBarFocus != null) up = topBarFocus
+                                        } else {
+                                            up = filterRowRequesters[gIdx - 1]
+                                        }
+                                        if (gIdx < filterRowRequesters.lastIndex) {
+                                            down = filterRowRequesters[gIdx + 1]
+                                        } else if (items.isNotEmpty()) {
+                                            down = gridFocus
+                                        }
+                                    },
                                 )
                             }
                         }
@@ -523,7 +566,7 @@ private fun GridFeed(vm: AppViewModel, key: String, tab: ChannelTab, page: FeedP
             CompositionLocalProvider(LocalBringIntoViewSpec provides ColumnPivot) {
                 LazyVerticalGrid(
                     columns = GridCells.Fixed(columns),
-                    modifier = Modifier.fillMaxSize().focusRestorer(),
+                    modifier = Modifier.fillMaxSize().focusRequester(gridFocus).focusRestorer(),
                     state = grid,
                     contentPadding = PaddingValues(top = 10.dp, bottom = if (isTv) 120.dp else 20.dp, start = 6.dp, end = 6.dp),
                     horizontalArrangement = Arrangement.spacedBy(16.dp),
@@ -531,6 +574,8 @@ private fun GridFeed(vm: AppViewModel, key: String, tab: ChannelTab, page: FeedP
                 ) {
                     itemsIndexed(items, key = { i, c -> "${c.source.id}:${c.id}:$i" }) { i, card ->
                         val focusKey = "$key/grid/${card.id}/$i"
+                        val isTopRow = i < columns
+                        val isLeftEdge = i % columns == 0
                         val isRightEdge = (i % columns == columns - 1) || (i == items.lastIndex)
                         val isBottomRow = i >= items.size - columns && !page.hasMore
                         MediaCardView(
@@ -545,6 +590,11 @@ private fun GridFeed(vm: AppViewModel, key: String, tab: ChannelTab, page: FeedP
                             restoreFocus = vm.restoreFocusKey == focusKey || (i == 0 && vm.restoreFocusKey == FOCUS_FIRST),
                             onRestored = { vm.restoreFocusKey = null },
                             modifier = Modifier.focusProperties {
+                                if (isTopRow) {
+                                    val upTarget = filterRowRequesters.lastOrNull() ?: topBarFocus
+                                    if (upTarget != null) up = upTarget
+                                }
+                                if (isLeftEdge && railFocus != null) left = railFocus
                                 if (isRightEdge) right = FocusRequester.Cancel
                                 if (isBottomRow) down = FocusRequester.Cancel
                             },

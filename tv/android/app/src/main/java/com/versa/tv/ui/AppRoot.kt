@@ -336,6 +336,9 @@ private fun BrowseLayout(vm: AppViewModel, railFocus: FocusRequester, contentFoc
     }
     val overscan = LocalTvDisplay.current.overscan
     var railExpanded by remember { mutableStateOf(false) }
+    val activeRailFocus = remember { FocusRequester() }
+    val railLogoFocus = remember { FocusRequester() }
+    val topBarEntryFocus = remember { FocusRequester() }
     val contentStartPadding = if (showRail) overscan.h + TvDims.railCollapsed + TvDims.gap else overscan.h
     val opticalOffset = androidx.compose.ui.unit.DpOffset(
         x = if (showRail) -(TvDims.railCollapsed + TvDims.gap) / 2 else 0.dp,
@@ -353,18 +356,41 @@ private fun BrowseLayout(vm: AppViewModel, railFocus: FocusRequester, contentFoc
                 Modifier
                     .fillMaxSize()
                     .padding(start = contentStartPadding, end = overscan.h, top = overscan.v)
-                    .focusRequester(contentFocus)
-                    .focusRestorer()
                     .onFocusChanged { if (it.hasFocus) vm.intent(UiIntent.FocusedContent) },
             ) {
-                CinemaTopBar(vm, railExpanded = railExpanded)
-                Box(Modifier.weight(1f).fillMaxWidth()) {
-                    ContentPane(vm)
+                CinemaTopBar(
+                    vm = vm,
+                    railExpanded = railExpanded,
+                    logoFocus = if (showRail) railLogoFocus else null,
+                    contentFocus = contentFocus,
+                    topBarEntryFocus = topBarEntryFocus,
+                )
+                CompositionLocalProvider(
+                    LocalActiveRailFocus provides if (showRail) activeRailFocus else null,
+                    LocalTopBarFocus provides topBarEntryFocus,
+                ) {
+                    Box(
+                        Modifier
+                            .weight(1f)
+                            .fillMaxWidth()
+                            .focusRequester(contentFocus)
+                            .focusRestorer(),
+                    ) {
+                        ContentPane(vm)
+                    }
                 }
             }
         }
         if (showRail) {
-            Rail(vm, railFocus, contentFocus, onExpandedChange = { railExpanded = it })
+            Rail(
+                vm = vm,
+                requester = railFocus,
+                content = contentFocus,
+                logoRequester = railLogoFocus,
+                topBarRequester = topBarEntryFocus,
+                activeChannelRequester = activeRailFocus,
+                onExpandedChange = { railExpanded = it },
+            )
         }
     }
 }

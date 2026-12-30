@@ -35,23 +35,19 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import kotlinx.coroutines.delay
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.input.key.KeyEventType
-import androidx.compose.ui.input.key.key
-import androidx.compose.ui.input.key.onKeyEvent
-import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.contentDescription
@@ -95,6 +91,12 @@ private fun shortChannelLabel(title: String): String {
     return if (clean.length <= 3) clean else clean.take(2)
 }
 
+/** FocusRequester attached to the currently active channel item in the left vertical [Rail]. */
+internal val LocalActiveRailFocus = staticCompositionLocalOf<FocusRequester?> { null }
+
+/** FocusRequester attached to the primary entry item of [CinemaTopBar] (Search bar or Back button). */
+internal val LocalTopBarFocus = staticCompositionLocalOf<FocusRequester?> { null }
+
 /**
  * Narrow floating Liquid Glass capsule dock inspired by Versa Desktop & Apple TV:
  * - Top-left App Logo opens the 4-quadrant Platform Switcher (ModePicker).
@@ -107,11 +109,22 @@ fun Rail(
     requester: FocusRequester,
     content: FocusRequester,
     modifier: Modifier = Modifier,
+    logoRequester: FocusRequester = remember { FocusRequester() },
+    topBarRequester: FocusRequester? = null,
+    activeChannelRequester: FocusRequester? = null,
     onExpandedChange: (Boolean) -> Unit = {},
 ) {
     val isTv = LocalIsTv.current
     val display = LocalTvDisplay.current
     val focusManager = LocalFocusManager.current
+    val qrFocus = remember { FocusRequester() }
+    val allChannels = vm.channels.valueOrNull.orEmpty()
+    val channels = remember(allChannels) { allChannels.filter { it.kind != ChannelKind.SOURCES } }
+    val channelRequesters = remember(channels.size) { List(channels.size) { FocusRequester() } }
+    val selectedChIdx = if (vm.page == Page.FEED) {
+        channels.indexOfFirst { it.id == vm.channelId }
+    } else -1
+    val activeIdx = if (selectedChIdx in channels.indices) selectedChIdx else 0
     val interaction = if (isTv) Modifier
         .focusRequester(requester)
         .focusRestorer()
@@ -119,11 +132,7 @@ fun Rail(
             onExpandedChange(false)
             if (it.hasFocus) vm.intent(UiIntent.FocusedRail)
         }
-        .onKeyEvent {
-            if (it.type != KeyEventType.KeyDown || it.key != Key.DirectionRight) return@onKeyEvent false
-            if (!focusManager.moveFocus(FocusDirection.Right)) runCatching { content.requestFocus() }
-            true
-        }
+        .focusProperties { left = FocusRequester.Cancel }
         .focusGroup()
     else Modifier
     val overscan = display.overscan
@@ -157,6 +166,13 @@ fun Rail(
                 onFocus = { logoFocused = it },
                 modifier = Modifier
                     .size(40.dp)
+                    .focusRequester(logoRequester)
+                    .focusProperties {
+                        up = FocusRequester.Cancel
+                        left = FocusRequester.Cancel
+                        down = channelRequesters.firstOrNull() ?: qrFocus
+                        right = topBarRequester ?: content
+                    }
                     .then(if (isTv) Modifier else Modifier.semantics { contentDescription = "切换平台" }),
             ) {
                 Box(
@@ -183,8 +199,6 @@ fun Rail(
             Spacer(Modifier.weight(1f))
 
             // Floating vertical Liquid Glass capsule dock (focus selects channel with smooth 110ms settle debounce; 片源 lives in Settings)
-            val allChannels = vm.channels.valueOrNull.orEmpty()
-            val channels = remember(allChannels) { allChannels.filter { it.kind != ChannelKind.SOURCES } }
             var pendingFocusTab by remember { mutableStateOf<ChannelTab?>(null) }
             if (isTv) {
                 LaunchedEffect(pendingFocusTab) {
@@ -196,9 +210,6 @@ fun Rail(
                 }
             }
             if (channels.isNotEmpty()) {
-                val selectedChIdx = if (vm.page == Page.FEED) {
-                    channels.indexOfFirst { it.id == vm.channelId }
-                } else -1
                 var focusedChIdx by remember(channels) { mutableStateOf(-1) }
                 var dockFlowing by remember { mutableStateOf(false) }
                 val indicatorIdx = if (focusedChIdx in channels.indices) focusedChIdx else selectedChIdx
@@ -229,12 +240,27 @@ fun Rail(
                     ) {
                         channels.forEachIndexed { idx, tab ->
                             val isSelected = vm.page == Page.FEED && vm.channelId == tab.id
+                            val isActiveTarget = idx == activeIdx
+                            val itemMod = Modifier
+                                .focusRequester(channelRequesters[idx])
+                                .then(
+                                    if (isActiveTarget && activeChannelRequester != null) {
+                                        Modifier.focusRequester(activeChannelRequester)
+                                    } else Modifier,
+                                )
+                                .focusProperties {
+                                    left = FocusRequester.Cancel
+                                    right = content
+                                    up = if (idx == 0) logoRequester else channelRequesters[idx - 1]
+                                    down = if (idx == channels.lastIndex) qrFocus else channelRequesters[idx + 1]
+                                }
                             DockChannelItem(
                                 icon = channelIcon(tab),
                                 label = shortChannelLabel(tab.title),
                                 fullLabel = tab.title,
                                 selected = isSelected,
                                 showFlowlight = !dockFlowing,
+                                modifier = itemMod,
                                 onFocusChange = { f ->
                                     if (f) {
                                         focusedChIdx = idx
@@ -269,6 +295,13 @@ fun Rail(
                 onFocus = { qrFocused = it },
                 modifier = Modifier
                     .size(40.dp)
+                    .focusRequester(qrFocus)
+                    .focusProperties {
+                        left = FocusRequester.Cancel
+                        down = FocusRequester.Cancel
+                        up = channelRequesters.lastOrNull() ?: logoRequester
+                        right = content
+                    }
                     .then(if (isTv) Modifier else Modifier.semantics { contentDescription = "手机扫码助手" }),
             ) {
                 Box(
@@ -296,6 +329,7 @@ private fun DockChannelItem(
     fullLabel: String,
     selected: Boolean,
     showFlowlight: Boolean = true,
+    modifier: Modifier = Modifier,
     onFocusChange: ((Boolean) -> Unit)? = null,
     afterPointerClick: (() -> Unit)? = null,
     onClick: () -> Unit,
@@ -318,7 +352,7 @@ private fun DockChannelItem(
             focused = f
             onFocusChange?.invoke(f)
         },
-        modifier = Modifier
+        modifier = modifier
             .width(48.dp)
             .height(50.dp)
             .then(touchLabel),

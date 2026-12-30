@@ -32,6 +32,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
@@ -56,11 +57,25 @@ import kotlinx.coroutines.delay
  * - Right: History -> Settings -> Focusable Clock pill (click/OK enters Screensaver!).
  */
 @Composable
-fun CinemaTopBar(vm: AppViewModel, railExpanded: Boolean = false, modifier: Modifier = Modifier) {
+fun CinemaTopBar(
+    vm: AppViewModel,
+    railExpanded: Boolean = false,
+    modifier: Modifier = Modifier,
+    logoFocus: FocusRequester? = null,
+    contentFocus: FocusRequester? = null,
+    topBarEntryFocus: FocusRequester? = null,
+) {
     val accent = LocalAccent.current
     val display = LocalTvDisplay.current
     val opticalX = com.versa.tv.ui.theme.LocalOpticalCenterOffset.current.x
     var searchFocused by remember(vm.page) { mutableStateOf(false) }
+    val backFocus = remember { FocusRequester() }
+    val searchFocus = remember { FocusRequester() }
+    val historyFocus = remember { FocusRequester() }
+    val settingsFocus = remember { FocusRequester() }
+    val clockFocus = remember { FocusRequester() }
+    val hasBack = vm.page != Page.FEED
+    val inSettings = vm.page == Page.SETTINGS
 
     Box(
         modifier = modifier
@@ -70,7 +85,7 @@ fun CinemaTopBar(vm: AppViewModel, railExpanded: Boolean = false, modifier: Modi
             .focusProperties { up = FocusRequester.Cancel },
     ) {
         // Left: clean icon-only circular Back button on sub-pages (Settings, History, Search, Companion)
-        if (vm.page != Page.FEED) {
+        if (hasBack) {
             var backFocused by remember { mutableStateOf(false) }
             TvSurface(
                 onClick = {
@@ -86,7 +101,19 @@ fun CinemaTopBar(vm: AppViewModel, railExpanded: Boolean = false, modifier: Modi
                 onFocus = { backFocused = it },
                 modifier = Modifier
                     .align(Alignment.CenterStart)
-                    .size(36.dp),
+                    .size(36.dp)
+                    .focusRequester(backFocus)
+                    .then(if (topBarEntryFocus != null) Modifier.focusRequester(topBarEntryFocus) else Modifier)
+                    .focusProperties {
+                        up = FocusRequester.Cancel
+                        left = logoFocus ?: FocusRequester.Cancel
+                        right = when {
+                            !inSettings -> searchFocus
+                            display.showClock -> clockFocus
+                            else -> FocusRequester.Cancel
+                        }
+                        if (contentFocus != null) down = contentFocus
+                    },
             ) {
                 Box(
                     modifier = Modifier
@@ -103,8 +130,6 @@ fun CinemaTopBar(vm: AppViewModel, railExpanded: Boolean = false, modifier: Modi
                 }
             }
         }
-
-        val inSettings = vm.page == Page.SETTINGS
 
         // Center: Global Search pill on main pages; live editable Chinese/IME search box on Search page (hidden in Settings)
         if (!inSettings) {
@@ -130,6 +155,7 @@ fun CinemaTopBar(vm: AppViewModel, railExpanded: Boolean = false, modifier: Modi
                         onValueChange = vm::setSearchText,
                         modifier = Modifier
                             .weight(1f)
+                            .focusRequester(searchFocus)
                             .onFocusChanged { searchFocused = it.isFocused },
                         singleLine = true,
                         textStyle = MaterialTheme.typography.bodyLarge.copy(color = display.textColor),
@@ -180,7 +206,15 @@ fun CinemaTopBar(vm: AppViewModel, railExpanded: Boolean = false, modifier: Modi
                         .align(Alignment.Center)
                         .offset(x = opticalX)
                         .width(280.dp)
-                        .height(36.dp),
+                        .height(36.dp)
+                        .focusRequester(searchFocus)
+                        .then(if (!hasBack && topBarEntryFocus != null) Modifier.focusRequester(topBarEntryFocus) else Modifier)
+                        .focusProperties {
+                            up = FocusRequester.Cancel
+                            left = if (hasBack) backFocus else (logoFocus ?: FocusRequester.Cancel)
+                            right = historyFocus
+                            if (contentFocus != null) down = contentFocus
+                        },
                 ) {
                     Box(
                         modifier = Modifier
@@ -218,6 +252,14 @@ fun CinemaTopBar(vm: AppViewModel, railExpanded: Boolean = false, modifier: Modi
                     icon = Icons.Outlined.History,
                     contentDescription = "历史记录",
                     selected = vm.page == Page.HISTORY,
+                    modifier = Modifier
+                        .focusRequester(historyFocus)
+                        .focusProperties {
+                            up = FocusRequester.Cancel
+                            left = searchFocus
+                            right = settingsFocus
+                            if (contentFocus != null) down = contentFocus
+                        },
                     onClick = { vm.showPage(Page.HISTORY) },
                 )
 
@@ -225,6 +267,14 @@ fun CinemaTopBar(vm: AppViewModel, railExpanded: Boolean = false, modifier: Modi
                     icon = Icons.Outlined.Settings,
                     contentDescription = "设置",
                     selected = false,
+                    modifier = Modifier
+                        .focusRequester(settingsFocus)
+                        .focusProperties {
+                            up = FocusRequester.Cancel
+                            left = historyFocus
+                            right = if (display.showClock) clockFocus else FocusRequester.Cancel
+                            if (contentFocus != null) down = contentFocus
+                        },
                     onClick = {
                         vm.settingsSubPage = SettingsSubPage.MAIN
                         vm.showPage(Page.SETTINGS)
@@ -242,7 +292,15 @@ fun CinemaTopBar(vm: AppViewModel, railExpanded: Boolean = false, modifier: Modi
                     showFlowlight = false,
                     specularSheen = true,
                     onFocus = { clockFocused = it },
-                    modifier = Modifier.height(36.dp),
+                    modifier = Modifier
+                        .height(36.dp)
+                        .focusRequester(clockFocus)
+                        .focusProperties {
+                            up = FocusRequester.Cancel
+                            right = FocusRequester.Cancel
+                            left = if (!inSettings) settingsFocus else if (hasBack) backFocus else FocusRequester.Cancel
+                            if (contentFocus != null) down = contentFocus
+                        },
                 ) {
                     Box(
                         modifier = Modifier
@@ -269,6 +327,7 @@ private fun TopBarIconButton(
     icon: ImageVector,
     contentDescription: String,
     selected: Boolean,
+    modifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
     val accent = LocalAccent.current
@@ -283,7 +342,7 @@ private fun TopBarIconButton(
         showFlowlight = false,
         specularSheen = true,
         onFocus = { focused = it },
-        modifier = Modifier.size(36.dp),
+        modifier = modifier.size(36.dp),
     ) {
         Box(
             Modifier
