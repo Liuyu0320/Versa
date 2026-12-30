@@ -873,7 +873,7 @@ private fun UpdateStatusCard(vm: MobileViewModel, u: UpdateUi, release: TvUpdate
                 is UpdateUi.Failed -> Text(u.message, style = MaterialTheme.typography.bodySmall, color = VersaColors.danger)
                 else -> Unit
             }
-            val (btnText, action): Pair<String, () -> Unit> = when (u) {
+            val (btnText: String, action: () -> Unit) = when (u) {
                 is UpdateUi.Downloading -> "取消下载" to { vm.cancelUpdate() }
                 is UpdateUi.Ready -> when {
                     u.needsPermission -> "前往开启权限" to { vm.allowInstalls() }
