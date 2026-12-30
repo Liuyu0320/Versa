@@ -125,9 +125,9 @@ fun SearchPane(vm: AppViewModel) {
             val submission = s.submission
             SearchScopeBar(vm)
             if (submission == null) {
-                StatusMessage("输入关键词全局搜索")
+                StatusMessage("输入关键词全局搜索", applyOpticalOffset = false)
             } else when (val r = submission.load) {
-                Load.Loading -> StatusMessage("正在搜索「${submission.query}」…")
+                Load.Loading -> StatusMessage("正在搜索「${submission.query}」…", applyOpticalOffset = false)
                 is Load.Failed -> ErrorPane(vm, r.error, retry = vm::retrySearch)
                 is Load.Ready -> CompositionLocalProvider(LocalBringIntoViewSpec provides PivotSpec(0.4f)) {
                     LazyColumn(
@@ -149,8 +149,10 @@ private fun SearchScopeBar(vm: AppViewModel) {
     val visibleModes = ModeGroup.visibleModes(vm.hiddenModes)
     val display = LocalTvDisplay.current
     val accent = LocalAccent.current
+    val scopeState = androidx.compose.foundation.lazy.rememberLazyListState()
     LazyRow(
-        modifier = Modifier.fillMaxWidth().focusRestorer().horizontalFadingEdge(22.dp),
+        state = scopeState,
+        modifier = Modifier.fillMaxWidth().focusRestorer().horizontalFadingEdge(scopeState, 22.dp),
         horizontalArrangement = Arrangement.spacedBy(6.dp),
         contentPadding = PaddingValues(vertical = 2.dp, horizontal = 10.dp),
     ) {

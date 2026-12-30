@@ -668,7 +668,14 @@ fun PillButton(
 
 @Composable
 fun SectionTitle(text: String, modifier: Modifier = Modifier) {
-    Text(text, style = MaterialTheme.typography.titleLarge, color = LocalTvDisplay.current.textColor, modifier = modifier.padding(bottom = 6.dp))
+    Text(
+        text = text,
+        style = MaterialTheme.typography.titleLarge,
+        color = LocalTvDisplay.current.textColor,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+        modifier = modifier.padding(bottom = 6.dp),
+    )
 }
 
 /** Loading / empty / error placeholder; errors may offer one action. */
@@ -685,12 +692,16 @@ fun StatusMessage(
 ) {
     val requester = remember { FocusRequester() }
     val display = LocalTvDisplay.current
-    val optical = if (applyOpticalOffset) com.versa.tv.ui.theme.LocalOpticalCenterOffset.current else androidx.compose.ui.unit.DpOffset.Zero
+    val optical = if (applyOpticalOffset) {
+        com.versa.tv.ui.theme.LocalOpticalCenterOffset.current
+    } else {
+        androidx.compose.ui.unit.DpOffset(0.dp, (-18).dp)
+    }
     val isLoadingState = actionLabel == null && (
         text.endsWith("…") || text.endsWith("...") || text.contains("加载中") || text.contains("正在")
     )
     Box(
-        modifier = if (applyOpticalOffset) modifier.fillMaxSize() else modifier.fillMaxWidth().padding(vertical = 32.dp),
+        modifier = if (applyOpticalOffset || isLoadingState) modifier.fillMaxSize() else modifier.fillMaxWidth().padding(vertical = 32.dp),
         contentAlignment = Alignment.Center,
     ) {
         Column(

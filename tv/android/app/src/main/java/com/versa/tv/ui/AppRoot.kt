@@ -128,7 +128,7 @@ fun AppRoot(vm: AppViewModel) {
             Box(Modifier.fillMaxSize().background(ground)) {
                 AppAmbientBackground(bgFile = bgFile, display = display, accent = accent)
                 when (val core = vm.core) {
-                    CoreUi.Starting -> StatusMessage("正在启动 Versa TV 内核…", Modifier.align(Alignment.Center))
+                    CoreUi.Starting -> StatusMessage("正在启动 Versa TV 内核…", applyOpticalOffset = false)
                     is CoreUi.Missing -> CoreProblem(
                         "这个安装包没有带内核（libversa_tv_core.so）",
                         "用 scripts/build-android-tv.sh 不带 --skip-core 重新打包后再装。\n${core.reason}",
@@ -339,7 +339,7 @@ private fun BrowseLayout(vm: AppViewModel, railFocus: FocusRequester, contentFoc
     val contentStartPadding = if (showRail) overscan.h + TvDims.railCollapsed + TvDims.gap else overscan.h
     val opticalOffset = androidx.compose.ui.unit.DpOffset(
         x = if (showRail) -(TvDims.railCollapsed + TvDims.gap) / 2 else 0.dp,
-        y = (-36).dp,
+        y = (-40).dp,
     )
     Box(
         Modifier.fillMaxSize().focusProperties {
@@ -967,7 +967,12 @@ private fun LoginModal(vm: AppViewModel) {
     val display = LocalTvDisplay.current
     ModalFrame("扫码登录 ${desktopModeName(login.mode, vm.modeInfo(login.mode).label)}", vm::closeLogin) {
         when (val s = login.start) {
-            Load.Loading -> Text("正在获取二维码…", color = display.dimTextColor)
+            Load.Loading -> Box(Modifier.fillMaxWidth().height(160.dp), contentAlignment = Alignment.Center) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    com.versa.tv.ui.theme.FlipHourglassLoader(size = 38.dp)
+                    Text("正在获取二维码…", color = display.dimTextColor)
+                }
+            }
             is Load.Failed -> Text(s.error.message, color = TvColors.danger)
             is Load.Ready -> {
                 val q = s.value

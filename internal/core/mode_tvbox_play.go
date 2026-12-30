@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/url"
 	"path"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -100,8 +101,9 @@ func (t *tvboxMode) vodDetail(ctx context.Context, site tvbox.Site, vodID string
 	return d, nil
 }
 
-// find is the title on the subscription's sites: the first hit named so,
-// else the first hit. Douban's and TMDB's cards open this way.
+// find resolves a Discover / virtual title against the subscription's healthy
+// sites using strict title + season scoring so clicking a poster NEVER opens an
+// unrelated video, and cancels remaining slow sites the moment a strong hit lands.
 func (t *tvboxMode) find(ctx context.Context, title string) (tvbox.Vod, error) {
 	cfg, err := t.config(ctx)
 	if err != nil {
@@ -110,33 +112,170 @@ func (t *tvboxMode) find(ctx context.Context, title string) (tvbox.Vod, error) {
 	if cfg == nil {
 		return tvbox.Vod{}, errTVBoxNoSource()
 	}
-	ctx, cancel := context.WithTimeout(ctx, tvboxSearchTimeout)
+	sites := t.searchSites(cfg)
+	if len(sites) == 0 {
+		return tvbox.Vod{}, errNotFound("片源里没有可搜索的站点")
+	}
+	// Cap find() to the top 14 fastest/highest-quality sites and a crisp 7s total budget
+	// so opening a Discover card responds in ~1-2s instead of waiting 15s on dead sites.
+	if len(sites) > 14 {
+		sites = sites[:14]
+	}
+	ctx, cancel := context.WithTimeout(ctx, 7*time.Second)
 	defer cancel()
-	want := tvboxNorm(title)
+
 	var best tvbox.Vod
-	exact := false
-	t.svc.SearchSites(ctx, t.searchSites(cfg), title, func(h tvbox.SearchHit) {
+	bestScore := 0
+	t.svc.SearchSites(ctx, sites, title, func(h tvbox.SearchHit) {
+		if bestScore >= 95 {
+			return
+		}
 		for _, v := range h.Items {
-			if exact || v.ID == "" || v.Action != "" || v.Folder {
+			if v.ID == "" || v.Action != "" || v.Folder {
 				continue
 			}
 			v.SiteKey = tvFirst(v.SiteKey, h.SiteKey)
-			if tvboxNorm(v.Title) == want {
-				best, exact = v, true
-				cancel() // found: the other sites need not finish
-			} else if best.ID == "" {
+			v.SiteName = tvFirst(v.SiteName, h.SiteName)
+			sc := scoreTVBoxTitleMatch(title, v.Title)
+			if sc == 0 {
+				continue
+			}
+			// Prefer hits that carry cover/remarks when title match quality ties.
+			tieBonus := 0
+			if strings.TrimSpace(v.CoverURL) != "" {
+				tieBonus += 2
+			}
+			if strings.TrimSpace(v.Remarks) != "" {
+				tieBonus += 1
+			}
+			total := sc*10 + tieBonus
+			if total > bestScore {
 				best = v
+				bestScore = total
+				if sc >= 90 {
+					cancel() // Strong exact/season match found: stop waiting on slower sites.
+					return
+				}
 			}
 		}
 	})
 	if best.ID == "" {
-		return tvbox.Vod{}, errNotFound("片源里没有找到「" + title + "」")
+		return tvbox.Vod{}, errNotFound("片源里暂未找到「" + title + "」，可尝试搜索其他关键词")
 	}
 	return best, nil
 }
 
-func tvboxNorm(s string) string {
-	return strings.ToLower(strings.Join(strings.Fields(s), ""))
+var (
+	tvboxSeasonNumRe  = regexp.MustCompile(`(?i)(?:第\s*(\d{1,2})\s*[季部辑]|s0?(\d{1,2})\b|season\s*(\d{1,2})\b)`)
+	tvboxSeasonCNRe   = regexp.MustCompile(`第\s*([一二三四五六七八九十]{1,2})\s*[季部辑]`)
+	tvboxTrailingNum  = regexp.MustCompile(`(\d{1,2})$`)
+	tvboxNoiseSuffix  = regexp.MustCompile(`(?i)(?:[\(\[（【][^)\]）】]*(?:19\d\d|20\d\d|hd|bd|tc|ts|4k|1080p|国语|粤语|中字|完结|全集|未删减|修复|抢先|正片|双语)[^)\]）】]*[\)\]）】]|(?:\s+|[-·:：/])(?:hd|bd|tc|ts|4k|1080p|国语版?|粤语版?|中字|完结|全集|未删减版?|抢先版?|正片|超清|高清|蓝光))+$`)
+)
+
+func parseCNSeason(s string) int {
+	switch s {
+	case "一":
+		return 1
+	case "二":
+		return 2
+	case "三":
+		return 3
+	case "四":
+		return 4
+	case "五":
+		return 5
+	case "六":
+		return 6
+	case "七":
+		return 7
+	case "八":
+		return 8
+	case "九":
+		return 9
+	case "十":
+		return 10
+	}
+	return 0
+}
+
+func extractSeasonAndBase(raw string) (base string, season int) {
+	s := strings.TrimSpace(raw)
+	if m := tvboxSeasonNumRe.FindStringSubmatchIndex(s); m != nil {
+		for _, pair := range [][2]int{{m[2], m[3]}, {m[4], m[5]}, {m[6], m[7]}} {
+			if pair[0] >= 0 && pair[1] > pair[0] {
+				if n, err := strconv.Atoi(s[pair[0]:pair[1]]); err == nil && n > 0 {
+					season = n
+					break
+				}
+			}
+		}
+		s = strings.TrimSpace(s[:m[0]] + " " + s[m[1]:])
+	} else if m := tvboxSeasonCNRe.FindStringSubmatchIndex(s); m != nil {
+		season = parseCNSeason(s[m[2]:m[3]])
+		s = strings.TrimSpace(s[:m[0]] + " " + s[m[1]:])
+	}
+	cleaned := strings.TrimSpace(tvboxNoiseSuffix.ReplaceAllString(s, ""))
+	if cleaned != "" {
+		s = cleaned
+	}
+	norm := tvbox.NormalizeTitle(s)
+	if season == 0 {
+		if m := tvboxTrailingNum.FindStringSubmatch(norm); m != nil {
+			if n, err := strconv.Atoi(m[1]); err == nil && n >= 2 && n <= 20 {
+				prefix := strings.TrimSuffix(norm, m[1])
+				if len([]rune(prefix)) >= 2 {
+					season = n
+					norm = prefix
+				}
+			}
+		}
+	}
+	return norm, season
+}
+
+// scoreTVBoxTitleMatch returns 0 for unrelated or wrong-season titles,
+// 100 for exact match, 90 for normalized base+season match (e.g. "现在就出发 第4季" == "现在就出发4"),
+// and 70 for high-overlap containment (>= 65% length ratio with matching season).
+func scoreTVBoxTitleMatch(wantRaw, candRaw string) int {
+	wantNorm := tvbox.NormalizeTitle(wantRaw)
+	candNorm := tvbox.NormalizeTitle(candRaw)
+	if wantNorm == "" || candNorm == "" {
+		return 0
+	}
+	if wantNorm == candNorm {
+		return 100
+	}
+	wantBase, wantSeason := extractSeasonAndBase(wantRaw)
+	candBase, candSeason := extractSeasonAndBase(candRaw)
+	if wantBase == "" || candBase == "" {
+		return 0
+	}
+	// Strict season guard: never match Season 4 to Season 1/2/3 or unnumbered Season 1.
+	if wantSeason > 0 && candSeason > 0 && wantSeason != candSeason {
+		return 0
+	}
+	if wantSeason > 1 && candSeason == 0 {
+		return 0
+	}
+	if wantSeason == 0 && candSeason > 1 {
+		return 0
+	}
+	if wantBase == candBase {
+		return 90
+	}
+	// Only accept containment when the shorter title covers >= 65% of the longer title.
+	wr := len([]rune(wantBase))
+	cr := len([]rune(candBase))
+	if wr >= 2 && cr >= 2 && (strings.Contains(candBase, wantBase) || strings.Contains(wantBase, candBase)) {
+		shorter, longer := wr, cr
+		if shorter > longer {
+			shorter, longer = longer, shorter
+		}
+		if shorter*100 >= longer*65 {
+			return 70
+		}
+	}
+	return 0
 }
 
 func tvboxSplit(s string) []string {

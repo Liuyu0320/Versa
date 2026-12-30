@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/url"
 	"path/filepath"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -66,6 +67,16 @@ type tvboxMode struct {
 	disc     map[string]tvboxDisc
 	sessions map[string]tvboxSession // by play session id, for Report
 	lives    []tvboxLive             // live playlists added on the TV
+
+	siteHealth   map[string]tvboxSiteHealth // per-site reachability + quality score
+	probedCfgKey string                     // cfgKey whose background site probe already ran
+}
+
+type tvboxSiteHealth struct {
+	alive     bool
+	score     int
+	latencyMs int64
+	at        time.Time
 }
 
 type tvboxHome struct {
@@ -105,6 +116,7 @@ func newTVBoxMode(e *env) (adapter, error) {
 		disc:        map[string]tvboxDisc{},
 		sessions:    map[string]tvboxSession{},
 		lives:       readTVBoxLives(filepath.Join(dir, tvboxLivesFile)),
+		siteHealth:  map[string]tvboxSiteHealth{},
 	}
 	svc.ConfigureCompanion(t.noEngineDir, "", t.store.LoadState().CompanionURL)
 	return t, nil
@@ -122,6 +134,8 @@ func (t *tvboxMode) Trim() {
 	t.details = map[string]tvboxDetail{}
 	t.liveData = map[string]tvboxLiveData{}
 	t.disc = map[string]tvboxDisc{}
+	t.siteHealth = map[string]tvboxSiteHealth{}
+	t.probedCfgKey = ""
 	t.mu.Unlock()
 }
 
@@ -276,6 +290,83 @@ func (t *tvboxMode) setConfig(key string, cfg *tvbox.LoadedConfig) {
 	t.homes = map[string]tvboxHome{}
 	t.details = map[string]tvboxDetail{}
 	t.liveData = map[string]tvboxLiveData{}
+	t.siteHealth = map[string]tvboxSiteHealth{}
+	t.probedCfgKey = ""
+	t.mu.Unlock()
+	t.startSiteProbe(key, cfg)
+}
+
+// startSiteProbe benchmarks every visible site in cfg concurrently in the background,
+// warming t.homes while recording reachability, latency, item richness, and cover quality.
+// Failed/empty sites are automatically hidden from 片库/搜索 and high-quality sites float to the top.
+func (t *tvboxMode) startSiteProbe(cfgKey string, cfg *tvbox.LoadedConfig) {
+	if cfg == nil || len(cfg.Sites) == 0 {
+		return
+	}
+	t.mu.Lock()
+	if t.probedCfgKey == cfgKey {
+		t.mu.Unlock()
+		return
+	}
+	t.probedCfgKey = cfgKey
+	t.mu.Unlock()
+
+	sites := tvboxSites(cfg)
+	if t.contentRestricted() {
+		sites = tvbox.FilterAdultSites(sites)
+	}
+	go func() {
+		sem := make(chan struct{}, 6)
+		var wg sync.WaitGroup
+		for _, s := range sites {
+			if s.Hide != 0 || s.Type == tvbox.SiteSpider {
+				continue
+			}
+			wg.Add(1)
+			go func(site tvbox.Site) {
+				defer wg.Done()
+				sem <- struct{}{}
+				defer func() { <-sem }()
+				pctx, cancel := context.WithTimeout(context.Background(), 4500*time.Millisecond)
+				t0 := time.Now()
+				res, err := t.home(pctx, site)
+				elapsed := time.Since(t0).Milliseconds()
+				cancel()
+				t.recordSiteHealth(site.Key, res, err, elapsed)
+			}(s)
+		}
+		wg.Wait()
+	}()
+}
+
+func (t *tvboxMode) recordSiteHealth(siteKey string, res *tvbox.HomeResult, err error, latencyMs int64) {
+	h := tvboxSiteHealth{at: time.Now(), latencyMs: latencyMs}
+	if err == nil && res != nil && (len(res.Items) > 0 || len(res.Categories) > 0) {
+		h.alive = true
+		speedPts := 45 - int(latencyMs/100)
+		if speedPts < 5 {
+			speedPts = 5
+		}
+		richPts := min(len(res.Items), 20) + min(len(res.Categories), 10)
+		coverPts := 0
+		if len(res.Items) > 0 {
+			withCover := 0
+			for _, it := range res.Items {
+				if strings.TrimSpace(it.CoverURL) != "" {
+					withCover++
+				}
+			}
+			coverPts = (25 * withCover) / len(res.Items)
+		} else {
+			coverPts = 10
+		}
+		h.score = speedPts + richPts + coverPts
+	}
+	t.mu.Lock()
+	if t.siteHealth == nil {
+		t.siteHealth = map[string]tvboxSiteHealth{}
+	}
+	t.siteHealth[siteKey] = h
 	t.mu.Unlock()
 }
 
@@ -302,13 +393,56 @@ func (t *tvboxMode) contentRestricted() bool {
 }
 
 // sites returns cfg's usable sites, filtering adult/pornographic sites when
-// ContentRestrict is enabled.
+// ContentRestrict is enabled, hiding confirmed unreachable sites, and ranking
+// high-quality fast sites first.
 func (t *tvboxMode) sites(cfg *tvbox.LoadedConfig) []tvbox.Site {
 	sites := tvboxSites(cfg)
 	if t.contentRestricted() {
-		return tvbox.FilterAdultSites(sites)
+		sites = tvbox.FilterAdultSites(sites)
 	}
-	return sites
+	if len(sites) <= 1 {
+		return sites
+	}
+	t.mu.Lock()
+	health := make(map[string]tvboxSiteHealth, len(t.siteHealth))
+	for k, v := range t.siteHealth {
+		health[k] = v
+	}
+	t.mu.Unlock()
+	if len(health) == 0 {
+		return sites
+	}
+	// Filter out sites confirmed unreachable (unless every probed site failed).
+	filtered := make([]tvbox.Site, 0, len(sites))
+	for _, s := range sites {
+		if h, ok := health[s.Key]; ok && !h.alive {
+			continue
+		}
+		filtered = append(filtered, s)
+	}
+	if len(filtered) == 0 {
+		filtered = sites
+	}
+	// Stable-sort healthy sites by composite quality+speed score descending;
+	// unprobed sites stay in their original relative order after high-score probed sites.
+	sort.SliceStable(filtered, func(i, j int) bool {
+		hi, oki := health[filtered[i].Key]
+		hj, okj := health[filtered[j].Key]
+		if oki && okj {
+			if hi.score != hj.score {
+				return hi.score > hj.score
+			}
+			return hi.latencyMs < hj.latencyMs
+		}
+		if oki && hi.alive {
+			return true
+		}
+		if okj && hj.alive {
+			return false
+		}
+		return false
+	})
+	return filtered
 }
 
 // activeSite is the site 片库 shows: the one chosen last, else the first
@@ -380,13 +514,19 @@ func (t *tvboxMode) home(ctx context.Context, site tvbox.Site) (*tvbox.HomeResul
 	}
 	ctx, cancel := context.WithTimeout(ctx, siteTimeout(site))
 	defer cancel()
+	t0 := time.Now()
 	res, err := t.svc.Home(ctx, site)
+	elapsed := time.Since(t0).Milliseconds()
 	if err != nil {
+		if ctx.Err() == nil || errors.Is(err, context.DeadlineExceeded) {
+			t.recordSiteHealth(site.Key, nil, err, elapsed)
+		}
 		return nil, t.siteErr(site, err)
 	}
 	if res == nil {
 		res = &tvbox.HomeResult{}
 	}
+	t.recordSiteHealth(site.Key, res, nil, elapsed)
 	t.mu.Lock()
 	t.homes[site.Key] = tvboxHome{res: res, at: time.Now()}
 	t.mu.Unlock()
@@ -472,6 +612,27 @@ func tvJoin(vals ...string) string {
 	return strings.Join(parts, " · ")
 }
 
+// resolveSiteCoverURL normalizes relative, protocol-relative, and mac:// poster URLs
+// returned by third-party TVBox CMS APIs against the originating site's API URL.
+func resolveSiteCoverURL(siteAPI, raw string) string {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return ""
+	}
+	if strings.HasPrefix(raw, "mac://") {
+		raw = "https://" + strings.TrimPrefix(raw, "mac://")
+	} else if strings.HasPrefix(raw, "//") {
+		raw = "https:" + raw
+	} else if !strings.Contains(raw, "://") && !strings.HasPrefix(raw, "data:") {
+		if base, err := url.Parse(strings.TrimSpace(siteAPI)); err == nil && (base.Scheme == "http" || base.Scheme == "https") && base.Host != "" {
+			if ref, err := url.Parse(strings.ReplaceAll(raw, " ", "%20")); err == nil {
+				raw = base.ResolveReference(ref).String()
+			}
+		}
+	}
+	return strings.ReplaceAll(raw, " ", "%20")
+}
+
 // vodCard is a site's item as a poster. An item without an id (a
 // recommendation wall's) opens by searching its title.
 func (t *tvboxMode) vodCard(v tvbox.Vod) MediaCard {
@@ -479,9 +640,13 @@ func (t *tvboxMode) vodCard(v tvbox.Vod) MediaCard {
 	if v.ID == "" || v.ID == "msearchdetail" || v.ID == "no_data" {
 		id = tvboxID(tvboxSearchPrefix+"site", v.Title)
 	}
+	cover := strings.ReplaceAll(strings.TrimSpace(v.CoverURL), " ", "%20")
+	if strings.HasPrefix(cover, "mac://") {
+		cover = "https://" + strings.TrimPrefix(cover, "mac://")
+	}
 	c := MediaCard{
 		Source: ModeTVBox, ID: id, Title: v.Title, Subtitle: tvJoin(v.Year, v.Area, v.TypeName),
-		Author: v.SiteName, AuthorID: v.SiteKey, Cover: t.e.ImageURL(ModeTVBox, v.CoverURL), CoverFormat: "auto",
+		Author: v.SiteName, AuthorID: v.SiteKey, Cover: t.e.ImageURL(ModeTVBox, cover), CoverFormat: "auto",
 		Aspect: Aspect2x3, Badge: v.Remarks, Score: v.Score,
 		Extra: map[string]any{"siteKey": v.SiteKey, "vodId": v.ID},
 	}
@@ -508,6 +673,9 @@ func (t *tvboxMode) vodCards(items []tvbox.Vod, site tvbox.Site) []MediaCard {
 		}
 		if v.SiteName == "" {
 			v.SiteName = site.Name
+		}
+		if v.CoverURL != "" && site.API != "" {
+			v.CoverURL = resolveSiteCoverURL(site.API, v.CoverURL)
 		}
 		out = append(out, t.vodCard(v))
 	}
@@ -617,12 +785,82 @@ func (t *tvboxMode) discoverFeed(ctx context.Context) (FeedPage, error) {
 		if err != nil || cfg == nil {
 			return
 		}
-		site, ok := t.activeSite(cfg)
-		if !ok {
+		// Aggregate real-time hot recommendations across up to 4 healthy sites
+		// instead of being locked to a single TVBox source.
+		sites := t.sites(cfg)
+		var pickSites []tvbox.Site
+		for _, s := range sites {
+			if s.Hide != 0 || s.Type == tvbox.SiteSpider {
+				continue
+			}
+			pickSites = append(pickSites, s)
+			if len(pickSites) >= 4 {
+				break
+			}
+		}
+		if len(pickSites) == 0 {
+			if s, ok := t.activeSite(cfg); ok {
+				pickSites = []tvbox.Site{s}
+			}
+		}
+		if len(pickSites) == 0 {
 			return
 		}
-		if h, err := t.home(ctx, site); err == nil {
-			shelves[0] = Shelf{ID: "home", Title: site.Name + " · 推荐", Aspect: Aspect2x3, Items: t.vodCards(h.Items, site)}
+		buckets := make([][]MediaCard, len(pickSites))
+		hctx, hcancel := context.WithTimeout(ctx, 6*time.Second)
+		defer hcancel()
+		var hwg sync.WaitGroup
+		for i, s := range pickSites {
+			hwg.Add(1)
+			go func(idx int, site tvbox.Site) {
+				defer hwg.Done()
+				if h, err := t.home(hctx, site); err == nil && h != nil && len(h.Items) > 0 {
+					cards := t.vodCards(h.Items, site)
+					// Prefer cards with valid covers and higher ratings first within each bucket.
+					sort.SliceStable(cards, func(a, b int) bool {
+						ca := cards[a].Cover != ""
+						cb := cards[b].Cover != ""
+						if ca != cb {
+							return ca
+						}
+						sa, _ := strconv.ParseFloat(cards[a].Score, 64)
+						sb, _ := strconv.ParseFloat(cards[b].Score, 64)
+						return sa > sb
+					})
+					buckets[idx] = cards
+				}
+			}(i, s)
+		}
+		hwg.Wait()
+		// Round-robin interleave across sites with title deduplication.
+		seen := map[string]bool{}
+		cursors := make([]int, len(buckets))
+		var blended []MediaCard
+		for len(blended) < 28 {
+			progressed := false
+			for i := range buckets {
+				for cursors[i] < len(buckets[i]) {
+					c := buckets[i][cursors[i]]
+					cursors[i]++
+					norm := tvbox.NormalizeTitle(c.Title)
+					if norm == "" || seen[norm] {
+						continue
+					}
+					seen[norm] = true
+					blended = append(blended, c)
+					progressed = true
+					break
+				}
+				if len(blended) >= 28 {
+					break
+				}
+			}
+			if !progressed {
+				break
+			}
+		}
+		if len(blended) > 0 {
+			shelves[0] = Shelf{ID: "home", Title: "全网热播", Aspect: Aspect2x3, Items: blended}
 		}
 	}()
 	for i, cat := range cats {

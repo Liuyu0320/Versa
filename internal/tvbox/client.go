@@ -1572,10 +1572,13 @@ func (c *Client) FetchImage(ctx context.Context, rawURL string, headers map[stri
 			return b, nil
 		}
 	}
-	if strings.HasPrefix(rawURL, "//") {
+	if strings.HasPrefix(rawURL, "mac://") {
+		rawURL = "https://" + strings.TrimPrefix(rawURL, "mac://")
+	} else if strings.HasPrefix(rawURL, "//") {
 		rawURL = "https:" + rawURL
 	}
 	rawURL, inlineHeaders := splitTVBoxImageURL(rawURL)
+	rawURL = strings.ReplaceAll(rawURL, " ", "%20")
 	if !isHTTP(rawURL) {
 		return nil, fmt.Errorf("tvbox: unsupported image url %q", rawURL)
 	}
@@ -1601,9 +1604,20 @@ func (c *Client) FetchImage(ctx context.Context, rawURL string, headers map[stri
 		if len(b) == 0 {
 			return false
 		}
-		head := strings.TrimSpace(string(b[:min(len(b), 64)]))
+		head := strings.TrimSpace(string(b[:min(len(b), 96)]))
 		lower := strings.ToLower(head)
-		return !strings.HasPrefix(lower, "<!doctype") && !strings.HasPrefix(lower, "<html") && !strings.HasPrefix(lower, "<head")
+		if strings.HasPrefix(lower, "<!doctype") ||
+			strings.HasPrefix(lower, "<html") ||
+			strings.HasPrefix(lower, "<head") ||
+			strings.HasPrefix(lower, "<body") ||
+			strings.HasPrefix(lower, "<?xml") ||
+			strings.HasPrefix(lower, "{\"code\"") ||
+			strings.HasPrefix(lower, "{\"error\"") ||
+			strings.HasPrefix(lower, "{\"status\"") ||
+			strings.HasPrefix(lower, "{\"msg\"") {
+			return false
+		}
+		return true
 	}
 	data, _, err := c.do(ctx, http.MethodGet, rawURL, nil, headers, DefaultUserAgent, maxImageBytes)
 	if err == nil && isUsableImage(data) {
@@ -1620,17 +1634,44 @@ func (c *Client) FetchImage(ctx context.Context, rawURL string, headers map[stri
 				return d, nil
 			}
 		}
+		// Final Douban fallback: mobile Referer on img1/img2 .jpg
+		mobHeaders := mergeHeaders(headers, map[string]string{"Referer": "https://m.douban.com/"})
+		for _, alt := range doubanImageFallbacks(rawURL, parsedHost) {
+			if ctx.Err() != nil {
+				break
+			}
+			if d, _, e := c.do(ctx, http.MethodGet, alt, nil, mobHeaders, DefaultUserAgent, maxImageBytes); e == nil && isUsableImage(d) {
+				return d, nil
+			}
+			break
+		}
 	}
-	// For non-Douban hotlink-protected poster CDNs, retry once with the image's own origin as Referer.
-	if !isDouban && !hasHeader(headers, "Referer") && ctx.Err() == nil {
+	// For non-Douban hotlink-protected or TLS-broken poster CDNs, retry with same-origin Referer
+	// and scheme fallback (https <-> http).
+	if !isDouban && ctx.Err() == nil {
 		if u, perr := url.Parse(rawURL); perr == nil && u.Scheme != "" && u.Host != "" {
-			altHeaders := mergeHeaders(headers, map[string]string{"Referer": u.Scheme + "://" + u.Host + "/"})
-			if d, _, e := c.do(ctx, http.MethodGet, rawURL, nil, altHeaders, DefaultUserAgent, maxImageBytes); e == nil && isUsableImage(d) {
+			if !hasHeader(headers, "Referer") {
+				altHeaders := mergeHeaders(headers, map[string]string{"Referer": u.Scheme + "://" + u.Host + "/"})
+				if d, _, e := c.do(ctx, http.MethodGet, rawURL, nil, altHeaders, DefaultUserAgent, maxImageBytes); e == nil && isUsableImage(d) {
+					return d, nil
+				}
+			}
+			// Try swapping https <-> http when a CDN has broken TLS or forces HTTPS.
+			cp := *u
+			if cp.Scheme == "https" {
+				cp.Scheme = "http"
+			} else {
+				cp.Scheme = "https"
+			}
+			if d, _, e := c.do(ctx, http.MethodGet, cp.String(), nil, headers, DefaultUserAgent, maxImageBytes); e == nil && isUsableImage(d) {
 				return d, nil
 			}
 		}
 	}
-	return data, err
+	if err == nil {
+		return nil, fmt.Errorf("tvbox: upstream returned non-image payload for %q", rawURL)
+	}
+	return nil, err
 }
 
 func doubanImageFallbacks(rawURL, host string) []string {

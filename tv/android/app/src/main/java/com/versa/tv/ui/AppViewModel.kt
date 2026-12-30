@@ -633,6 +633,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** TVBox site keys verified unreachable or returning 0 items during background health check; hidden from 片库 & 搜索. */
     var deadTvboxSites by mutableStateOf<Set<String>>(emptySet())
         private set
+    var rankedTvboxSites by mutableStateOf<List<String>>(emptyList())
+        private set
     var remoteCandidateIps by mutableStateOf<List<String>>(emptyList())
         private set
     var customRemoteHost by mutableStateOf(displayPrefStore.getString("remoteCustomHost", "").orEmpty())
@@ -3248,30 +3250,54 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     private suspend fun probeTvboxCatalogSites(c: CoreClient) {
         val catalogPage = runCatching {
-            kotlinx.coroutines.withTimeoutOrNull(6_000L) { c.feed(Mode.TVBOX, "library") }
+            kotlinx.coroutines.withTimeoutOrNull(8_000L) { c.feed(Mode.TVBOX, "library") }
         }.getOrNull() ?: return
         val siteGroup = catalogPage.filters.firstOrNull { it.key == "site" } ?: return
-        val opts = siteGroup.options.take(10)
+        val opts = siteGroup.options.take(24)
         if (opts.size <= 1) return
-        val sem = Semaphore(2)
-        val dead = withContext(Dispatchers.IO) {
+        val sem = Semaphore(4)
+        data class SiteProbe(val key: String, val ok: Boolean, val score: Int, val latencyMs: Long)
+        val results = withContext(Dispatchers.IO) {
             opts.map { opt ->
                 async {
                     sem.withPermit {
-                        delay(120L)
-                        val ok = runCatching {
-                            val res = kotlinx.coroutines.withTimeoutOrNull(4_500L) {
+                        val t0 = SystemClock.elapsedRealtime()
+                        val res = runCatching {
+                            kotlinx.coroutines.withTimeoutOrNull(4_000L) {
                                 c.feed(Mode.TVBOX, "library", filter = mapOf("site" to opt.value))
                             }
-                            res != null && (res.items.isNotEmpty() || res.shelves.any { it.items.isNotEmpty() })
-                        }.getOrDefault(false)
-                        if (!ok) opt.value else null
+                        }.getOrNull()
+                        val latency = (SystemClock.elapsedRealtime() - t0).coerceAtLeast(1L)
+                        val items = res?.items.orEmpty()
+                        val ok = res != null && (items.isNotEmpty() || res.shelves.any { it.items.isNotEmpty() })
+                        val score = if (ok) {
+                            val speedPts = (45 - (latency / 100L).toInt()).coerceIn(5, 45)
+                            val countPts = items.size.coerceAtMost(24)
+                            val coverPts = if (items.isNotEmpty()) {
+                                (30 * items.count { it.cover.isNotBlank() }) / items.size
+                            } else 10
+                            speedPts + countPts + coverPts
+                        } else 0
+                        SiteProbe(opt.value, ok, score, latency)
                     }
                 }
-            }.awaitAll().filterNotNull().toSet()
+            }.awaitAll()
         }
+        val dead = results.filterNot { it.ok }.map { it.key }.toSet()
+        val ranked = results.filter { it.ok }
+            .sortedWith(compareByDescending<SiteProbe> { it.score }.thenBy { it.latencyMs })
+            .map { it.key }
         if (dead.size < opts.size) {
             deadTvboxSites = dead
+        }
+        if (ranked.isNotEmpty()) {
+            rankedTvboxSites = ranked
+            // If user is currently viewing 片库 on a site that just failed, seamlessly switch to the top healthy site.
+            val libKey = feedKey(Mode.TVBOX, "library")
+            val curSite = feeds[libKey]?.filter?.get("site")
+            if (curSite != null && curSite in dead) {
+                setFilter("site", ranked.first())
+            }
         }
     }
 

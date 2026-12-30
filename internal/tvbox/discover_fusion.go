@@ -151,7 +151,7 @@ func (c *Client) fuseDiscover(ctx context.Context, catID string, page int, prima
 
 func domesticChannelsForShelf(catID string) (txCh, iqCh string, mgCh int, isTV bool) {
 	switch catID {
-	case "movie_hot":
+	case "movie_hot", "movie_top":
 		return "100173", "1", 3, false
 	case "tv_hot", "tv_cn":
 		return "100113", "2", 2, true

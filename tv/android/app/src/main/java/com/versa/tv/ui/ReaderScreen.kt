@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.width
@@ -67,7 +68,19 @@ fun ReaderScreen(vm: AppViewModel, state: RemoteState.Reader) {
         },
     ) {
         when (val load = r.chapter) {
-            Load.Loading -> Hint("正在打开 ${r.book.title}…")
+            Load.Loading -> Box(
+                Modifier.fillMaxSize().then(if (LocalIsTv.current) Modifier else Modifier.safeDrawingPadding()),
+                contentAlignment = Alignment.Center,
+            ) {
+                Column(
+                    modifier = Modifier.offset(y = (-20).dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(14.dp),
+                ) {
+                    com.versa.tv.ui.theme.FlipHourglassLoader(size = 42.dp)
+                    Text("正在打开 ${r.book.title}…", style = MaterialTheme.typography.bodyLarge, color = InkDim)
+                }
+            }
             is Load.Failed -> Hint("没打开：${load.error.message}\n按 OK 重试，返回键退出")
             is Load.Ready -> ChapterPages(vm, r, load.value)
         }

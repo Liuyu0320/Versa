@@ -29,6 +29,7 @@ import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -71,6 +72,7 @@ import com.versa.tv.ui.theme.TvFeedSkeleton
 import com.versa.tv.ui.theme.TvMotion
 import com.versa.tv.ui.theme.horizontalFadingEdge
 import com.versa.tv.ui.theme.liquidGlass
+import com.versa.tv.ui.theme.verticalFadingEdge
 
 @OptIn(ExperimentalFoundationApi::class)
 private val ColumnPivot = PivotSpec(0.42f)
@@ -377,10 +379,12 @@ private fun ShelvesFeed(vm: AppViewModel, key: String, page: FeedPage) {
                 cinemaShowcase = cinemaShowcase,
             )
         }
+        val listState = rememberLazyListState()
         CompositionLocalProvider(LocalBringIntoViewSpec provides ColumnPivot) {
             LazyColumn(
-                Modifier.fillMaxSize().focusRestorer(),
-                contentPadding = PaddingValues(top = if (cinemaShowcase) 4.dp else 14.dp, bottom = if (isTv) 100.dp else 20.dp),
+                state = listState,
+                modifier = Modifier.fillMaxSize().focusRestorer().verticalFadingEdge(listState, 16.dp),
+                contentPadding = PaddingValues(top = if (cinemaShowcase) 6.dp else 14.dp, bottom = if (isTv) 100.dp else 20.dp),
                 verticalArrangement = Arrangement.spacedBy(if (cinemaShowcase) 22.dp else 18.dp),
             ) {
                 itemsIndexed(shelves, key = { i, s -> "${s.id}#$i" }) { row, shelf ->
@@ -396,11 +400,13 @@ private fun ShelvesFeed(vm: AppViewModel, key: String, page: FeedPage) {
 private fun ShelfRow(vm: AppViewModel, key: String, shelf: Shelf, first: Boolean, compactPoster: Boolean = false) {
     val aspect = if (vm.mode.vertical && shelf.aspect == Aspect.LANDSCAPE) Aspect.VERTICAL else shelf.aspect
     val cardW = if (compactPoster && aspect == Aspect.POSTER) 114.dp else cardWidth(aspect)
+    val rowState = rememberLazyListState()
     Column {
-        SectionTitle(shelf.title)
+        SectionTitle(shelf.title, modifier = Modifier.padding(start = 14.dp, end = 14.dp, top = 2.dp))
         CompositionLocalProvider(LocalBringIntoViewSpec provides RowPivot) {
             LazyRow(
-                Modifier.focusRestorer().horizontalFadingEdge(24.dp),
+                state = rowState,
+                modifier = Modifier.focusRestorer().horizontalFadingEdge(rowState, 28.dp),
                 horizontalArrangement = Arrangement.spacedBy(16.dp),
                 contentPadding = PaddingValues(vertical = if (compactPoster) 6.dp else 10.dp, horizontal = 14.dp),
             ) {
@@ -439,14 +445,20 @@ private fun GridFeed(vm: AppViewModel, key: String, tab: ChannelTab, page: FeedP
     Column(Modifier.fillMaxSize()) {
         if (page.filters.isNotEmpty()) {
             val deadSites = vm.deadTvboxSites
+            val rankedSites = vm.rankedTvboxSites
             Column(Modifier.padding(bottom = 4.dp).focusRestorer(), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 page.filters.forEach { group ->
                     val rawOpts = group.options
-                    val filteredOpts = remember(rawOpts, deadSites, mode, group.key) {
-                        if (mode == Mode.TVBOX && group.key == "site" && deadSites.isNotEmpty()) {
-                            rawOpts.filterNot { it.value in deadSites }.ifEmpty { rawOpts }
+                    val filteredOpts = remember(rawOpts, deadSites, rankedSites, mode, group.key) {
+                        if (mode == Mode.TVBOX && group.key == "site") {
+                            val alive = if (deadSites.isNotEmpty()) rawOpts.filterNot { it.value in deadSites }.ifEmpty { rawOpts } else rawOpts
+                            if (rankedSites.isNotEmpty()) {
+                                val rankIdx = rankedSites.withIndex().associate { it.value to it.index }
+                                alive.sortedBy { rankIdx[it.value] ?: Int.MAX_VALUE }
+                            } else alive
                         } else rawOpts
                     }
+                    val chipState = rememberLazyListState()
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
                             group.label,
@@ -455,7 +467,8 @@ private fun GridFeed(vm: AppViewModel, key: String, tab: ChannelTab, page: FeedP
                             modifier = Modifier.width(38.dp),
                         )
                         LazyRow(
-                            modifier = Modifier.weight(1f).horizontalFadingEdge(22.dp),
+                            state = chipState,
+                            modifier = Modifier.weight(1f).horizontalFadingEdge(chipState, 24.dp),
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                             contentPadding = PaddingValues(vertical = 2.dp, horizontal = 12.dp),
                         ) {

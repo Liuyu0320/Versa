@@ -194,11 +194,14 @@ fun DetailScreen(vm: AppViewModel, blocked: Boolean) {
                     }
                 }
                 when (val load = ui.load) {
-                    Load.Loading -> item("loading") { TvDetailSkeleton() }
+                    Load.Loading -> Unit
                     is Load.Failed -> item("error") { ErrorPane(vm, load.error, autoFocus = true) { vm.openDetail(ui.card) } }
                     is Load.Ready -> detailBody(vm, ui, load.value, play, reverseEpisodes) { reverseEpisodes = !reverseEpisodes }
                 }
             }
+        }
+        if (ui.load == Load.Loading) {
+            TvDetailSkeleton(Modifier.align(Alignment.Center))
         }
     }
     if (isTv) LaunchedEffect(det != null) {

@@ -65,9 +65,12 @@ func closeIdleImageConnections() {
 func (c *Core) image(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	raw := strings.TrimSpace(q.Get("url"))
-	if strings.HasPrefix(raw, "//") {
+	if strings.HasPrefix(raw, "mac://") {
+		raw = "https://" + strings.TrimPrefix(raw, "mac://")
+	} else if strings.HasPrefix(raw, "//") {
 		raw = "https:" + raw
 	}
+	raw = strings.ReplaceAll(raw, " ", "%20")
 	u, err := url.Parse(raw)
 	if err != nil || (u.Scheme != "http" && u.Scheme != "https") {
 		writeError(w, errBadRequest("图片地址无效"))

@@ -856,37 +856,104 @@ fun rememberTvShimmerBrush(): Brush {
 }
 
 /**
- * Zero-FBO soft horizontal fade-in / fade-out edge scrim for scrollable rows (filter chips,
- * shelves, carousels). Avoids [CompositingStrategy.Offscreen] framebuffer allocations so 60fps
- * focus animations inside rows never trigger full-width GPU offscreen blits.
+ * True transparent alpha-mask horizontal fade edge for scrollable rows (filter chips,
+ * shelves, carousels). Uses [BlendMode.DstIn] on the narrow row layer so HeroBackdrop
+ * and Aurora gradients show through seamlessly with ZERO opaque color seam/divider.
  */
-fun Modifier.horizontalFadingEdge(edgeWidth: Dp = 26.dp): Modifier = composed {
-    val display = LocalTvDisplay.current
-    val fadeColor = display.groundColor
-    val edgeAlpha = if (display.bgImagePath.isNotBlank()) 0.62f else 0.92f
-    this.drawWithCache {
-        val edgePx = edgeWidth.toPx().coerceAtMost(size.width * 0.20f)
-        val leftBrush = if (edgePx > 1f) {
-            Brush.horizontalGradient(
-                colors = listOf(fadeColor.copy(alpha = edgeAlpha), Color.Transparent),
-                startX = 0f,
-                endX = edgePx,
-            )
-        } else null
-        val rightBrush = if (edgePx > 1f) {
-            Brush.horizontalGradient(
-                colors = listOf(Color.Transparent, fadeColor.copy(alpha = edgeAlpha)),
-                startX = size.width - edgePx,
-                endX = size.width,
-            )
-        } else null
-        onDrawWithContent {
-            drawContent()
-            if (leftBrush != null && rightBrush != null) {
-                drawRect(brush = leftBrush, topLeft = Offset.Zero, size = Size(edgePx, size.height))
-                drawRect(brush = rightBrush, topLeft = Offset(size.width - edgePx, 0f), size = Size(edgePx, size.height))
+fun Modifier.horizontalFadingEdge(
+    edgeWidth: Dp = 26.dp,
+    fadeStart: Boolean = true,
+    fadeEnd: Boolean = true,
+): Modifier = if (!fadeStart && !fadeEnd) {
+    this
+} else {
+    this
+        .graphicsLayer(compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen)
+        .drawWithCache {
+            val edgePx = edgeWidth.toPx().coerceAtMost(size.width * 0.18f)
+            val leftBrush = if (fadeStart && edgePx > 1f) {
+                Brush.horizontalGradient(
+                    colors = listOf(Color.Transparent, Color.Black),
+                    startX = 0f,
+                    endX = edgePx,
+                )
+            } else null
+            val rightBrush = if (fadeEnd && edgePx > 1f) {
+                Brush.horizontalGradient(
+                    colors = listOf(Color.Black, Color.Transparent),
+                    startX = size.width - edgePx,
+                    endX = size.width,
+                )
+            } else null
+            onDrawWithContent {
+                drawContent()
+                if (leftBrush != null) {
+                    drawRect(
+                        brush = leftBrush,
+                        topLeft = Offset.Zero,
+                        size = Size(edgePx, size.height),
+                        blendMode = androidx.compose.ui.graphics.BlendMode.DstIn,
+                    )
+                }
+                if (rightBrush != null) {
+                    drawRect(
+                        brush = rightBrush,
+                        topLeft = Offset(size.width - edgePx, 0f),
+                        size = Size(edgePx, size.height),
+                        blendMode = androidx.compose.ui.graphics.BlendMode.DstIn,
+                    )
+                }
             }
         }
+}
+
+/**
+ * Scroll-aware horizontal fading edge: only fades the leading edge once scrolled right,
+ * and only fades the trailing edge when more items extend off-screen.
+ */
+fun Modifier.horizontalFadingEdge(
+    state: androidx.compose.foundation.lazy.LazyListState,
+    edgeWidth: Dp = 26.dp,
+): Modifier = composed {
+    val fadeStart by remember(state) { androidx.compose.runtime.derivedStateOf { state.canScrollBackward } }
+    val fadeEnd by remember(state) { androidx.compose.runtime.derivedStateOf { state.canScrollForward } }
+    this.horizontalFadingEdge(edgeWidth = edgeWidth, fadeStart = fadeStart, fadeEnd = fadeEnd)
+}
+
+/**
+ * Scroll-aware subtle vertical top fading edge so scrolled shelf titles never hard-clip.
+ */
+fun Modifier.verticalFadingEdge(
+    state: androidx.compose.foundation.lazy.LazyListState,
+    topEdgeWidth: Dp = 18.dp,
+): Modifier = composed {
+    val fadeTop by remember(state) { androidx.compose.runtime.derivedStateOf { state.canScrollBackward } }
+    if (!fadeTop) {
+        this
+    } else {
+        this
+            .graphicsLayer(compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen)
+            .drawWithCache {
+                val edgePx = topEdgeWidth.toPx().coerceAtMost(size.height * 0.12f)
+                val topBrush = if (edgePx > 1f) {
+                    Brush.verticalGradient(
+                        colors = listOf(Color.Transparent, Color.Black),
+                        startY = 0f,
+                        endY = edgePx,
+                    )
+                } else null
+                onDrawWithContent {
+                    drawContent()
+                    if (topBrush != null) {
+                        drawRect(
+                            brush = topBrush,
+                            topLeft = Offset.Zero,
+                            size = Size(size.width, edgePx),
+                            blendMode = androidx.compose.ui.graphics.BlendMode.DstIn,
+                        )
+                    }
+                }
+            }
     }
 }
 
@@ -921,19 +988,20 @@ fun TvFeedSkeleton(vertical: Boolean = false, modifier: Modifier = Modifier) {
     }
 }
 
-/** Flipping-hourglass loading state for DetailScreen body while fetching routes/episodes. */
+/** Flipping-hourglass loading state for DetailScreen body centered optically on screen. */
 @Composable
 fun TvDetailSkeleton(modifier: Modifier = Modifier) {
     val display = LocalTvDisplay.current
     Box(
-        modifier = modifier.fillMaxWidth().height(160.dp),
+        modifier = modifier.fillMaxSize(),
         contentAlignment = Alignment.Center,
     ) {
         Column(
+            modifier = Modifier.offset(y = (-24).dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            FlipHourglassLoader(size = 38.dp)
+            FlipHourglassLoader(size = 42.dp)
             Text(
                 text = "正在加载详情…",
                 style = MaterialTheme.typography.bodyMedium,
