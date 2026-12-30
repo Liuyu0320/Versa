@@ -99,6 +99,10 @@ func Start(dataDir, cacheDir string, cfg Config) (*Core, error) {
 	for k, v := range map[string]string{"HOME": dataDir, "XDG_CONFIG_HOME": dataDir, "XDG_CACHE_HOME": cacheDir} {
 		os.Setenv(k, v)
 	}
+	if runtime.GOOS == "windows" {
+		os.Setenv("APPDATA", dataDir)
+		os.Setenv("LOCALAPPDATA", cacheDir)
+	}
 	if runtime.GOOS == "android" || runtime.GOOS == "ios" { // sandboxed mobile platforms cannot write /data/local/tmp or default system tmp
 		os.Setenv("TMPDIR", cacheDir)
 	}
@@ -168,6 +172,10 @@ func (c *Core) listen() error {
 
 	if c.cfg.EnableRemoteWeb {
 		rl, err := net.Listen("tcp", net.JoinHostPort("", strconv.Itoa(c.cfg.RemotePort)))
+		if err != nil && c.cfg.RemotePort > 0 {
+			// Fall back to an ephemeral port if the preferred port is already occupied.
+			rl, err = net.Listen("tcp", ":0")
+		}
 		if err != nil {
 			return err
 		}

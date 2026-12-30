@@ -23,9 +23,9 @@ var remoteHTML []byte
 
 func (c *Core) remoteRoutes() http.Handler {
 	mux := http.NewServeMux()
-	mux.HandleFunc("GET /remote", func(w http.ResponseWriter, r *http.Request) {
+	servePage := func(w http.ResponseWriter, r *http.Request) {
 		if !c.remoteAuthorized(r) {
-			http.Error(w, "二维码已失效，请在电视上重新打开手机助手", http.StatusForbidden)
+			http.Error(w, "二维码已失效，请在电视上重新打开手机扫码助手", http.StatusForbidden)
 			return
 		}
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
@@ -33,6 +33,21 @@ func (c *Core) remoteRoutes() http.Handler {
 		_, _ = w.Write(remoteHTML)
 		// The TV shows that the scan reached it (#306).
 		c.env.events.Emit(EvToast, map[string]string{"message": "手机已连接扫码助手", "level": "info"})
+	}
+	mux.HandleFunc("GET /remote", servePage)
+	mux.HandleFunc("GET /remote/", servePage)
+	mux.HandleFunc("GET /", func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/" {
+			http.NotFound(w, r)
+			return
+		}
+		if k := r.URL.Query().Get("k"); k != "" {
+			http.Redirect(w, r, "/remote?k="+url.QueryEscape(k), http.StatusFound)
+			return
+		}
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte("<!doctype html><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1'><body style='background:#0b0b0f;color:#f2f2f5;font-family:sans-serif;padding:32px;text-align:center'><h2>Versa TV 手机扫码助手</h2><p style='color:#9a9aab'>请用手机扫描电视上的完整二维码链接打开。</p></body>"))
 	})
 	h := func(pattern string, fn func(r *http.Request) (any, error)) {
 		mux.HandleFunc(pattern, func(w http.ResponseWriter, r *http.Request) {
@@ -51,9 +66,11 @@ func (c *Core) remoteRoutes() http.Handler {
 	h("POST /remote/api/cookie", c.usingModes(c.remoteCookie))
 	h("POST /remote/api/key", c.remotePressKey)
 	// The page checks the TV is still there, for its connection line.
-	h("POST /remote/api/ping", func(*http.Request) (any, error) {
+	pingFn := func(*http.Request) (any, error) {
 		return map[string]any{"ok": true, "name": c.cfg.DeviceName}, nil
-	})
+	}
+	h("POST /remote/api/ping", pingFn)
+	h("GET /remote/api/ping", pingFn)
 	return mux
 }
 

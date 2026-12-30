@@ -104,8 +104,10 @@ func dyErr(err error) error {
 }
 
 var dyChannels = []ChannelTab{
+	{ID: "mine", Title: "我的", Kind: "grid"},
 	{ID: "recommend", Title: "推荐", Kind: "short_feed"},
 	{ID: "follow", Title: "关注", Kind: "short_feed"},
+	{ID: "featured", Title: "精选", Kind: "short_feed"},
 	{ID: "live", Title: "直播", Kind: "live"},
 	{ID: "nearby", Title: "同城", Kind: "short_feed"},
 }
@@ -113,6 +115,9 @@ var dyChannels = []ChannelTab{
 func (m *dyMode) Channels(context.Context) ([]ChannelTab, error) { return dyChannels, nil }
 
 func (m *dyMode) Feed(ctx context.Context, q FeedQuery) (FeedPage, error) {
+	if q.Channel == "mine" {
+		return m.feedMine(ctx, q)
+	}
 	if q.Channel == "notices" {
 		if !m.signedIn() {
 			return FeedPage{}, ErrNeedLogin("登录抖音后查看消息通知")
@@ -127,6 +132,8 @@ func (m *dyMode) Feed(ctx context.Context, q FeedQuery) (FeedPage, error) {
 	switch q.Channel {
 	case "", "recommend":
 		start = func() dy.Pager[dy.Video] { return m.c.Feed }
+	case "featured":
+		start = func() dy.Pager[dy.Video] { return m.c.Picks(0) }
 	case "nearby":
 		start = func() dy.Pager[dy.Video] { return m.c.SearchGeneralElseVideos("同城热点") }
 	case "follow", "history":
@@ -153,11 +160,89 @@ func (m *dyMode) Feed(ctx context.Context, q FeedQuery) (FeedPage, error) {
 			vs[i].AuthorFollow = max(vs[i].AuthorFollow, 1)
 		}
 	}
-	// Recommend & Nearby feeds always filter out live rooms and paid ads cleanly.
-	isRecommendLike := q.Channel == "" || q.Channel == "recommend" || q.Channel == "nearby"
+	// Recommend, Featured & Nearby feeds always filter out live rooms and paid ads cleanly.
+	isRecommendLike := q.Channel == "" || q.Channel == "recommend" || q.Channel == "featured" || q.Channel == "nearby"
 	skipLive := isRecommendLike || (q.Channel != "live" && m.e.settings.Get().SkipLive)
 	skipAds := isRecommendLike
 	return FeedPage{Items: shortCardsFiltered(m.e, ModeDouyin, m.videos, vs, skipLive, skipAds), NextCursor: next, HasMore: next != ""}, nil
+}
+
+func (m *dyMode) feedMine(ctx context.Context, q FeedQuery) (FeedPage, error) {
+	if !m.signedIn() {
+		return FeedPage{}, ErrNeedLogin("登录抖音后查看我的作品、点赞与收藏")
+	}
+	tab := q.Filter.Get("tab")
+	if tab == "" {
+		tab = "posts"
+	}
+	folderID := q.Filter.Get("folder")
+	filters := []FilterGroup{
+		{
+			Key:   "tab",
+			Label: "分类",
+			Options: []FilterOption{
+				{Value: "posts", Label: "作品"},
+				{Value: "liked", Label: "点赞"},
+				{Value: "collected", Label: "收藏"},
+			},
+		},
+	}
+	if tab == "collected" {
+		folderOpts := []FilterOption{{Value: "", Label: "全部收藏"}}
+		if folders, err := m.c.CollectFolders(); err == nil {
+			for _, f := range folders {
+				if f.ID != "" {
+					label := f.Name
+					if label == "" {
+						label = "未命名收藏夹"
+					}
+					folderOpts = append(folderOpts, FilterOption{Value: f.ID, Label: label})
+				}
+			}
+		}
+		if len(folderOpts) > 1 {
+			filters = append(filters, FilterGroup{
+				Key:     "folder",
+				Label:   "分组",
+				Options: folderOpts,
+			})
+		}
+	}
+	pageKey := "mine:" + tab + ":" + folderID
+	var start func() dy.Pager[dy.Video]
+	switch tab {
+	case "posts":
+		self, err := m.c.Self()
+		if err != nil {
+			return FeedPage{}, dyErr(err)
+		}
+		start = func() dy.Pager[dy.Video] { return m.c.MyPosts(self.ID) }
+	case "liked":
+		self, err := m.c.Self()
+		if err != nil {
+			return FeedPage{}, dyErr(err)
+		}
+		start = func() dy.Pager[dy.Video] { return m.c.Liked(self.ID) }
+	case "collected":
+		if folderID != "" {
+			fid := folderID
+			start = func() dy.Pager[dy.Video] { return m.c.CollectFolderVideos(fid) }
+		} else {
+			start = m.c.Collected
+		}
+	default:
+		return FeedPage{}, errNotFound("未知分类：" + tab)
+	}
+	vs, next, err := m.pages.page(ctx, pageKey, q.Cursor, start)
+	if err != nil {
+		return FeedPage{}, dyErr(err)
+	}
+	return FeedPage{
+		Items:      shortCardsFiltered(m.e, ModeDouyin, m.videos, vs, false, false),
+		Filters:    filters,
+		NextCursor: next,
+		HasMore:    next != "",
+	}, nil
 }
 
 func (m *dyMode) fetchNotices(_ context.Context, _ string) ([]MediaCard, string, error) {

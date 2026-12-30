@@ -1582,14 +1582,83 @@ func (c *Client) FetchImage(ctx context.Context, rawURL string, headers map[stri
 	if len(inlineHeaders) > 0 {
 		headers = mergeHeaders(inlineHeaders, headers)
 	}
+	isDouban := false
+	var parsedHost string
 	if u, err := url.Parse(rawURL); err == nil {
-		host := strings.ToLower(u.Hostname())
-		if (host == "doubanio.com" || strings.HasSuffix(host, ".doubanio.com")) && !hasHeader(headers, "Referer") {
-			headers = mergeHeaders(headers, map[string]string{"Referer": doubanReferer})
+		parsedHost = strings.ToLower(u.Hostname())
+		if parsedHost == "doubanio.com" || strings.HasSuffix(parsedHost, ".doubanio.com") {
+			isDouban = true
+			if !hasHeader(headers, "Referer") {
+				headers = mergeHeaders(headers, map[string]string{"Referer": doubanReferer})
+			}
 		}
 	}
+	if !hasHeader(headers, "Accept") {
+		// Prefer WebP/JPEG/PNG over AVIF so Android TV boxes & emulators don't choke software AV1 decoders.
+		headers = mergeHeaders(headers, map[string]string{"Accept": "image/webp,image/jpeg,image/png,*/*;q=0.8"})
+	}
+	isUsableImage := func(b []byte) bool {
+		if len(b) == 0 {
+			return false
+		}
+		head := strings.TrimSpace(string(b[:min(len(b), 64)]))
+		lower := strings.ToLower(head)
+		return !strings.HasPrefix(lower, "<!doctype") && !strings.HasPrefix(lower, "<html") && !strings.HasPrefix(lower, "<head")
+	}
 	data, _, err := c.do(ctx, http.MethodGet, rawURL, nil, headers, DefaultUserAgent, maxImageBytes)
+	if err == nil && isUsableImage(data) {
+		return data, nil
+	}
+	// Douban CDN shards (img1/img2/img3/img9) intermittently 403/404 or reject .webp on one edge;
+	// fall back across alternate shards and .webp -> .jpg so posters load reliably.
+	if isDouban && ctx.Err() == nil {
+		for _, alt := range doubanImageFallbacks(rawURL, parsedHost) {
+			if ctx.Err() != nil {
+				break
+			}
+			if d, _, e := c.do(ctx, http.MethodGet, alt, nil, headers, DefaultUserAgent, maxImageBytes); e == nil && isUsableImage(d) {
+				return d, nil
+			}
+		}
+	}
+	// For non-Douban hotlink-protected poster CDNs, retry once with the image's own origin as Referer.
+	if !isDouban && !hasHeader(headers, "Referer") && ctx.Err() == nil {
+		if u, perr := url.Parse(rawURL); perr == nil && u.Scheme != "" && u.Host != "" {
+			altHeaders := mergeHeaders(headers, map[string]string{"Referer": u.Scheme + "://" + u.Host + "/"})
+			if d, _, e := c.do(ctx, http.MethodGet, rawURL, nil, altHeaders, DefaultUserAgent, maxImageBytes); e == nil && isUsableImage(d) {
+				return d, nil
+			}
+		}
+	}
 	return data, err
+}
+
+func doubanImageFallbacks(rawURL, host string) []string {
+	u, err := url.Parse(rawURL)
+	if err != nil {
+		return nil
+	}
+	var out []string
+	// Try .webp -> .jpg on the same host first.
+	if strings.HasSuffix(strings.ToLower(u.Path), ".webp") {
+		cp := *u
+		cp.Path = cp.Path[:len(cp.Path)-5] + ".jpg"
+		out = append(out, cp.String())
+	}
+	// Rotate across reliable Douban CDN shards.
+	shards := []string{"img1.doubanio.com", "img2.doubanio.com", "img3.doubanio.com", "img9.doubanio.com"}
+	for _, shard := range shards {
+		if shard == host {
+			continue
+		}
+		cp := *u
+		cp.Host = shard
+		if strings.HasSuffix(strings.ToLower(cp.Path), ".webp") {
+			cp.Path = cp.Path[:len(cp.Path)-5] + ".jpg"
+		}
+		out = append(out, cp.String())
+	}
+	return out
 }
 
 // splitTVBoxImageURL strips TVBox inline header suffixes such as

@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
 <meta name="theme-color" content="#0b0b0f">
-<title>MyDouyin 手机助手</title>
+<title>Versa TV 手机助手</title>
 <style>
 :root{--bg:#0b0b0f;--card:#17171f;--line:#2a2a36;--text:#f2f2f5;--dim:#9a9aab;--accent:#0ea5e9;--ok:#22c55e;--err:#f43f5e}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
@@ -51,7 +51,7 @@ textarea{min-height:96px;resize:vertical}
 </style>
 </head>
 <body>
-<header><h1>MyDouyin 手机助手</h1><p id="link"><i></i><span id="linkText">正在连接电视…</span><button id="relink" hidden>重新连接</button></p></header>
+<header><h1>Versa TV 手机助手</h1><p id="link"><i></i><span id="linkText">正在连接电视…</span><button id="relink" hidden>重新连接</button></p></header>
 <nav id="tabs">
   <button data-t="search" class="on">搜索</button>
   <button data-t="live">直播间</button>
@@ -91,7 +91,7 @@ textarea{min-height:96px;resize:vertical}
 <section id="open">
   <div class="card">
     <h2>直接打开</h2>
-    <textarea id="link" placeholder="粘贴 BV 号、B 站 / YouTube / 抖音 / TikTok 分享链接或口令，或 m3u8 / mp4 地址"></textarea>
+    <textarea id="openText" placeholder="粘贴 BV 号、B 站 / YouTube / 抖音 / TikTok 分享链接或口令，或 m3u8 / mp4 地址"></textarea>
     <button class="btn" id="doOpen">在电视上打开</button>
     <p class="hint">认不出的内容会当作搜索词发给电视。</p>
   </div>
@@ -173,8 +173,8 @@ textarea{min-height:96px;resize:vertical}
     clearTimeout(toastTimer); toastTimer = setTimeout(function(){ t.className = ''; }, 2200);
   }
   // The line under the title: connected, or why not and 重新连接 (#306).
-  var OFFLINE = '连不上电视：确认手机和电视连的是同一个 Wi-Fi（不要用访客网络），手机关掉代理/VPN，电视上的 MyDouyin 保持打开';
-  var EXPIRED = '二维码已失效：电视上的 MyDouyin 重启过，请在电视上重新打开扫码助手再扫一次';
+  var OFFLINE = '连不上电视：确认手机和电视连的是同一个 Wi-Fi（不要用访客网络），手机关掉代理/VPN，电视上的 Versa TV 保持打开';
+  var EXPIRED = '二维码已失效：电视上的 Versa TV 重启过，请在电视上重新打开扫码助手再扫一次';
   function setLink(ok, text){
     $('link').className = ok ? 'ok' : 'bad';
     $('linkText').textContent = text;
@@ -244,7 +244,7 @@ textarea{min-height:96px;resize:vertical}
   $('doLiveBoth').onclick = function(){ sendLive('both'); };
   // open
   $('doOpen').onclick = function(){
-    var t = $('link').value.trim(); if (!t) { toast('先粘贴内容', true); return; }
+    var t = $('openText').value.trim(); if (!t) { toast('先粘贴内容', true); return; }
     post('open', {text:t}, function(j){ return j.searched ? '已作为搜索词发送' : '电视正在打开'; });
   };
   // remote keys

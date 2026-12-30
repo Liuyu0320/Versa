@@ -403,7 +403,7 @@ func TestContractFixturesInSync(t *testing.T) {
 	if err != nil {
 		t.Fatalf("read %s (run `go test ./internal/core -run TestContractFixturesInSync -update-contract`): %v", path, err)
 	}
-	if !bytes.Equal(got, want) {
+	if !bytes.Equal(got, bytes.ReplaceAll(want, []byte("\r\n"), []byte("\n"))) {
 		t.Fatalf("%s is out of sync with Go wire structs; update Kotlin Models.kt/ContractJsonTest.kt and run `go test ./internal/core -run TestContractFixturesInSync -update-contract`", path)
 	}
 }

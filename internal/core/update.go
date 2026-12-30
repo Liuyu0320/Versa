@@ -295,6 +295,9 @@ func (c *Core) checkUpdate(r *http.Request) (any, error) {
 			plan, err = checkVersaIOSGitHubUpdate(ctx, current)
 		case versaTVBuild(c.cfg.AppVersion):
 			plan, err = checkVersaTVGitHubUpdate(ctx, current, legacyBuild(c.cfg.AppVersion), abis)
+			if errors.Is(err, errNoReleasePublished) {
+				return TVUpdate{Current: current, Latest: current, Newer: false}, nil
+			}
 		default:
 			plan, err = checkMobileGitHubUpdate(ctx, current, abis)
 		}

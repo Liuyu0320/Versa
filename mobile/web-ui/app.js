@@ -244,7 +244,10 @@
       state.channels = Array.isArray(res) ? res : (res.channels || res.items || []);
       renderChannelBar();
       if (state.channels.length) {
-        await selectChannel(state.channels[0].id);
+        const preferred = modeId === "douyin"
+          ? state.channels.find((c) => c.id === "recommend")
+          : null;
+        await selectChannel((preferred || state.channels[0]).id);
       } else {
         await loadFeed(true);
       }

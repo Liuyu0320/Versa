@@ -3,6 +3,7 @@ package core
 import (
 	"bytes"
 	"context"
+	"crypto/tls"
 	"image"
 	"image/jpeg"
 	"io"
@@ -29,12 +30,32 @@ const maxImageBytes = 12 << 20
 
 var imageProxy netproxy.Resolver
 
+func newImageTransport(insecureTLS bool) *http.Transport {
+	tr := netproxy.NewTransport(imageProxy.Proxy)
+	tr.MaxIdleConns = 64
+	tr.MaxIdleConnsPerHost = 16
+	if insecureTLS {
+		if tr.TLSClientConfig == nil {
+			tr.TLSClientConfig = &tls.Config{InsecureSkipVerify: true}
+		} else {
+			cfg := tr.TLSClientConfig.Clone()
+			cfg.InsecureSkipVerify = true
+			tr.TLSClientConfig = cfg
+		}
+	}
+	return tr
+}
+
 // imageClient fetches covers the modes leave to the plain fetch, through
 // the TV's overseas proxy for YouTube and TikTok.
-var imageClient = &http.Client{Timeout: 20 * time.Second, Transport: netproxy.NewTransport(imageProxy.Proxy)}
+var imageClient = &http.Client{Timeout: 12 * time.Second, Transport: newImageTransport(false)}
+
+// tvboxImageClient tolerates misconfigured/expired intermediate TLS certs common on third-party TVBox poster CDNs.
+var tvboxImageClient = &http.Client{Timeout: 12 * time.Second, Transport: newImageTransport(true)}
 
 func closeIdleImageConnections() {
 	imageClient.CloseIdleConnections()
+	tvboxImageClient.CloseIdleConnections()
 }
 
 // image is GET /api/v1/image: the mode fetches a cover it guards, else a
@@ -43,14 +64,17 @@ func closeIdleImageConnections() {
 // caches them on disk.
 func (c *Core) image(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
-	raw := q.Get("url")
+	raw := strings.TrimSpace(q.Get("url"))
+	if strings.HasPrefix(raw, "//") {
+		raw = "https:" + raw
+	}
 	u, err := url.Parse(raw)
 	if err != nil || (u.Scheme != "http" && u.Scheme != "https") {
 		writeError(w, errBadRequest("图片地址无效"))
 		return
 	}
 	m, _ := parseMode(q.Get("source"))
-	ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
+	ctx, cancel := context.WithTimeout(r.Context(), 12*time.Second)
 	defer cancel()
 	if m != "" {
 		if a, err := c.mode(m); err == nil {
@@ -71,15 +95,43 @@ func (c *Core) image(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	_ = imageProxy.Set(c.env.settings.Get().ProxyURL)
-	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, raw, nil)
-	req.Header.Set("User-Agent", "Mozilla/5.0 (Linux; Android 12) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36")
-	if ref := imageReferer[m]; ref != "" {
-		req.Header.Set("Referer", ref)
+	client := imageClient
+	if m == ModeTVBox || m == "" {
+		client = tvboxImageClient
 	}
-	resp, err := imageClient.Do(req)
+	doFetch := func(referer string) (*http.Response, error) {
+		req, _ := http.NewRequestWithContext(ctx, http.MethodGet, raw, nil)
+		req.Header.Set("User-Agent", "Mozilla/5.0 (Linux; Android 12) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36")
+		req.Header.Set("Accept", "image/webp,image/apng,image/jpeg,image/png,image/*,*/*;q=0.8")
+		if referer != "" {
+			req.Header.Set("Referer", referer)
+		}
+		return client.Do(req)
+	}
+	referer := imageReferer[m]
+	if referer == "" {
+		if host := strings.ToLower(u.Hostname()); host == "doubanio.com" || strings.HasSuffix(host, ".doubanio.com") {
+			referer = "https://movie.douban.com/"
+		}
+	}
+	resp, err := doFetch(referer)
 	if err != nil {
 		writeError(w, ErrUpstream(err))
 		return
+	}
+	// Some third-party poster CDNs require same-origin Referer (or reject foreign Referer) with 403/401.
+	if (resp.StatusCode == http.StatusForbidden || resp.StatusCode == http.StatusUnauthorized) && ctx.Err() == nil {
+		resp.Body.Close()
+		fallbackRef := ""
+		if referer == "" {
+			fallbackRef = u.Scheme + "://" + u.Host + "/"
+		}
+		if retryResp, retryErr := doFetch(fallbackRef); retryErr == nil {
+			resp = retryResp
+		} else {
+			writeError(w, ErrUpstream(retryErr))
+			return
+		}
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {

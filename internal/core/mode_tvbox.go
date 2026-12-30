@@ -550,6 +550,9 @@ func (t *tvboxMode) Feed(ctx context.Context, q FeedQuery) (FeedPage, error) {
 	var err error
 	switch q.Channel {
 	case "", "discover":
+		if q.Filter.Get("refresh") == "1" {
+			t.clearDiscoverCache()
+		}
 		if q.Cursor != "" {
 			p, err = t.discoverPage(ctx, q.Cursor)
 		} else {
@@ -689,10 +692,17 @@ func (t *tvboxMode) discoverItems(ctx context.Context, catID string, page int) (
 	return items, more, nil
 }
 
+func (t *tvboxMode) clearDiscoverCache() {
+	t.mu.Lock()
+	clear(t.disc)
+	clear(t.homes)
+	t.mu.Unlock()
+}
+
 // libraryFeed is 片库: one site's categories as a grid. Filter keys: site
 // (switches the site), type (the category, "" its recommendations), folder
-// (a folder card's vodId, listed in its place), and the category's own
-// filter keys; the cursor is the page.
+// (a folder card's vodId, listed in its place), refresh=1 (bypasses home cache),
+// and the category's own filter keys; the cursor is the page.
 func (t *tvboxMode) libraryFeed(ctx context.Context, q FeedQuery) (FeedPage, error) {
 	cfg, err := t.config(ctx)
 	if err != nil {
@@ -708,10 +718,12 @@ func (t *tvboxMode) libraryFeed(ctx context.Context, q FeedQuery) (FeedPage, err
 		}
 		return FeedPage{}, ErrUnsupported("这个订阅没有点播站点，去「直播」看看")
 	}
+	forceRefresh := q.Filter.Get("refresh") == "1"
+	explicitSite := q.Filter.Get("site")
 	site, _ := t.activeSite(cfg)
-	if want := q.Filter.Get("site"); want != "" && want != site.Key {
+	if explicitSite != "" && explicitSite != site.Key {
 		for _, s := range sites {
-			if s.Key == want {
+			if s.Key == explicitSite {
 				site = s
 				st := t.store.LoadState()
 				st.ActiveSiteKey = s.Key
@@ -719,7 +731,68 @@ func (t *tvboxMode) libraryFeed(ctx context.Context, q FeedQuery) (FeedPage, err
 			}
 		}
 	}
-	home, err := t.home(ctx, site)
+	if forceRefresh {
+		t.mu.Lock()
+		delete(t.homes, site.Key)
+		t.mu.Unlock()
+	}
+	homeCtx, homeCancel := context.WithTimeout(ctx, 7*time.Second)
+	home, err := t.home(homeCtx, site)
+	homeCancel()
+	// When no explicit site was forced (or on explicit refresh of a broken site) and the active site
+	// fails or is empty, race up to 6 candidate sites in parallel so 片库 recovers in <=8s.
+	if (explicitSite == "" || forceRefresh) && (err != nil || home == nil || (len(home.Categories) == 0 && len(home.Items) == 0)) {
+		var cands []tvbox.Site
+		for _, cand := range sites {
+			if cand.Key == site.Key || cand.Hide != 0 {
+				continue
+			}
+			cands = append(cands, cand)
+			if len(cands) >= 6 {
+				break
+			}
+		}
+		if len(cands) > 0 {
+			type homePick struct {
+				site tvbox.Site
+				home *tvbox.HomeResult
+			}
+			raceCtx, raceCancel := context.WithTimeout(ctx, 8*time.Second)
+			ch := make(chan homePick, len(cands))
+			var wg sync.WaitGroup
+			for _, cand := range cands {
+				if forceRefresh {
+					t.mu.Lock()
+					delete(t.homes, cand.Key)
+					t.mu.Unlock()
+				}
+				wg.Add(1)
+				go func(s tvbox.Site) {
+					defer wg.Done()
+					h, herr := t.home(raceCtx, s)
+					if herr == nil && h != nil && (len(h.Categories) > 0 || len(h.Items) > 0) {
+						select {
+						case ch <- homePick{site: s, home: h}:
+						default:
+						}
+					}
+				}(cand)
+			}
+			go func() {
+				wg.Wait()
+				close(ch)
+			}()
+			if pick, ok := <-ch; ok {
+				raceCancel()
+				site, home, err = pick.site, pick.home, nil
+				st := t.store.LoadState()
+				st.ActiveSiteKey = pick.site.Key
+				_ = t.store.SaveState(st)
+			} else {
+				raceCancel()
+			}
+		}
+	}
 	if err != nil {
 		return FeedPage{}, err
 	}
@@ -728,14 +801,24 @@ func (t *tvboxMode) libraryFeed(ctx context.Context, q FeedQuery) (FeedPage, err
 		cats = tvbox.FilterAdultCategories(cats)
 	}
 	tid := q.Filter.Get("type")
+	// Validate requested category ID against the active site's categories so switching sites never stalls on stale type IDs.
+	var cat tvbox.Category
+	foundCat := false
+	if tid != "" {
+		for _, c := range cats {
+			if c.ID == tid {
+				cat = c
+				foundCat = true
+				break
+			}
+		}
+		if !foundCat && q.Filter.Get("folder") == "" {
+			tid = ""
+		}
+	}
 	if tid == "" && len(home.Items) == 0 && len(cats) > 0 {
 		tid = cats[0].ID
-	}
-	var cat tvbox.Category
-	for _, c := range cats {
-		if c.ID == tid {
-			cat = c
-		}
+		cat = cats[0]
 	}
 	page := FeedPage{Filters: libraryFilters(sites, site, home, cats, cat)}
 	if folder := q.Filter.Get("folder"); folder != "" {
@@ -749,7 +832,7 @@ func (t *tvboxMode) libraryFeed(ctx context.Context, q FeedQuery) (FeedPage, err
 	filters := map[string]string{}
 	if q.Filter.Get("folder") == "" { // a folder is not the category its filters belong to
 		for k := range q.Filter {
-			if v := q.Filter.Get(k); v != "" && k != "site" && k != "type" && k != "folder" {
+			if v := q.Filter.Get(k); v != "" && k != "site" && k != "type" && k != "folder" && k != "refresh" {
 				filters[k] = v
 			}
 		}
@@ -758,6 +841,11 @@ func (t *tvboxMode) libraryFeed(ctx context.Context, q FeedQuery) (FeedPage, err
 	defer cancel()
 	res, err := t.svc.Category(ctx, site, tid, pg, filters)
 	if err != nil {
+		// Keep site/category filters visible on empty/failed category if we have home items as fallback on page 1.
+		if pg == 1 && len(home.Items) > 0 {
+			page.Items = t.vodCards(home.Items, site)
+			return page, nil
+		}
 		return FeedPage{}, t.siteErr(site, err)
 	}
 	if res == nil {

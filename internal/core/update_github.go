@@ -89,6 +89,10 @@ var (
 		"https://raw.githubusercontent.com/Liuyu0320/Versa/main/releases/ios.json",
 	}
 
+	// errNoReleasePublished indicates the update server responded cleanly,
+	// but no APK for this channel/variant has been uploaded to GitHub yet.
+	errNoReleasePublished = errors.New("当前通道尚未发布云端安装包")
+
 	// Tunable thresholds for mirror stall/crawl failover (overridable in tests).
 	mobileDownloadStallTimeout = 20 * time.Second
 	mobileDownloadMinSpeedWait = 12 * time.Second
@@ -345,8 +349,18 @@ func fetchOneProfileManifest(ctx context.Context, rawURL, currentVersion string,
 	}
 	ver := strings.TrimPrefix(strings.TrimPrefix(strings.TrimSpace(payload.Version), "v"), "V")
 	ver, _, _ = strings.Cut(ver, "-")
-	if _, ok := parseVersion(ver); !ok || len(payload.Assets) == 0 {
-		return mobileUpdatePlan{}, errors.New("manifest missing valid version/assets")
+	if _, ok := parseVersion(ver); !ok {
+		return mobileUpdatePlan{}, errors.New("manifest missing valid version")
+	}
+	if len(payload.Assets) == 0 {
+		if compareVersions(ver, currentVersion) <= 0 {
+			return mobileUpdatePlan{
+				latest:  ver,
+				notes:   strings.TrimSpace(payload.Notes),
+				mirrors: cleanMirrorPrefixes(payload.Mirrors),
+			}, nil
+		}
+		return mobileUpdatePlan{}, errors.New("manifest missing valid assets")
 	}
 	sums := make(map[string]string, len(payload.Assets))
 	urls := make(map[string]string, len(payload.Assets))
@@ -466,7 +480,7 @@ func checkProfileGitHubAPI(ctx context.Context, currentVersion string, abis []st
 	}
 
 	if best.latest == "" {
-		return mobileUpdatePlan{}, fmt.Errorf("GitHub Release 中暂无%s APK 安装包", p.label)
+		return mobileUpdatePlan{}, fmt.Errorf("GitHub Release 中暂无%s APK 安装包: %w", p.label, errNoReleasePublished)
 	}
 
 	if bestSumsURL != "" {
@@ -526,7 +540,7 @@ func checkProfileGitHubWeb(ctx context.Context, currentVersion string, abis []st
 		}
 	}
 	if best.latest == "" {
-		return mobileUpdatePlan{}, fmt.Errorf("未在 GitHub Releases 找到%s安装包", p.label)
+		return mobileUpdatePlan{}, fmt.Errorf("未在 GitHub Releases 找到%s安装包: %w", p.label, errNoReleasePublished)
 	}
 	return best, nil
 }
