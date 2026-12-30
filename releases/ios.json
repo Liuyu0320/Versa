@@ -4,15 +4,14 @@
   "notes": "Versa iOS 版已支持国内免代理多镜像更新检测与侧载包指引。",
   "mirrors": [
     "https://gh-proxy.com/",
-    "https://edgeone.gh-proxy.org/",
-    "https://gh-proxy.org/",
     "https://hk.gh-proxy.com/",
-    "https://gh.ddlc.top/",
+    "https://gh-proxy.org/",
+    "https://gh.dpik.top/",
     "https://tvv.tw/",
-    "https://ghproxy.net/",
+    "https://edgeone.gh-proxy.org/",
     "https://gh.nxnow.top/",
-    "https://ghfile.geekertao.top/",
-    "https://gh.dpik.top/"
+    "https://ghproxy.net/",
+    "https://wget.la/"
   ],
   "assets": {}
 }
