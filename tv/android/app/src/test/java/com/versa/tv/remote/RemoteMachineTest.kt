@@ -98,9 +98,21 @@ class RemoteMachineTest {
     @Test
     fun longPlayerTapsStepVideoAndTogglePlaybackOnce() {
         val d = Driver(RemoteState.LongPlayer(false, RemoteState.BrowseContent))
-        d.down(DOWN).down(DOWN, repeat = 1).up(DOWN).tap(UP).tap(OK).tap(OK)
+        d.down(CHANNEL_DOWN).down(CHANNEL_DOWN, repeat = 1).up(CHANNEL_DOWN).tap(RemoteKey.CHANNEL_UP).tap(OK).tap(OK)
         assertEquals(LongPhase.Playing, (d.state as RemoteState.LongPlayer).phase)
         assertEquals(listOf(Effect.VideoStep(1), Effect.VideoStep(-1), Effect.TogglePlayPause, Effect.TogglePlayPause), d.effects)
+
+        // Single-tap UP/DOWN on VOD does not immediately step episodes (double-tap handled in ViewModel);
+        // OpenSourceBar lets Compose focus the bottom-left source switcher until Back or PickedFromList.
+        d.effects.clear()
+        d.tap(DOWN)
+        assertTrue(d.effects.isEmpty())
+        d.intent(UiIntent.OpenSourceBar)
+        assertEquals(LongPhase.SourceBar, (d.state as RemoteState.LongPlayer).phase)
+        d.down(RIGHT)
+        assertFalse(d.lastConsumed)
+        d.tap(BACK)
+        assertEquals(LongPhase.Playing, (d.state as RemoteState.LongPlayer).phase)
     }
 
     @Test

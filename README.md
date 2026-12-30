@@ -10,7 +10,7 @@
 
 [![Latest Release](https://img.shields.io/github/v/release/Liuyu0320/Versa?style=flat-square&label=%E6%9C%80%E6%96%B0%E7%89%88%E6%9C%AC&color=2563eb)](https://github.com/Liuyu0320/Versa/releases/latest)
 [![Android Phone APK](https://img.shields.io/badge/Android%20%E6%89%8B%E6%9C%BA%E7%89%88-v1.0.29%20APK-3ddc84?style=flat-square&logo=android&logoColor=white)](https://github.com/Liuyu0320/Versa/releases/tag/android-latest)
-[![Android TV APK](https://img.shields.io/badge/Android%20TV%20%2F%20%E6%8A%95%E5%BD%B1%E4%BB%AA-v1.3.0%20APK-6366f1?style=flat-square&logo=android&logoColor=white)](https://github.com/Liuyu0320/Versa/releases/tag/tv-latest)
+[![Android TV APK](https://img.shields.io/badge/Android%20TV%20%2F%20%E6%8A%95%E5%BD%B1%E4%BB%AA-v1.3.1%20APK-6366f1?style=flat-square&logo=android&logoColor=white)](https://github.com/Liuyu0320/Versa/releases/tag/tv-latest)
 [![iOS Mobile IPA](https://img.shields.io/badge/iOS%20%E6%89%8B%E6%9C%BA%E7%89%88-IPA%20%E4%BE%A7%E8%BD%BD-111111?style=flat-square&logo=apple&logoColor=white)](https://github.com/Liuyu0320/Versa/releases/tag/ios-latest)
 ![Windows 10/11 x64](https://img.shields.io/badge/Windows-10%20%7C%2011%20x64-0078d4?style=flat-square)
 ![Go + MyGo](https://img.shields.io/badge/Go-MyGo%20Native-00add8?style=flat-square&logo=go&logoColor=white)
@@ -47,8 +47,8 @@
 | --- | --- | --- | --- |
 | **Android 手机端（推荐 64 位）** | `versa-android-1.0.29-arm64-v8a.apk` | 适用于绝大多数现代安卓手机，体积更小；内置多套亮/暗主题、抖音/红果/TikTok/B站原生样式、TVbox 静默预热与卡顿一键换源、手机端自动捕获登录、全平台后台 DLNA 投屏与国内免代理更新 | **[直接下载 64 位 APK](https://github.com/Liuyu0320/Versa/releases/download/android-latest/versa-android-1.0.29-arm64-v8a.apk)** · [发布页](https://github.com/Liuyu0320/Versa/releases/tag/android-latest) |
 | **Android 手机端（全架构通用）** | `versa-android-1.0.29-universal.apk` | 兼容老机型（32 位 + 64 位通用） | **[直接下载通用版 APK](https://github.com/Liuyu0320/Versa/releases/download/android-latest/versa-android-1.0.29-universal.apk)** |
-| **Android TV / 智能投影仪版（Android 6.0+）** | `versa-tv-1.3.0-universal.apk` | 专为电视与极米/坚果/当贝等智能投影仪打造（32/64 位通用，约 23 MB）：Apple TV Liquid Glass 液态玻璃与物理动效、日出日落自动亮暗主题与壁纸玻璃罩、全屏自定义屏保、TVbox 启动静默测速择优与卡顿一键秒切、跨平台全局搜索与国内免代理更新 | **[前往 TV 发布页下载](https://github.com/Liuyu0320/Versa/releases/tag/tv-latest)** |
-| **老旧电视 / 投影仪兼容版（Android 5.1 / API 22）** | `versa-tv-api22-1.3.0-armeabi-v7a.apk` | 独立包名 `com.versa.tv.legacy`（约 13 MB），默认开启低配省内存流畅模式，适配老旧电视盒子与投影仪 | **[前往 TV 发布页下载](https://github.com/Liuyu0320/Versa/releases/tag/tv-latest)** |
+| **Android TV / 智能投影仪版（Android 6.0+）** | `versa-tv-1.3.1-universal.apk` | 专为电视与极米/坚果/当贝等智能投影仪打造（32/64 位通用，约 23 MB）：Apple TV Liquid Glass 液态玻璃与物理动效、日出日落自动亮暗主题与壁纸玻璃罩、全屏自定义屏保、TVbox 启动静默测速择优与卡顿一键秒切、跨平台全局搜索与国内免代理更新 | **[前往 TV 发布页下载](https://github.com/Liuyu0320/Versa/releases/tag/tv-latest)** |
+| **老旧电视 / 投影仪兼容版（Android 5.1 / API 22）** | `versa-tv-api22-1.3.1-armeabi-v7a.apk` | 独立包名 `com.versa.tv.legacy`（约 13 MB），默认开启低配省内存流畅模式，适配老旧电视盒子与投影仪 | **[前往 TV 发布页下载](https://github.com/Liuyu0320/Versa/releases/tag/tv-latest)** |
 | **Windows 桌面端** | `Versa.exe` | Windows 10 / 11 x64 单文件绿色运行，支持自动静默更新 | **[前往 Latest Release 下载](https://github.com/Liuyu0320/Versa/releases/latest)** |
 | **iOS / iPad 手机端** | `versa-ios-*-unsigned.ipa` | iOS 17.0+，支持 TrollStore / AltStore / SideStore / Sideloadly 侧载 | **[前往 iOS 发布页下载](https://github.com/Liuyu0320/Versa/releases/tag/ios-latest)** |
 

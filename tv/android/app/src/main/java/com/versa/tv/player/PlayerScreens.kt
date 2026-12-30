@@ -70,6 +70,7 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -155,7 +156,9 @@ import com.versa.tv.ui.PillButton
 import com.versa.tv.ui.ShortDrawerTab
 import com.versa.tv.ui.SleepTimerMode
 import com.versa.tv.ui.StatusMessage
+import com.versa.tv.ui.TvSurface
 import com.versa.tv.ui.VideoAspectMode
+import com.versa.tv.ui.desktopModeName
 import com.versa.tv.ui.formatTime
 import com.versa.tv.ui.tvPointerClick
 import com.versa.tv.ui.valueOrNull
@@ -163,6 +166,7 @@ import com.versa.tv.ui.theme.LocalAccent
 import com.versa.tv.ui.theme.LocalTvDisplay
 import com.versa.tv.ui.theme.TvColors
 import com.versa.tv.ui.theme.TvDims
+import com.versa.tv.ui.theme.horizontalFadingEdge
 import com.versa.tv.ui.theme.liquidGlass
 import kotlinx.coroutines.delay
 
@@ -505,6 +509,14 @@ private fun LongPlayerTvContent(vm: AppViewModel, state: RemoteState.LongPlayer)
     var pointerSeekMs by remember { mutableStateOf<Long?>(null) }
     val chrome = rememberChromeVisible(vm, pinned = phase != LongPhase.Playing || pb.isPaused || pointerSeekMs != null)
     val showStallSwitch = vm.stallSwitchPromptActive && canSwitchSource && phase == LongPhase.Playing
+    // Auto-dismiss SourceBar back to Playing after 6s of idle so a quick single-tap ↑/↓ to check
+    // the progress bar fades away cleanly without requiring Back.
+    LaunchedEffect(vm.playerInputTick, phase) {
+        if (phase == LongPhase.SourceBar) {
+            delay(6_000L)
+            vm.intent(UiIntent.CloseSourceBar)
+        }
+    }
 
     BoxWithConstraints(
         Modifier
@@ -1085,17 +1097,159 @@ private fun PlayerChrome(vm: AppViewModel, s: PlaySession, state: RemoteState.Lo
                     if (pb.isPaused) Text("  ❚❚ 已暂停", style = MaterialTheme.typography.labelLarge, color = TvColors.textDim)
                 }
             }
-            Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(18.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(top = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(16.dp),
+            ) {
                 if (s.isLive) {
-                    if ((vm.liveList?.flat?.size ?: 0) > 1) KeyHint("↑ ↓", "换台")
-                    if (vm.liveList != null) KeyHint("OK / ← →", "频道列表") { vm.onKey(KeyInput(RemoteKey.LEFT)) }
-                    KeyHint("长按 OK / 菜单", if (s.source == Mode.TVBOX && s.routes.size > 1) "换源 / 选集 / 设置" else "播放设置") { vm.onKey(KeyInput(RemoteKey.MENU)) }
+                    Spacer(Modifier.weight(1f))
+                    Row(horizontalArrangement = Arrangement.spacedBy(18.dp), verticalAlignment = Alignment.CenterVertically) {
+                        if ((vm.liveList?.flat?.size ?: 0) > 1) KeyHint("↑ ↓", "换台")
+                        if (vm.liveList != null) KeyHint("OK / ← →", "频道列表") { vm.onKey(KeyInput(RemoteKey.LEFT)) }
+                        KeyHint("长按 OK / 菜单", if (s.source == Mode.TVBOX && s.routes.size > 1) "换源 / 选集 / 设置" else "播放设置") { vm.onKey(KeyInput(RemoteKey.MENU)) }
+                    }
                 } else {
-                    KeyHint("← →", "快退快进 · 按住加速")
-                    KeyHint("OK", if (pb.isPaused) "继续播放" else "暂停") { vm.onKey(KeyInput(RemoteKey.PLAY_PAUSE)) }
-                    if (s.episodes.size > 1) KeyHint("↑ ↓", "上下集")
-                    else if ((vm.playbackQueue?.cards?.size ?: 0) > 1) KeyHint("↑ ↓", "切换视频")
-                    KeyHint("长按 OK / 菜单", if (s.source == Mode.TVBOX && s.routes.size > 1) "换源 / 选集 / 设置" else "播放设置") { vm.onKey(KeyInput(RemoteKey.MENU)) }
+                    // Bottom-left: current source + switchable sources (routes + cross-site alt sources)
+                    PlayerSourceStrip(
+                        vm = vm,
+                        session = s,
+                        interactive = state.phase == LongPhase.SourceBar,
+                        modifier = Modifier.weight(1f),
+                    )
+                    // Bottom-right: concise remote control hints
+                    Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                        KeyHint("← →", "快进退")
+                        KeyHint("OK", if (pb.isPaused) "继续" else "暂停") { vm.onKey(KeyInput(RemoteKey.PLAY_PAUSE)) }
+                        if (s.episodes.size > 1) KeyHint("双击 ↑↓", "上下集")
+                        else if ((vm.playbackQueue?.cards?.size ?: 0) > 1) KeyHint("双击 ↑↓", "切视频")
+                        KeyHint("长按 OK / 菜单", "设置") { vm.onKey(KeyInput(RemoteKey.MENU)) }
+                    }
+                }
+            }
+        }
+    }
+}
+
+private data class HudSourceChip(
+    val id: String,
+    val label: String,
+    val active: Boolean,
+    val onSelect: () -> Unit,
+)
+
+@Composable
+private fun PlayerSourceStrip(
+    vm: AppViewModel,
+    session: PlaySession,
+    interactive: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val accent = LocalAccent.current
+    val firstFocus = remember { FocusRequester() }
+    val rowState = rememberLazyListState()
+    val chips = remember(session.sessionId, session.id, session.routes, session.author, vm.activeAltSources) {
+        buildList {
+            if (session.routes.size > 1) {
+                session.routes.forEach { r ->
+                    add(
+                        HudSourceChip(
+                            id = "route:${r.id}",
+                            label = r.name.ifBlank { "默认线路" },
+                            active = r.active,
+                            onSelect = {
+                                if (!r.active) vm.switchRoute(r.id)
+                                vm.intent(UiIntent.PickedFromList)
+                            },
+                        ),
+                    )
+                }
+            } else {
+                val curLabel = listOf(session.author, session.routes.firstOrNull()?.name)
+                    .firstOrNull { !it.isNullOrBlank() }
+                    ?: desktopModeName(session.source, vm.modeInfo(session.source).label)
+                add(
+                    HudSourceChip(
+                        id = "cur:${session.id}",
+                        label = curLabel,
+                        active = true,
+                        onSelect = { vm.intent(UiIntent.PickedFromList) },
+                    ),
+                )
+            }
+            vm.activeAltSources
+                .filter { it.card.id != session.id }
+                .take(8)
+                .forEach { alt ->
+                    add(
+                        HudSourceChip(
+                            id = "alt:${alt.card.id}",
+                            label = alt.siteName.ifBlank { alt.card.author.ifBlank { "备用片源" } },
+                            active = false,
+                            onSelect = {
+                                vm.switchToAltSourceDuringPlayback(alt)
+                                vm.intent(UiIntent.PickedFromList)
+                            },
+                        ),
+                    )
+                }
+        }
+    }
+    LaunchedEffect(interactive, chips.size) {
+        if (interactive && chips.isNotEmpty()) {
+            withFrameNanos { }
+            runCatching { firstFocus.requestFocus() }
+        }
+    }
+    Row(
+        modifier = modifier,
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Text(
+            text = "片源",
+            style = MaterialTheme.typography.labelMedium,
+            color = Color(0xB8FFFFFF),
+        )
+        LazyRow(
+            state = rowState,
+            modifier = Modifier
+                .weight(1f)
+                .horizontalFadingEdge(rowState, 18.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            itemsIndexed(chips, key = { _, c -> c.id }) { idx, chip ->
+                val isFirst = idx == 0
+                val isLast = idx == chips.lastIndex
+                val mod = Modifier
+                    .height(30.dp)
+                    .then(if (interactive && (chip.active || (isFirst && chips.none { it.active }))) Modifier.focusRequester(firstFocus) else Modifier)
+                    .focusProperties {
+                        canFocus = interactive
+                        if (isFirst) left = FocusRequester.Cancel
+                        if (isLast) right = FocusRequester.Cancel
+                    }
+                TvSurface(
+                    onClick = chip.onSelect,
+                    modifier = mod,
+                    shape = RoundedCornerShape(50),
+                    container = if (chip.active) accent.copy(alpha = 0.34f) else Color(0x40FFFFFF),
+                    focusedContainer = accent.copy(alpha = 0.62f),
+                    onFocus = { if (it) vm.showPlayerChrome() },
+                ) {
+                    Box(
+                        modifier = Modifier.fillMaxHeight().padding(horizontal = 12.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = if (chip.active) "● ${chip.label}" else chip.label,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = Color.White,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                 }
             }
         }

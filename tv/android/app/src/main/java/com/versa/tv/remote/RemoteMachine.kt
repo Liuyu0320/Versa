@@ -36,6 +36,8 @@ sealed interface LongPhase {
     data object Playing : LongPhase
     /** ←/→ held: [offsetSec] is the pending seek, committed when [held] is released or OK is pressed. */
     data class SeekPreview(val offsetSec: Int, val held: RemoteKey) : LongPhase
+    /** Single-tap ↑/↓ HUD with interactive bottom-left source switcher pills. */
+    data object SourceBar : LongPhase
     data object BottomDrawer : LongPhase
     data object ChannelList : LongPhase
 }
@@ -55,6 +57,10 @@ sealed interface UiIntent {
     data object PlayerSurfaceClick : UiIntent
     /** An item in the bottom drawer or channel list was chosen. */
     data object PickedFromList : UiIntent
+    /** Single-tap ↑/↓ on VOD opens the bottom-left source bar inside the player HUD. */
+    data object OpenSourceBar : UiIntent
+    /** Auto-timeout or dismiss returns from SourceBar to Playing. */
+    data object CloseSourceBar : UiIntent
     /** ← in the short feed's side drawer found nothing left of the focus to move to. */
     data object LeftDrawerEdge : UiIntent
     /** The vertical feed's 「画质 · 倍速」 button. */
@@ -128,6 +134,18 @@ object RemoteMachine {
             is RemoteState.ShortFeed -> Transition(state.copy(phase = ShortPhase.FEED_PLAYING))
             else -> Transition(state)
         }
+        UiIntent.OpenSourceBar -> when (state) {
+            is RemoteState.LongPlayer -> if (!state.live && state.phase == LongPhase.Playing) {
+                Transition(state.copy(phase = LongPhase.SourceBar, pendingOk = false))
+            } else Transition(state)
+            else -> Transition(state)
+        }
+        UiIntent.CloseSourceBar -> when (state) {
+            is RemoteState.LongPlayer -> if (state.phase == LongPhase.SourceBar) {
+                Transition(state.copy(phase = LongPhase.Playing))
+            } else Transition(state)
+            else -> Transition(state)
+        }
         UiIntent.LeftDrawerEdge ->
             if (state is RemoteState.ShortFeed && state.phase == ShortPhase.SIDE_DRAWER) Transition(state.copy(phase = ShortPhase.FEED_PLAYING)) else Transition(state)
         UiIntent.OpenPlaybackOptions ->
@@ -181,7 +199,7 @@ object RemoteMachine {
         is RemoteState.LongPlayer -> when (state.phase) {
             LongPhase.Playing -> if (state.live) Transition(state.copy(phase = LongPhase.ChannelList))
                 else Transition(state.copy(pendingOk = false), listOf(Effect.TogglePlayPause))
-            LongPhase.BottomDrawer, LongPhase.ChannelList -> Transition(state.copy(phase = LongPhase.Playing))
+            LongPhase.SourceBar, LongPhase.BottomDrawer, LongPhase.ChannelList -> Transition(state.copy(phase = LongPhase.Playing))
             is LongPhase.SeekPreview -> Transition(state)
         }
         is RemoteState.ShortFeed -> when (state.phase) {
@@ -237,7 +255,12 @@ object RemoteMachine {
                         if (state.live) Transition(state.copy(phase = LongPhase.ChannelList))
                         else Transition(state.copy(phase = LongPhase.SeekPreview(direction(key) * SEEK_STEP_SEC, key), pendingOk = false))
                     RemoteKey.UP, RemoteKey.DOWN ->
-                        Transition(state, if (input.repeat == 0) listOf(step(state.live, if (key == RemoteKey.UP) -1 else 1)) else emptyList())
+                        if (state.live) {
+                            Transition(state, if (input.repeat == 0) listOf(Effect.ChannelStep(if (key == RemoteKey.UP) -1 else 1)) else emptyList())
+                        } else {
+                            // VOD single-tap ↑/↓ opens HUD/SourceBar, double-tap ↑/↓ steps episodes (handled in ViewModel).
+                            Transition(state)
+                        }
                     RemoteKey.MENU -> Transition(state.copy(phase = LongPhase.BottomDrawer, pendingOk = false))
                     RemoteKey.OK -> Transition(state) // handled above
                     RemoteKey.PLAY_PAUSE -> Transition(state, listOf(Effect.TogglePlayPause))
@@ -259,6 +282,20 @@ object RemoteMachine {
                 key == RemoteKey.OK && input.phase == KeyPhase.DOWN -> commitSeek(state, phase)
                 key == RemoteKey.BACK && input.phase == KeyPhase.DOWN -> Transition(state.copy(phase = LongPhase.Playing))
                 else -> Transition(state)
+            }
+            LongPhase.SourceBar -> onDown(state, input) {
+                when (key) {
+                    RemoteKey.BACK -> Transition(state.copy(phase = LongPhase.Playing))
+                    RemoteKey.MENU -> Transition(state.copy(phase = LongPhase.BottomDrawer, pendingOk = false))
+                    RemoteKey.PLAY_PAUSE -> Transition(state, listOf(Effect.TogglePlayPause))
+                    RemoteKey.PLAY -> Transition(state, listOf(Effect.SetPlaying(true)))
+                    RemoteKey.PAUSE -> Transition(state, listOf(Effect.SetPlaying(false)))
+                    RemoteKey.CHANNEL_UP, RemoteKey.PREVIOUS ->
+                        Transition(state.copy(phase = LongPhase.Playing), if (input.repeat == 0) listOf(Effect.VideoStep(-1)) else emptyList())
+                    RemoteKey.CHANNEL_DOWN, RemoteKey.NEXT ->
+                        Transition(state.copy(phase = LongPhase.Playing), if (input.repeat == 0) listOf(Effect.VideoStep(+1)) else emptyList())
+                    else -> pass(state)
+                }
             }
             LongPhase.BottomDrawer -> onDown(state, input) {
                 if (key == RemoteKey.BACK || key == RemoteKey.MENU) Transition(state.copy(phase = LongPhase.Playing)) else pass(state)

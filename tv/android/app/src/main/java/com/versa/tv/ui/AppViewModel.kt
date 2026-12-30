@@ -1097,6 +1097,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     var playerInputTick by mutableIntStateOf(0)
         private set
+    private var lastLongUpDownKey: RemoteKey? = null
+    private var lastLongUpDownMs: Long = 0L
 
     fun showPlayerChrome() {
         playerInputTick++
@@ -1140,6 +1142,35 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             }
         }
         if (input.key != RemoteKey.OK) stallOkPressed = false
+        if (input.key != RemoteKey.UP && input.key != RemoteKey.DOWN) {
+            lastLongUpDownKey = null
+            lastLongUpDownMs = 0L
+        }
+        // Long VOD player: double-tap ↑/↓ switches previous/next episode; single-tap ↑/↓ reveals
+        // progress bar + bottom-left source switcher pills (with hints on bottom-right).
+        if (lp != null && !lp.live && (lp.phase == LongPhase.Playing || lp.phase == LongPhase.SourceBar) &&
+            (input.key == RemoteKey.UP || input.key == RemoteKey.DOWN)
+        ) {
+            if (input.phase == KeyPhase.DOWN && input.repeat == 0) {
+                showPlayerChrome()
+                val now = SystemClock.uptimeMillis()
+                if (lastLongUpDownKey == input.key && (now - lastLongUpDownMs) <= 450L) {
+                    lastLongUpDownKey = null
+                    lastLongUpDownMs = 0L
+                    if (lp.phase == LongPhase.SourceBar) {
+                        intent(UiIntent.CloseSourceBar)
+                    }
+                    run(Effect.VideoStep(if (input.key == RemoteKey.UP) -1 else +1))
+                } else {
+                    lastLongUpDownKey = input.key
+                    lastLongUpDownMs = now
+                    if (lp.phase == LongPhase.Playing && hasSwitchableSources()) {
+                        intent(UiIntent.OpenSourceBar)
+                    }
+                }
+            }
+            return true
+        }
         if (remote is RemoteState.LongPlayer || remote is RemoteState.ShortFeed) showPlayerChrome()
         val prevRemote = remote
         val consumed = apply(RemoteMachine.onKey(remote, input))
