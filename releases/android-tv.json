@@ -1,7 +1,7 @@
 {
-  "version": "1.3.0",
+  "version": "1.3.1",
   "tag": "tv-latest",
-  "notes": "Versa TV / 投影仪版 v1.3.0 已发布：Apple TV Liquid Glass 液态玻璃与物理动效、日出日落自动亮暗主题、自由调色与壁纸玻璃罩、全屏自定义屏保、TVBox 启动静默测速择优与详情页多源评分、抖音/红果原生播放及国内免代理 OTA 更新。",
+  "notes": "Versa TV / 投影仪版 v1.3.1 已发布：Apple TV Liquid Glass 液态玻璃与物理动效、日出日落自动亮暗主题、自由调色与壁纸玻璃罩、全屏自定义屏保、TVBox 启动静默测速择优与详情页多源评分、抖音/红果原生播放及国内免代理 OTA 更新。",
   "mirrors": [
     "https://gh-proxy.com/",
     "https://edgeone.gh-proxy.org/",
@@ -15,15 +15,15 @@
     "https://gh.dpik.top/"
   ],
   "assets": {
-    "versa-tv-1.3.0-universal.apk": {
-      "sha256": "05dbc966fc0bedb6a9e5ac9da0322d2493bca167e819caa2d49baa459b9d70b8",
-      "size": 23710772,
-      "url": "https://github.com/Liuyu0320/Versa/releases/download/tv-latest/versa-tv-1.3.0-universal.apk"
+    "versa-tv-1.3.1-universal.apk": {
+      "sha256": "639ff05aeddc74a792b3ac97a8e1fa2133b0ce4ab4aed471238d5486d8639691",
+      "size": 23715299,
+      "url": "https://github.com/Liuyu0320/Versa/releases/download/tv-latest/versa-tv-1.3.1-universal.apk"
     },
-    "versa-tv-api22-1.3.0-armeabi-v7a.apk": {
-      "sha256": "f48df18a8e94127f3348a2519fafa0c4831417bd08024a42966f721da779c2ec",
-      "size": 13634902,
-      "url": "https://github.com/Liuyu0320/Versa/releases/download/tv-latest/versa-tv-api22-1.3.0-armeabi-v7a.apk"
+    "versa-tv-api22-1.3.1-armeabi-v7a.apk": {
+      "sha256": "ed8de51afb0759076ed97ae57d4a8f41fea9b6db6a3d8f1d510f7278a8cafe84",
+      "size": 13638520,
+      "url": "https://github.com/Liuyu0320/Versa/releases/download/tv-latest/versa-tv-api22-1.3.1-armeabi-v7a.apk"
     }
   }
 }
