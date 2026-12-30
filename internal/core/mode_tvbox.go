@@ -657,15 +657,29 @@ func (t *tvboxMode) vodCard(v tvbox.Vod) MediaCard {
 }
 
 // vodCards are the items a TV can open: not a spider's login or config
-// action, which runs only on the desktop.
+// action, which runs only on the desktop. When adultTypeIDs is provided and
+// ContentRestrict is enabled, items whose TypeID belongs to an adult category
+// are also filtered out even if the upstream omitted TypeName.
 func (t *tvboxMode) vodCards(items []tvbox.Vod, site tvbox.Site) []MediaCard {
+	return t.vodCardsFiltered(items, site, nil)
+}
+
+func (t *tvboxMode) vodCardsFiltered(items []tvbox.Vod, site tvbox.Site, homeCats []tvbox.Category) []MediaCard {
 	restricted := t.contentRestricted()
+	var adultCatNames map[string]bool
+	if restricted && len(homeCats) > 0 {
+		for _, c := range homeCats {
+			if name := strings.TrimSpace(c.Name); name != "" && tvbox.IsAdultCategory(c) {
+				if adultCatNames == nil {
+					adultCatNames = map[string]bool{}
+				}
+				adultCatNames[strings.ToLower(name)] = true
+			}
+		}
+	}
 	out := make([]MediaCard, 0, len(items))
 	for _, v := range items {
 		if v.Action != "" {
-			continue
-		}
-		if restricted && tvbox.IsAdultVod(v) {
 			continue
 		}
 		if v.SiteKey == "" {
@@ -673,6 +687,9 @@ func (t *tvboxMode) vodCards(items []tvbox.Vod, site tvbox.Site) []MediaCard {
 		}
 		if v.SiteName == "" {
 			v.SiteName = site.Name
+		}
+		if restricted && (tvbox.IsAdultVod(v) || (adultCatNames != nil && adultCatNames[strings.ToLower(strings.TrimSpace(v.TypeName))])) {
+			continue
 		}
 		if v.CoverURL != "" && site.API != "" {
 			v.CoverURL = resolveSiteCoverURL(site.API, v.CoverURL)
@@ -815,7 +832,7 @@ func (t *tvboxMode) discoverFeed(ctx context.Context) (FeedPage, error) {
 			go func(idx int, site tvbox.Site) {
 				defer hwg.Done()
 				if h, err := t.home(hctx, site); err == nil && h != nil && len(h.Items) > 0 {
-					cards := t.vodCards(h.Items, site)
+					cards := t.vodCardsFiltered(h.Items, site, h.Categories)
 					// Prefer cards with valid covers and higher ratings first within each bucket.
 					sort.SliceStable(cards, func(a, b int) bool {
 						ca := cards[a].Cover != ""
@@ -876,6 +893,9 @@ func (t *tvboxMode) discoverFeed(ctx context.Context) (FeedPage, error) {
 				sh.Cursor = "disc:" + cat.ID + ":2"
 			}
 			for _, it := range items {
+				if t.contentRestricted() && tvbox.IsAdultVod(tvbox.Vod{Title: it.Title, TypeName: strings.Join(it.Genres, " ")}) {
+					continue
+				}
 				sh.Items = append(sh.Items, t.discoverCard(it))
 			}
 			shelves[i+1] = sh
@@ -1062,7 +1082,7 @@ func (t *tvboxMode) libraryFeed(ctx context.Context, q FeedQuery) (FeedPage, err
 	if folder := q.Filter.Get("folder"); folder != "" {
 		tid = folder
 	} else if tid == "" {
-		page.Items = t.vodCards(home.Items, site)
+		page.Items = t.vodCardsFiltered(home.Items, site, home.Categories)
 		return page, nil
 	}
 	pg, _ := strconv.Atoi(q.Cursor)
@@ -1081,7 +1101,7 @@ func (t *tvboxMode) libraryFeed(ctx context.Context, q FeedQuery) (FeedPage, err
 	if err != nil {
 		// Keep site/category filters visible on empty/failed category if we have home items as fallback on page 1.
 		if pg == 1 && len(home.Items) > 0 {
-			page.Items = t.vodCards(home.Items, site)
+			page.Items = t.vodCardsFiltered(home.Items, site, home.Categories)
 			return page, nil
 		}
 		return FeedPage{}, t.siteErr(site, err)
@@ -1089,7 +1109,7 @@ func (t *tvboxMode) libraryFeed(ctx context.Context, q FeedQuery) (FeedPage, err
 	if res == nil {
 		res = &tvbox.PageResult{}
 	}
-	page.Items = t.vodCards(res.Items, site)
+	page.Items = t.vodCardsFiltered(res.Items, site, home.Categories)
 	if len(res.Items) > 0 && (res.HasMore || (res.PageCount > 0 && pg < res.PageCount)) {
 		page.HasMore, page.NextCursor = true, strconv.Itoa(pg+1)
 	}

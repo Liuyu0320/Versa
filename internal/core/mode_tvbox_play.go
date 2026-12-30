@@ -136,6 +136,9 @@ func (t *tvboxMode) find(ctx context.Context, title string) (tvbox.Vod, error) {
 			}
 			v.SiteKey = tvFirst(v.SiteKey, h.SiteKey)
 			v.SiteName = tvFirst(v.SiteName, h.SiteName)
+			if t.contentRestricted() && tvbox.IsAdultVod(v) {
+				continue
+			}
 			sc := scoreTVBoxTitleMatch(title, v.Title)
 			if sc == 0 {
 				continue

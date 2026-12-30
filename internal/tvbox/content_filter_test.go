@@ -46,10 +46,15 @@ func TestAdultContentFilterPrecision(t *testing.T) {
 		{ID: "8", Name: "日本无码"},
 		{ID: "9", Name: "纪录片"},
 		{ID: "10", Name: "悬疑惊悚"},
+		{ID: "11", Name: "韩国伦理"},
+		{ID: "12", Name: "港台伦理"},
+		{ID: "13", Name: "国产福利"},
+		{ID: "14", Name: "美女热舞"},
+		{ID: "15", Name: "3D动漫"},
 	}
 	keptCats := FilterAdultCategories(cats)
-	if len(keptCats) != 6 {
-		t.Fatalf("FilterAdultCategories kept %d categories (%+v), want 6", len(keptCats), keptCats)
+	if len(keptCats) != 7 {
+		t.Fatalf("FilterAdultCategories kept %d categories (%+v), want 7", len(keptCats), keptCats)
 	}
 
 	// VOD items: adult vs normal movies/dramas.
@@ -63,10 +68,15 @@ func TestAdultContentFilterPrecision(t *testing.T) {
 		{ID: "7", Title: "普通标题", TypeName: "伦理片"},
 		{ID: "8", Title: "Hentai Special R18", TypeName: "动漫"},
 		{ID: "9", Title: "18岁的天空", TypeName: "国产剧"},
+		{ID: "10", Title: "SSIS-888 新作", TypeName: "电影"},
+		{ID: "11", Title: "FC2-PPV-1234567", TypeName: "电影"},
+		{ID: "12", Title: "MD-0123 剧情", TypeName: "电影"},
+		{ID: "13", Title: "普通标题", TypeName: "韩国伦理"},
+		{ID: "14", Title: "动物福利纪录片", TypeName: "纪录片"},
 	}
 	keptVods := FilterAdultVods(vods)
-	if len(keptVods) != 6 {
-		t.Fatalf("FilterAdultVods kept %d items (%+v), want 6", len(keptVods), keptVods)
+	if len(keptVods) != 7 {
+		t.Fatalf("FilterAdultVods kept %d items (%+v), want 7", len(keptVods), keptVods)
 	}
 
 	// Live groups & channels.

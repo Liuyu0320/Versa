@@ -1544,9 +1544,9 @@ func (a *app) tvChannelRows(c *ui.Context, row func(string, string, func())) {
 			a.tvToggleFilterAds()
 		}
 	})
-	row("片源内容限制", "开启后筛除并隐藏成人色情内容（仅色情内容）；关闭后正常展示全部片源", func() {
+	row("内容限制", "开启后筛除并隐藏成人色情内容（仅色情内容）；关闭后正常展示全部片源", func() {
 		on := t.state.ContentRestricted()
-		if ui.Switch(c.Key("tv-set-content-restrict"), &on).Label(tl("片源内容限制开关")).Changed() {
+		if ui.Switch(c.Key("tv-set-content-restrict"), &on).Label(tl("内容限制开关")).Changed() {
 			a.tvToggleContentRestrict()
 		}
 	})

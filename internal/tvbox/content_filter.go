@@ -15,31 +15,42 @@ var (
 	// TVBox sites, CMS categories, VOD titles, and IPTV playlists.
 	adultCJKSubstrings = []string{
 		"成人", "色情", "黄片", "毛片", "情色", "三级片", "三级",
-		"伦理片", "理论片", "福利片", "福利视频", "午夜福利", "午夜影院", "午夜剧场", "午夜直播",
-		"里番", "禁漫", "本子", "工口", "肉番",
-		"无码", "有码", "中文字幕av", "日本av", "国产av", "欧美av", "韩国av", "av女优", "av解说",
+		"伦理片", "理论片", "福利片", "福利视频", "午夜福利", "午夜影院", "午夜剧场", "午夜直播", "午夜片",
+		"韩国伦理", "日本伦理", "香港伦理", "港台伦理", "台湾伦理", "欧美伦理", "伦理电影", "伦理剧",
+		"国产福利", "日韩福利", "欧美福利", "美女福利", "福利电影", "福利剧", "深夜福利", "宅男福利",
+		"三级电影", "香港三级", "韩国三级", "日本三级", "港产三级", "台湾三级", "三级艳情", "艳情片", "风月片",
+		"色情电影", "情色电影", "情色片", "色情片", "成人电影", "成人视频", "成人片", "成人动漫", "成人频道",
+		"里番", "裏番", "里番动画", "禁漫", "本子", "工口", "肉番", "h动漫", "h漫", "绅士番", "禁番",
+		"无码", "有码", "中文字幕av", "日本av", "国产av", "欧美av", "韩国av", "日韩av", "av女优", "av解说",
 		"国产自拍", "偷拍自拍", "国产传媒", "国产情色", "欧美性爱", "日韩性爱",
-		"人妻熟女", "少妇人妻", "制服诱惑", "丝袜美腿", "美腿丝袜", "主播秀色", "大秀直播", "色播",
-		"色站", "涩站", "撸管", "老司机", "羞羞", "啪啪", "做爱", "性爱", "群p", "乱伦", "强奸", "迷奸", "调教", "巨乳", "波多野", "苍井空",
+		"人妻熟女", "少妇人妻", "制服诱惑", "丝袜美腿", "美腿丝袜", "主播秀色", "主播大秀", "大秀直播", "色播",
+		"美女热舞", "性感写真", "抖阴", "探花", "约炮",
+		"色站", "涩站", "撸管", "老司机", "羞羞", "啪啪", "做爱", "性爱", "群p", "乱伦", "强奸", "迷奸", "调教",
+		"捆绑调教", "sm调教", "痴汉", "凌辱", "肛交", "口交", "颜射", "潮吹", "内射", "中出",
+		"巨乳", "爆乳", "美乳", "丰乳", "波多野", "苍井空", "肉蒲团", "玉蒲团",
 		"麻豆传媒", "麻豆视频", "91制片厂", "91传媒", "天美传媒", "星空无限传媒", "果冻传媒", "精东影业", "蜜桃影像", "皇家华人", "糖心vlog", "杏吧",
-		"十八禁", "18禁", "禁片", "限制级",
+		"十八禁", "18禁", "禁片", "限制级", "r级",
 	}
 
-	// Extra category-exact or site-name-only adult terms (e.g. "伦理" / "福利" as
-	// standalone TVBox CMS category names or site labels, without affecting
-	// normal movie titles that happen to contain "福利" like "动物福利").
-	adultCategoryOrSiteExact = []string{
-		"伦理", "福利", "理论", "写真", "美女写真", "热舞写真", "诱惑", "激情", "夜色",
+	// Extra category or site-name adult terms (applied to CMS category tabs,
+	// site names, VOD TypeName, and IPTV group names — never to normal movie
+	// titles so titles like "动物福利" or "制服的诱惑" documentaries aren't falsely hit).
+	adultCategoryOrSiteTerms = []string{
+		"伦理", "福利", "理论", "写真", "热舞", "诱惑", "激情", "夜色", "午夜",
 		"日本有码", "日本无码", "中文字幕", "欧美情色", "动漫精品", "成人动漫", "国产精品",
-		"偷拍", "自拍", "熟女", "人妻", "巨乳", "丝袜", "制服", "SM", "性爱", "情色",
+		"偷拍", "自拍", "熟女", "人妻", "少妇", "巨乳", "丝袜", "制服", "情趣", "大秀",
+		"SM", "性爱", "情色", "色情", "三级", "女优", "网红主播", "美女主播", "极品美女",
 	}
 
 	// Whole-word ASCII / alphanumeric adult tokens (word-bounded so "Avatar",
 	// "Java", "Save", "Wave", "Brave", "Marvel", "Travel", "911", "1991" never match).
 	adultTokenRe = regexp.MustCompile(`(?i)(?:^|[^a-z0-9])(porn|pornhub|xvideos|xnxx|xhamster|redtube|youporn|hentai|nsfw|xxx|r18|r-18|18\+|adult|erotic|jav|javhd|javbus|javdb|fc2|uncensored|censored|camgirl|stripchat|chaturbate|brazzers|onlyfans|sex|sexy|av)(?:$|[^a-z0-9])`)
 
+	// Standard JAV & domestic adult studio catalog codes (e.g. SSIS-123, IPX-456, FC2-PPV-123456, MD-0123).
+	javCodeRe = regexp.MustCompile(`(?i)(?:^|[^a-z0-9])(ssis|ssni|snis|sone|ipx|ipzz|ipz|abp|abw|abf|midv|mide|miaa|meyd|pred|stars|sdde|sdnm|sdjs|jul|juq|jur|cawd|ebod|ebwh|hnd|hmn|dldss|fsdss|fns|fc2[-_ ]?ppv|heyzo|carib|tokyo[-_ ]?hot|1pondo|md[-_ ]?0\d|mky[-_ ]|tmw[-_ ]|xk[-_ ]?8\d|mtvq|pmc[-_ ]?0\d|jvid|swag)[-_ ]?\d{2,6}(?:$|[^a-z0-9])`)
+
 	// Explicit adult domain/path hints in site keys or API URLs.
-	adultURLRe = regexp.MustCompile(`(?i)(?:^|[./_-])(porn|xxx|hentai|nsfw|jav|18\+|r18|adult|se8|91porn|madou|huangse|fuli|lunli|avzy|sezy|hsck|lebo|senlin|didi|caoliu)(?:$|[./_-])`)
+	adultURLRe = regexp.MustCompile(`(?i)(?:^|[./_-])(porn|xxx|hentai|nsfw|jav|18\+|r18|adult|se8|91porn|91zy|155zy|madou|huangse|fuli|lunli|avzy|avdb|sezy|sebo|sewu|seku|hsck|lebo|senlin|didi|caoliu|aosika|jkun|siwa|shayu|naixiang|tangxin|xingba|lajiao)(?:$|[./_-])`)
 )
 
 func matchesAdultCore(text string) bool {
@@ -53,7 +64,7 @@ func matchesAdultCore(text string) bool {
 			return true
 		}
 	}
-	return adultTokenRe.MatchString(low)
+	return adultTokenRe.MatchString(low) || javCodeRe.MatchString(low)
 }
 
 func matchesAdultCategoryOrSite(text string) bool {
@@ -65,12 +76,9 @@ func matchesAdultCategoryOrSite(text string) bool {
 		return false
 	}
 	low := strings.ToLower(s)
-	for _, kw := range adultCategoryOrSiteExact {
+	for _, kw := range adultCategoryOrSiteTerms {
 		kwLow := strings.ToLower(kw)
-		if low == kwLow || strings.Contains(low, kwLow+"片") || strings.Contains(low, kwLow+"区") ||
-			strings.Contains(low, kwLow+"站") || strings.Contains(low, kwLow+"资源") ||
-			strings.Contains(low, kwLow+"影院") || strings.Contains(low, kwLow+"影视") ||
-			strings.Contains(low, kwLow+"直播") || strings.Contains(low, kwLow+"频道") {
+		if strings.Contains(low, kwLow) {
 			return true
 		}
 	}
@@ -94,12 +102,18 @@ func IsAdultCategory(cat Category) bool {
 }
 
 // IsAdultVod reports whether a VOD item is adult/pornographic based on its
-// category label (TypeName) or title.
+// category label (TypeName), site metadata, title, or remarks.
 func IsAdultVod(v Vod) bool {
-	if matchesAdultCategoryOrSite(v.TypeName) {
+	if matchesAdultCategoryOrSite(v.TypeName) || matchesAdultCategoryOrSite(v.SiteName) {
 		return true
 	}
-	return matchesAdultCore(v.Title)
+	if adultURLRe.MatchString(v.SiteKey) {
+		return true
+	}
+	if matchesAdultCore(v.Title) || matchesAdultCore(v.Remarks) {
+		return true
+	}
+	return false
 }
 
 // IsAdultLiveGroup reports whether an IPTV live group name is adult/pornographic.

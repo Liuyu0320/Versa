@@ -773,6 +773,13 @@ func (c *Core) applySettings(patch []byte) (Settings, error) {
 			}
 		}
 	}
+	if old.ContentRestrict != cur.ContentRestrict {
+		if l := c.modes[ModeTVBox]; l != nil {
+			if a := l.loaded(); a != nil {
+				a.Trim()
+			}
+		}
+	}
 	return cur, nil
 }
 

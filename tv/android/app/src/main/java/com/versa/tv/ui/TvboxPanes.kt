@@ -252,7 +252,7 @@ private fun SourcesOverviewPane(vm: AppViewModel, data: TvboxSources, embeddedIn
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 ToggleSettingCard(
-                    label = "片源内容限制",
+                    label = "内容限制",
                     checked = st.contentRestrict,
                     statusText = if (st.contentRestrict) "过滤成人" else "全部展示",
                     onToggle = {
