@@ -96,6 +96,7 @@ if [[ ${#missing[@]} -gt 0 ]]; then
 fi
 
 cd "$APP"
+chmod +x ./gradlew 2>/dev/null || true
 tasks=()
 [[ $RUN_TESTS -eq 1 ]] && tasks+=(testDebugUnitTest)
 if [[ $VARIANT == release ]]; then tasks+=(assembleRelease); else tasks+=(assembleDebug); fi

@@ -118,7 +118,7 @@ fun formatScreensaverSize(bytes: Long): String = when {
 }
 
 private const val SCREENSAVER_RELEASE_BASE =
-    "https://github.com/Liuyu0320/Versa/releases/download/screensaver-assets-v1/"
+    "https://github.com/Liuyu0320/Versa-Assets/releases/download/screensaver-assets-v1/"
 
 private val SCREENSAVER_MIRRORS = listOf(
     "https://gh-proxy.com/",
@@ -160,7 +160,7 @@ data class BuiltinScreensaverAsset(
 
 /**
  * Curated 5 HD images + 6 videos (both 1080p TV edition and Original quality) hosted on
- * Liuyu0320/Versa GitHub Releases (screensaver-assets-v1) with China mirror fallback.
+ * Liuyu0320/Versa-Assets GitHub Releases (screensaver-assets-v1) with China mirror fallback.
  */
 val BUILTIN_SCREENSAVER_ASSETS: List<BuiltinScreensaverAsset> = listOf(
     BuiltinScreensaverAsset(

@@ -154,7 +154,7 @@ jobs:
         run: |
           set -o pipefail
           BUILD_VARIANT="${{ steps.meta.outputs.variant }}"
-          chmod +x scripts/build-android-tv-core.sh scripts/build-android-tv.sh
+          chmod +x scripts/build-android-tv-core.sh scripts/build-android-tv.sh tv/android/gradlew
           if ! ./scripts/build-android-tv.sh --test --version "$VERSA_VERSION" --out-dir "$GITHUB_WORKSPACE/dist-tv" "$BUILD_VARIANT" 2>&1 | tee "$GITHUB_WORKSPACE/build-tv.log"; then
             grep -E 'e: |ERROR|FAILURE|Exception|FAILED|missing|not found|exit status' "$GITHUB_WORKSPACE/build-tv.log" | tail -n 25 | while IFS= read -r line; do
               echo "::error::$line"
@@ -267,6 +267,18 @@ jobs:
               --title "Versa TV / 投影仪版 v${VERSA_VERSION}" \
               --notes "$NOTES" \
               --prerelease
+          fi
+
+          # Also attach the latest TV / projector APKs to the repository's Latest official Release
+          # so visitors clicking GitHub's "Releases -> Latest" immediately see Desktop, Mobile & TV downloads.
+          LATEST_TAG="$(gh release list --exclude-pre-releases --limit 1 --json tagName -q '.[0].tagName' || true)"
+          if [[ -n "$LATEST_TAG" && "$LATEST_TAG" != "$TAG" ]]; then
+            for old in $(gh release view "$LATEST_TAG" --json assets -q '.assets[].name' | grep -E '^versa-tv(-api22)?-.*\.apk$' || true); do
+              if [[ "$old" != "versa-tv-${VERSA_VERSION}-"* && "$old" != "versa-tv-api22-${VERSA_VERSION}-"* ]]; then
+                gh release delete-asset "$LATEST_TAG" "$old" -y || true
+              fi
+            done
+            gh release upload "$LATEST_TAG" dist-tv/*.apk --clobber
           fi
 
           python3 - "$GITHUB_WORKSPACE/dist-tv" "$VERSA_VERSION" "$TAG" "$GITHUB_WORKSPACE/releases/android-tv.json" <<'PY'

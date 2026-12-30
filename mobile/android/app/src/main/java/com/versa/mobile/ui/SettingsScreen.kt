@@ -873,15 +873,15 @@ private fun UpdateStatusCard(vm: MobileViewModel, u: UpdateUi, release: TvUpdate
                 is UpdateUi.Failed -> Text(u.message, style = MaterialTheme.typography.bodySmall, color = VersaColors.danger)
                 else -> Unit
             }
-            val (btnText, action) = when (u) {
-                is UpdateUi.Downloading -> "取消下载" to vm::cancelUpdate
+            val (btnText, action): Pair<String, () -> Unit> = when (u) {
+                is UpdateUi.Downloading -> "取消下载" to { vm.cancelUpdate() }
                 is UpdateUi.Ready -> when {
-                    u.needsPermission -> "前往开启权限" to vm::allowInstalls
+                    u.needsPermission -> "前往开启权限" to { vm.allowInstalls() }
                     u.installing -> "准备安装中…" to {}
-                    else -> "立即安装" to vm::installUpdate
+                    else -> "立即安装" to { vm.installUpdate() }
                 }
-                is UpdateUi.Failed -> "重试下载" to vm::downloadUpdate
-                else -> "下载并安装更新" to vm::downloadUpdate
+                is UpdateUi.Failed -> "重试下载" to { vm.downloadUpdate() }
+                else -> "下载并安装更新" to { vm.downloadUpdate() }
             }
             Button(
                 onClick = action,
