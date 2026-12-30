@@ -259,7 +259,7 @@ fun Rail(
                                 label = shortChannelLabel(tab.title),
                                 fullLabel = tab.title,
                                 selected = isSelected,
-                                showFlowlight = !dockFlowing,
+                                showFlowlight = false,
                                 modifier = itemMod,
                                 onFocusChange = { f ->
                                     if (f) {
@@ -307,7 +307,12 @@ fun Rail(
                 Box(
                     Modifier
                         .fillMaxSize()
-                        .liquidGlass(shape = CircleShape, isLight = display.isLight, focused = qrFocused),
+                        .liquidGlass(
+                            shape = CircleShape,
+                            isLight = display.isLight,
+                            focused = qrFocused,
+                            tint = if (qrFocused) LocalAccent.current else Color.Unspecified,
+                        ),
                     contentAlignment = Alignment.Center,
                 ) {
                     Image(

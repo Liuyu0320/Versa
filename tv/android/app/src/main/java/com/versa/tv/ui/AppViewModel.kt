@@ -1060,19 +1060,34 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     bridge = NativeReverseBridge(app, c, viewModelScope).also { it.start() }
                     core = CoreUi.Ready
                     launch { c.events(onConnected = { viewModelScope.launch { refreshCompanion() } }).collect(::onEvent) }
-                    settings = runCatching { c.settings() }.getOrDefault(TvSettings())
-                    loadModes()
-                    launch {
-                        loadPresets()
-                        autoImportDefaultSourcesIfNeeded()
-                        autoBenchmarkAndSelectBestSource(silent = true)
-                    }
+                    // Fetch settings & modes in parallel, then immediately open the initial feed
+                    // (which hits the instant Go SWR disk snapshot + Coil disk cache in <50ms!).
+                    val settingsJob = async { runCatching { c.settings() }.getOrDefault(TvSettings()) }
+                    val modesJob = async { loadModes() }
+                    settings = settingsJob.await()
+                    modesJob.await()
                     val lastModeId = modePreferences.all["lastMode"] as? String
                     selectMode(startupMode(lastModeId, settings.defaultMode, modes, settings.hiddenModes.toSet()))
-                    refreshHistory()
-                    launch { refreshCompanion() }
-                    launch { checkUpdate(silent = true) }
-                    refreshRemoteUrl()
+                    // Defer non-critical background housekeeping so first-screen posters render at full speed.
+                    launch {
+                        refreshHistory()
+                        refreshCompanion()
+                        refreshRemoteUrl()
+                    }
+                    launch {
+                        delay(1500L)
+                        checkUpdate(silent = true)
+                    }
+                    launch {
+                        delay(4500L)
+                        loadPresets()
+                        autoImportDefaultSourcesIfNeeded()
+                        val lastBenchMs = modePreferences.getLong("lastSourceBenchMs", 0L)
+                        if (System.currentTimeMillis() - lastBenchMs > 6L * 3600_000L) {
+                            autoBenchmarkAndSelectBestSource(silent = true)
+                            modePreferences.edit().putLong("lastSourceBenchMs", System.currentTimeMillis()).apply()
+                        }
+                    }
                 }
             }
         }

@@ -68,8 +68,11 @@ type tvboxMode struct {
 	sessions map[string]tvboxSession // by play session id, for Report
 	lives    []tvboxLive             // live playlists added on the TV
 
-	siteHealth   map[string]tvboxSiteHealth // per-site reachability + quality score
-	probedCfgKey string                     // cfgKey whose background site probe already ran
+	siteHealth           map[string]tvboxSiteHealth // per-site reachability + quality score
+	probedCfgKey         string                     // cfgKey whose background site probe already ran
+	diskHealthCfgKey     string
+	diskHealthAt         time.Time
+	bgDiscoverRefreshing bool
 }
 
 type tvboxSiteHealth struct {
@@ -120,6 +123,7 @@ func newTVBoxMode(e *env) (adapter, error) {
 		siteHealth:  map[string]tvboxSiteHealth{},
 	}
 	svc.ConfigureCompanion(t.noEngineDir, "", t.store.LoadState().CompanionURL)
+	t.loadDiskSiteHealth()
 	return t, nil
 }
 
@@ -291,8 +295,10 @@ func (t *tvboxMode) setConfig(key string, cfg *tvbox.LoadedConfig) {
 	t.homes = map[string]tvboxHome{}
 	t.details = map[string]tvboxDetail{}
 	t.liveData = map[string]tvboxLiveData{}
-	t.siteHealth = map[string]tvboxSiteHealth{}
-	t.probedCfgKey = ""
+	if t.diskHealthCfgKey != key {
+		t.siteHealth = map[string]tvboxSiteHealth{}
+		t.probedCfgKey = ""
+	}
 	t.mu.Unlock()
 	t.startSiteProbe(key, cfg)
 }
@@ -304,6 +310,9 @@ func (t *tvboxMode) startSiteProbe(cfgKey string, cfg *tvbox.LoadedConfig) {
 	if cfg == nil || len(cfg.Sites) == 0 {
 		return
 	}
+	if t.hasFreshDiskSiteHealth(cfgKey) {
+		return
+	}
 	t.mu.Lock()
 	if t.probedCfgKey == cfgKey {
 		t.mu.Unlock()
@@ -312,34 +321,48 @@ func (t *tvboxMode) startSiteProbe(cfgKey string, cfg *tvbox.LoadedConfig) {
 	t.probedCfgKey = cfgKey
 	t.mu.Unlock()
 
+	go func() {
+		// Give initial Discover feed & first-row posters full bandwidth before background site probing.
+		time.Sleep(3500 * time.Millisecond)
+		t.runSiteProbeSync(context.Background(), cfgKey, cfg)
+	}()
+}
+
+func (t *tvboxMode) runSiteProbeSync(ctx context.Context, cfgKey string, cfg *tvbox.LoadedConfig) {
+	if cfg == nil || len(cfg.Sites) == 0 {
+		return
+	}
 	sites := tvboxSites(cfg)
 	if t.contentRestricted() {
 		sites = tvbox.FilterAdultSites(sites)
 	}
-	go func() {
-		// Give initial Discover feed & first-row posters full bandwidth before background site probing.
-		time.Sleep(1500 * time.Millisecond)
-		sem := make(chan struct{}, 6)
-		var wg sync.WaitGroup
-		for _, s := range sites {
-			if s.Hide != 0 || s.Type == tvbox.SiteSpider {
-				continue
-			}
-			wg.Add(1)
-			go func(site tvbox.Site) {
-				defer wg.Done()
-				sem <- struct{}{}
-				defer func() { <-sem }()
-				pctx, cancel := context.WithTimeout(context.Background(), 4500*time.Millisecond)
-				t0 := time.Now()
-				res, err := t.home(pctx, site)
-				elapsed := time.Since(t0).Milliseconds()
-				cancel()
-				t.recordSiteHealth(site.Key, res, err, elapsed)
-			}(s)
+	sem := make(chan struct{}, 6)
+	var wg sync.WaitGroup
+	for _, s := range sites {
+		if s.Hide != 0 || s.Type == tvbox.SiteSpider {
+			continue
 		}
-		wg.Wait()
-	}()
+		wg.Add(1)
+		go func(site tvbox.Site) {
+			defer wg.Done()
+			select {
+			case sem <- struct{}{}:
+			case <-ctx.Done():
+				return
+			}
+			defer func() { <-sem }()
+			pctx, cancel := context.WithTimeout(ctx, 4500*time.Millisecond)
+			t0 := time.Now()
+			res, err := t.home(pctx, site)
+			elapsed := time.Since(t0).Milliseconds()
+			cancel()
+			t.recordSiteHealth(site.Key, res, err, elapsed)
+		}(s)
+	}
+	wg.Wait()
+	if ctx.Err() == nil {
+		t.saveDiskSiteHealth(cfgKey)
+	}
 }
 
 func (t *tvboxMode) recordSiteHealth(siteKey string, res *tvbox.HomeResult, err error, latencyMs int64) {
@@ -748,11 +771,14 @@ func (t *tvboxMode) Feed(ctx context.Context, q FeedQuery) (FeedPage, error) {
 	case "", "discover":
 		if q.Filter.Get("refresh") == "1" {
 			t.clearDiscoverCache()
+			t.clearDiskDiscoverSnapshot()
 		}
-		if q.Cursor != "" {
+		if q.Filter.Get("prewarm") == "1" {
+			p, err = t.prewarmDiscover(ctx)
+		} else if q.Cursor != "" {
 			p, err = t.discoverPage(ctx, q.Cursor)
 		} else {
-			p, err = t.discoverFeed(ctx)
+			p, err = t.discoverFeed(ctx, q.Filter.Get("refresh") == "1")
 		}
 	case "library":
 		p, err = t.libraryFeed(ctx, q)
@@ -789,10 +815,66 @@ func filledPage(p FeedPage) FeedPage {
 	return p
 }
 
-// discoverFeed is 发现: what was being watched, the active site's
-// recommendations, and the Douban (or TMDB) shelves, fetched together.
-// A shelf that fails is left out.
-func (t *tvboxMode) discoverFeed(ctx context.Context) (FeedPage, error) {
+// prewarmDiscover is invoked by TV boot-time background prewarming:
+// it loads the subscription config, synchronously benchmarks sites and persists
+// site health scores, then builds and persists a fresh Discover homepage snapshot.
+func (t *tvboxMode) prewarmDiscover(ctx context.Context) (FeedPage, error) {
+	if cfg, err := t.config(ctx); err == nil && cfg != nil {
+		t.mu.Lock()
+		key := t.cfgKey
+		t.probedCfgKey = key
+		t.mu.Unlock()
+		pctx, cancel := context.WithTimeout(ctx, 18*time.Second)
+		t.runSiteProbeSync(pctx, key, cfg)
+		cancel()
+	}
+	t.clearDiscoverCache()
+	return t.discoverFeed(ctx, true)
+}
+
+func (t *tvboxMode) refreshDiscoverInBackground() {
+	t.mu.Lock()
+	if t.bgDiscoverRefreshing {
+		t.mu.Unlock()
+		return
+	}
+	t.bgDiscoverRefreshing = true
+	t.mu.Unlock()
+	go func() {
+		defer func() {
+			t.mu.Lock()
+			t.bgDiscoverRefreshing = false
+			t.mu.Unlock()
+		}()
+		time.Sleep(1200 * time.Millisecond)
+		ctx, cancel := context.WithTimeout(context.Background(), 12*time.Second)
+		defer cancel()
+		_, _ = t.discoverFeedLive(ctx)
+	}()
+}
+
+// discoverFeed is 发现: returns an instant disk-cached SWR snapshot when available
+// (warmed at TV boot or previous launch) while silently refreshing in the background.
+func (t *tvboxMode) discoverFeed(ctx context.Context, forceRefresh bool) (FeedPage, error) {
+	if !forceRefresh {
+		if cachedShelves, ok := t.loadDiskDiscoverSnapshot(); ok {
+			var page FeedPage
+			if hist := t.store.History(); len(hist) > 0 {
+				sh := Shelf{ID: "history", Title: "继续观看", Aspect: Aspect2x3}
+				for _, h := range hist[:min(len(hist), 20)] {
+					sh.Items = append(sh.Items, historyCard(t, h))
+				}
+				page.Shelves = append(page.Shelves, sh)
+			}
+			page.Shelves = append(page.Shelves, cachedShelves...)
+			t.refreshDiscoverInBackground()
+			return page, nil
+		}
+	}
+	return t.discoverFeedLive(ctx)
+}
+
+func (t *tvboxMode) discoverFeedLive(ctx context.Context) (FeedPage, error) {
 	var page FeedPage
 	if hist := t.store.History(); len(hist) > 0 {
 		sh := Shelf{ID: "history", Title: "继续观看", Aspect: Aspect2x3}
@@ -921,6 +1003,7 @@ func (t *tvboxMode) discoverFeed(ctx context.Context) (FeedPage, error) {
 			page.Shelves = append(page.Shelves, sh)
 		}
 	}
+	t.saveDiskDiscoverSnapshot(page.Shelves)
 	return page, nil
 }
 

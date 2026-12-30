@@ -19,6 +19,10 @@ sealed interface CoreStart {
 
 /** Starts and stops the Go core through [CoreBridge]; both calls are idempotent on the Go side. */
 object CoreRuntime {
+    /** True while [com.versa.tv.MainActivity] is in the foreground so boot prewarm won't stop the active core. */
+    @Volatile
+    var foregroundActive: Boolean = false
+
     /**
      * A native crash while starting kills the process before any catch runs (#224). [start] notes the
      * step it is in in this file and deletes it once the start returns, so a file left behind means the

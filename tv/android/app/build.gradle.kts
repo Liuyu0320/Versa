@@ -23,7 +23,7 @@ if (api22) {
 
 val versaVersion = providers.gradleProperty("versaVersion")
     .orElse(providers.environmentVariable("VERSA_VERSION"))
-    .getOrElse("1.3.2")
+    .getOrElse("1.3.3")
     .removePrefix("v")
 
 val parsedVersion = Regex("^(\\d+)\\.(\\d+)\\.(\\d+)").find(versaVersion)

@@ -436,7 +436,7 @@ private fun SettingsMainPane(vm: AppViewModel) {
                                 },
                             shape = RoundedCornerShape(18.dp),
                             focusScale = 1.0f,
-                            showFlowlight = !dockFlowing,
+                            showFlowlight = false,
                             container = Color.Transparent,
                             focusedContainer = Color.Transparent,
                         ) {

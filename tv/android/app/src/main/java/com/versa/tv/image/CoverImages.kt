@@ -13,11 +13,14 @@ import coil3.disk.DiskCache
 import coil3.fetch.SourceFetchResult
 import coil3.memory.MemoryCache
 import coil3.network.okhttp.OkHttpNetworkFetcherFactory
+import coil3.intercept.Interceptor
+import coil3.request.ImageResult
 import coil3.request.Options
 import coil3.request.crossfade
 import coil3.size.pxOrElse
 import com.versa.tv.core.CoreClient
 import java.nio.ByteBuffer
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okio.BufferedSource
 import okio.Path.Companion.toOkioPath
 
@@ -52,6 +55,7 @@ object CoverImages {
         val decodeDispatcher = kotlinx.coroutines.Dispatchers.IO.limitedParallelism(3)
         return ImageLoader.Builder(context)
             .components {
+                add(StableCoverCacheKeyInterceptor())
                 if (Build.VERSION.SDK_INT >= 28) add(HeifDecoder.Factory())
                 add(OkHttpNetworkFetcherFactory(callFactory = { http }))
             }
@@ -72,6 +76,29 @@ object CoverImages {
         "image/heic,image/heif,image/webp,image/jpeg,image/png,*/*;q=0.5"
     } else {
         "image/webp,image/jpeg,image/png;q=0.9"
+    }
+}
+
+/**
+ * Strips the core's ephemeral loopback port & Bearer token from `/api/v1/image?url=...`
+ * when computing Coil's memory/disk cache keys so posters pre-warmed at TV boot or cached
+ * in a previous session hit disk instantly on cold start.
+ */
+private class StableCoverCacheKeyInterceptor : Interceptor {
+    override suspend fun intercept(chain: Interceptor.Chain): ImageResult {
+        val req = chain.request
+        val data = req.data as? String
+        if (data != null && req.diskCacheKey == null && data.contains("/api/v1/image?")) {
+            val raw = data.toHttpUrlOrNull()?.queryParameter("url")?.takeIf { it.isNotBlank() }
+            if (raw != null) {
+                val updated = req.newBuilder()
+                    .diskCacheKey("cover:$raw")
+                    .memoryCacheKey("cover:$raw")
+                    .build()
+                return chain.withRequest(updated).proceed()
+            }
+        }
+        return chain.proceed()
     }
 }
 

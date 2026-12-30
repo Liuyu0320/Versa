@@ -20,6 +20,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.lifecycle.lifecycleScope
+import com.versa.tv.core.CoreRuntime
 import com.versa.tv.remote.KeyInput
 import com.versa.tv.remote.KeyPhase
 import com.versa.tv.remote.KeyRepeatFilter
@@ -165,6 +166,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
+        CoreRuntime.foregroundActive = true
         vm.onStart()
     }
 
@@ -174,6 +176,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onStop() {
+        CoreRuntime.foregroundActive = false
         // Free MediaCodec at once: TV SoCs only have one or two hardware decoders.
         vm.onStop()
         super.onStop()

@@ -118,7 +118,12 @@ fun CinemaTopBar(
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .liquidGlass(shape = CircleShape, isLight = display.isLight, focused = backFocused),
+                        .liquidGlass(
+                            shape = CircleShape,
+                            isLight = display.isLight,
+                            focused = backFocused,
+                            tint = if (backFocused) accent else Color.Unspecified,
+                        ),
                     contentAlignment = Alignment.Center,
                 ) {
                     Image(
@@ -144,7 +149,7 @@ fun CinemaTopBar(
                             shape = RoundedCornerShape(50),
                             isLight = display.isLight,
                             focused = searchFocused,
-                            tint = Color.Unspecified,
+                            tint = if (searchFocused) accent else Color.Unspecified,
                         )
                         .padding(start = 16.dp, end = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -223,7 +228,7 @@ fun CinemaTopBar(
                                 shape = RoundedCornerShape(50),
                                 isLight = display.isLight,
                                 focused = searchFocused,
-                                tint = Color.Unspecified,
+                                tint = if (searchFocused) accent else Color.Unspecified,
                             )
                             .padding(end = 16.dp),
                         contentAlignment = Alignment.CenterEnd,
