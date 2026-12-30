@@ -16,13 +16,13 @@
   ],
   "assets": {
     "versa-tv-1.3.0-universal.apk": {
-      "sha256": "6ffa00e8588ea0bc7e1cee9759f255c21b2b4997b029aa53b20502acdf4ad2eb",
-      "size": 23700552,
+      "sha256": "0e528ff49838491dadb688a9522775a2cb4221b57678c4b45ea21de1675c8b17",
+      "size": 23702571,
       "url": "https://github.com/Liuyu0320/Versa/releases/download/tv-latest/versa-tv-1.3.0-universal.apk"
     },
     "versa-tv-api22-1.3.0-armeabi-v7a.apk": {
-      "sha256": "0db3c8b5302f6550002739b3bbeeb8b5ec2b0438a535de72119e799e4d2484ca",
-      "size": 13623380,
+      "sha256": "f5f4abdddc0d2cb173c3cb4a96a3f14374f5dd7f2f72dc9c981682e35f0fff97",
+      "size": 13624108,
       "url": "https://github.com/Liuyu0320/Versa/releases/download/tv-latest/versa-tv-api22-1.3.0-armeabi-v7a.apk"
     }
   }
