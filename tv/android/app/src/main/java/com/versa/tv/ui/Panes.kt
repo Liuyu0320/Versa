@@ -149,6 +149,8 @@ fun HistoryPane(vm: AppViewModel) {
             is Load.Ready -> if (h.value.isEmpty()) {
                 StatusMessage("还没有观看记录")
             } else {
+                val railFocus = LocalActiveRailFocus.current
+                val topBarFocus = LocalTopBarFocus.current
                 BoxWithConstraints(Modifier.fillMaxSize()) {
                     val columns = if (isTv) 4 else tabletColumns(maxWidth - 12.dp, cardWidth(Aspect.LANDSCAPE), 16.dp)
                     CompositionLocalProvider(LocalBringIntoViewSpec provides PivotSpec(0.4f)) {
@@ -160,8 +162,12 @@ fun HistoryPane(vm: AppViewModel) {
                             horizontalArrangement = Arrangement.spacedBy(16.dp),
                             verticalArrangement = Arrangement.spacedBy(18.dp),
                         ) {
-                            itemsIndexed(deduped, key = { _, c -> "${c.source.id}:${c.id}" }) { _, card ->
+                            itemsIndexed(deduped, key = { _, c -> "${c.source.id}:${c.id}" }) { i, card ->
                                 val focusKey = "history/${card.source.id}/${card.id}"
+                                val isTopRow = i < columns
+                                val isLeftEdge = i % columns == 0
+                                val isRightEdge = (i % columns == columns - 1) || (i == deduped.lastIndex)
+                                val isBottomRow = i >= deduped.size - columns
                                 MediaCardView(
                                     card.copy(badge = card.badge.ifEmpty { vm.modeInfo(card.source).label }),
                                     Aspect.LANDSCAPE,
@@ -171,6 +177,12 @@ fun HistoryPane(vm: AppViewModel) {
                                     onFocused = { vm.onCardFocused(card, focusKey) },
                                     restoreFocus = vm.restoreFocusKey == focusKey,
                                     onRestored = { vm.restoreFocusKey = null },
+                                    modifier = Modifier.focusProperties {
+                                        if (isTopRow && topBarFocus != null) up = topBarFocus
+                                        if (isLeftEdge && railFocus != null) left = railFocus
+                                        if (isRightEdge) right = FocusRequester.Cancel
+                                        if (isBottomRow) down = FocusRequester.Cancel
+                                    },
                                 )
                             }
                         }

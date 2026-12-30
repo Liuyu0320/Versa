@@ -381,12 +381,16 @@ private fun ShelvesFeed(vm: AppViewModel, key: String, page: FeedPage) {
             )
         }
         val listState = rememberLazyListState()
-        CompositionLocalProvider(LocalBringIntoViewSpec provides ColumnPivot) {
+        val shelfPivot = if (cinemaShowcase) PivotSpec(0.0f) else ColumnPivot
+        CompositionLocalProvider(LocalBringIntoViewSpec provides shelfPivot) {
             LazyColumn(
                 state = listState,
-                modifier = Modifier.fillMaxSize().focusRestorer().verticalFadingEdge(listState, 16.dp),
-                contentPadding = PaddingValues(top = if (cinemaShowcase) 6.dp else 14.dp, bottom = if (isTv) 100.dp else 20.dp),
-                verticalArrangement = Arrangement.spacedBy(if (cinemaShowcase) 22.dp else 18.dp),
+                modifier = Modifier
+                    .fillMaxSize()
+                    .focusRestorer()
+                    .then(if (cinemaShowcase) Modifier else Modifier.verticalFadingEdge(listState, 16.dp)),
+                contentPadding = if (cinemaShowcase) PaddingValues(0.dp) else PaddingValues(top = 14.dp, bottom = if (isTv) 100.dp else 20.dp),
+                verticalArrangement = Arrangement.spacedBy(if (cinemaShowcase) 0.dp else 18.dp),
             ) {
                 itemsIndexed(shelves, key = { i, s -> "${s.id}#$i" }) { row, shelf ->
                     ShelfRow(
@@ -396,6 +400,7 @@ private fun ShelvesFeed(vm: AppViewModel, key: String, page: FeedPage) {
                         first = row == 0,
                         last = row == shelves.lastIndex,
                         compactPoster = cinemaShowcase,
+                        modifier = if (cinemaShowcase) Modifier.fillParentMaxHeight() else Modifier,
                     )
                 }
             }
@@ -412,14 +417,15 @@ private fun ShelfRow(
     first: Boolean,
     last: Boolean = false,
     compactPoster: Boolean = false,
+    modifier: Modifier = Modifier,
 ) {
     val aspect = if (vm.mode.vertical && shelf.aspect == Aspect.LANDSCAPE) Aspect.VERTICAL else shelf.aspect
     val cardW = if (compactPoster && aspect == Aspect.POSTER) 114.dp else cardWidth(aspect)
     val rowState = rememberLazyListState()
     val railFocus = LocalActiveRailFocus.current
     val topBarFocus = LocalTopBarFocus.current
-    Column {
-        SectionTitle(shelf.title, modifier = Modifier.padding(start = 14.dp, end = 14.dp, top = 2.dp))
+    Column(modifier = modifier, verticalArrangement = Arrangement.Top) {
+        SectionTitle(shelf.title, modifier = Modifier.padding(start = 14.dp, end = 14.dp, top = if (compactPoster) 4.dp else 2.dp))
         CompositionLocalProvider(LocalBringIntoViewSpec provides RowPivot) {
             LazyRow(
                 state = rowState,

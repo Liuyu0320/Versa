@@ -43,10 +43,14 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
@@ -551,14 +555,22 @@ fun DiskPane(vm: AppViewModel) {
             is Load.Ready -> if (e.value.isEmpty()) {
                 StatusMessage("空文件夹")
             } else {
+                val railFocus = LocalActiveRailFocus.current
+                val topBarFocus = LocalTopBarFocus.current
                 CompositionLocalProvider(LocalBringIntoViewSpec provides PivotSpec(0.4f)) {
                     LazyColumn(Modifier.fillMaxSize().focusRestorer(), verticalArrangement = Arrangement.spacedBy(6.dp), contentPadding = PaddingValues(top = 12.dp, bottom = 120.dp, end = 120.dp)) {
-                        itemsIndexed(e.value, key = { i, entry -> "${entry.path}#$i" }) { _, entry ->
+                        itemsIndexed(e.value, key = { i, entry -> "${entry.path}#$i" }) { i, entry ->
                             ListRow(
                                 if (entry.isDir) "📁" else if (entry.isVideo) "🎬" else "📄",
                                 entry.name,
                                 if (entry.isDir) "" else formatSize(entry.size),
                                 enabled = entry.isDir || entry.isVideo,
+                                modifier = Modifier.focusProperties {
+                                    if (railFocus != null) left = railFocus
+                                    right = FocusRequester.Cancel
+                                    if (i == 0 && topBarFocus != null) up = topBarFocus
+                                    if (i == e.value.lastIndex) down = FocusRequester.Cancel
+                                },
                             ) { vm.diskEnter(entry) }
                         }
                     }
@@ -569,9 +581,9 @@ fun DiskPane(vm: AppViewModel) {
 }
 
 @Composable
-private fun ListRow(icon: String, title: String, meta: String, enabled: Boolean = true, onClick: () -> Unit) {
+private fun ListRow(icon: String, title: String, meta: String, enabled: Boolean = true, modifier: Modifier = Modifier, onClick: () -> Unit) {
     val display = LocalTvDisplay.current
-    TvSurface(onClick = { if (enabled) onClick() }, modifier = Modifier.fillMaxWidth().height(50.dp), shape = RoundedCornerShape(10.dp)) {
+    TvSurface(onClick = { if (enabled) onClick() }, modifier = modifier.fillMaxWidth().height(50.dp), shape = RoundedCornerShape(10.dp)) {
         Row(Modifier.fillMaxSize().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(icon, style = MaterialTheme.typography.bodyLarge)
             Spacer(Modifier.width(12.dp))
@@ -614,13 +626,46 @@ fun LivePane(vm: AppViewModel) {
                 }
                 return
             }
+            val railFocus = LocalActiveRailFocus.current
+            val topBarFocus = LocalTopBarFocus.current
+            val groupColFocus = remember { FocusRequester() }
+            val channelGridFocus = remember { FocusRequester() }
             Row(Modifier.fillMaxSize().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(20.dp)) {
-                LazyColumn(Modifier.width(170.dp).fillMaxHeight().focusRestorer(), verticalArrangement = Arrangement.spacedBy(6.dp), contentPadding = PaddingValues(4.dp)) {
+                LazyColumn(
+                    Modifier
+                        .width(170.dp)
+                        .fillMaxHeight()
+                        .focusRequester(groupColFocus)
+                        .focusRestorer(),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                    contentPadding = PaddingValues(4.dp),
+                ) {
                     itemsIndexed(groups, key = { i, it -> "${it.name}#$i" }) { i, grp ->
-                        PillButton("${grp.name} ${grp.channels.size}", { selected = i }, Modifier.fillMaxWidth(), selected = i == groupIndex, onFocus = { if (it) selected = i })
+                        PillButton(
+                            text = "${grp.name} ${grp.channels.size}",
+                            onClick = { selected = i },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .focusProperties {
+                                    if (railFocus != null) left = railFocus
+                                    right = channelGridFocus
+                                    if (i == 0 && topBarFocus != null) up = topBarFocus
+                                    if (i == groups.lastIndex) down = FocusRequester.Cancel
+                                },
+                            selected = i == groupIndex,
+                            onFocus = { if (it) selected = i },
+                        )
                     }
                 }
-                LiveChannelGrid(vm, groups, groupIndex, Modifier.weight(1f).fillMaxHeight())
+                LiveChannelGrid(
+                    vm = vm,
+                    groups = groups,
+                    group = groupIndex,
+                    modifier = Modifier.weight(1f).fillMaxHeight(),
+                    gridFocus = channelGridFocus,
+                    leftTarget = groupColFocus,
+                    upTarget = topBarFocus,
+                )
             }
         }
     }
@@ -628,22 +673,43 @@ fun LivePane(vm: AppViewModel) {
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun LiveChannelGrid(vm: AppViewModel, groups: List<LiveGroup>, group: Int, modifier: Modifier) {
+private fun LiveChannelGrid(
+    vm: AppViewModel,
+    groups: List<LiveGroup>,
+    group: Int,
+    modifier: Modifier,
+    gridFocus: FocusRequester = remember { FocusRequester() },
+    leftTarget: FocusRequester? = null,
+    upTarget: FocusRequester? = null,
+) {
     val isTv = LocalIsTv.current
     BoxWithConstraints(modifier) {
         val columns = if (isTv) 3 else tabletColumns(maxWidth - 8.dp, 164.dp, 12.dp)
+        val channels = groups[group].channels
         CompositionLocalProvider(LocalBringIntoViewSpec provides PivotSpec(0.4f)) {
             LazyVerticalGrid(
                 GridCells.Fixed(columns),
-                Modifier.fillMaxSize().focusRestorer(),
+                Modifier.fillMaxSize().focusRequester(gridFocus).focusRestorer(),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
                 contentPadding = PaddingValues(start = 4.dp, end = 4.dp, top = 4.dp, bottom = if (isTv) 120.dp else 20.dp),
             ) {
-                itemsIndexed(groups[group].channels, key = { i, channel -> "${channel.id}#$i" }) { i, channel ->
+                itemsIndexed(channels, key = { i, channel -> "${channel.id}#$i" }) { i, channel ->
+                    val isTopRow = i < columns
+                    val isLeftEdge = i % columns == 0
+                    val isRightEdge = (i % columns == columns - 1) || (i == channels.lastIndex)
+                    val isBottomRow = i >= channels.size - columns
                     TvSurface(
                         onClick = { vm.playTvboxLive(groups, group, i) },
-                        modifier = Modifier.fillMaxWidth().height(64.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(64.dp)
+                            .focusProperties {
+                                if (isTopRow && upTarget != null) up = upTarget
+                                if (isLeftEdge && leftTarget != null) left = leftTarget
+                                if (isRightEdge) right = FocusRequester.Cancel
+                                if (isBottomRow) down = FocusRequester.Cancel
+                            },
                         shape = RoundedCornerShape(12.dp),
                     ) {
                         Row(Modifier.fillMaxSize().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
