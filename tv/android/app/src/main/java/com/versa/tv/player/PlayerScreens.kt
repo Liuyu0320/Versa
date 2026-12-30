@@ -480,6 +480,7 @@ private fun LongPlayerTvContent(vm: AppViewModel, state: RemoteState.LongPlayer)
     val audio = audioStageInfo(session, vm.playOrigin, vm.sessionCoverUrl(session), pb.isPlaying, pb.buffering)
     val root = remember { FocusRequester() }
     val switchFocus = remember { FocusRequester() }
+    val retryFocus = remember { FocusRequester() }
     val phase = state.phase
     val isVod = session?.isLive != true && audio == null
     val canSwitchSource = isVod && vm.hasSwitchableSources()
@@ -508,7 +509,17 @@ private fun LongPlayerTvContent(vm: AppViewModel, state: RemoteState.LongPlayer)
     // Where a pointer holds the seek bar, which keeps the chrome up until it lets go (#365).
     var pointerSeekMs by remember { mutableStateOf<Long?>(null) }
     val chrome = rememberChromeVisible(vm, pinned = phase != LongPhase.Playing || pb.isPaused || pointerSeekMs != null)
-    val showStallSwitch = vm.stallSwitchPromptActive && canSwitchSource && phase == LongPhase.Playing
+    val showPlaybackAlert = phase == LongPhase.Playing && (pb.error != null || (vm.stallSwitchPromptActive && canSwitchSource))
+    LaunchedEffect(showPlaybackAlert) {
+        vm.playbackAlertVisible = showPlaybackAlert
+        if (showPlaybackAlert) {
+            withFrameNanos { }
+            runCatching { (if (canSwitchSource) switchFocus else retryFocus).requestFocus() }
+        }
+    }
+    androidx.compose.runtime.DisposableEffect(Unit) {
+        onDispose { vm.playbackAlertVisible = false }
+    }
     // Auto-dismiss SourceBar back to Playing after 6s of idle so a quick single-tap ↑/↓ to check
     // the progress bar fades away cleanly without requiring Back.
     LaunchedEffect(vm.playerInputTick, phase) {
@@ -523,7 +534,7 @@ private fun LongPlayerTvContent(vm: AppViewModel, state: RemoteState.LongPlayer)
             .fillMaxSize()
             .background(Color.Black)
             .focusRequester(root)
-            .focusProperties { canFocus = phase == LongPhase.Playing || phase is LongPhase.SeekPreview }
+            .focusProperties { canFocus = !showPlaybackAlert && (phase == LongPhase.Playing || phase is LongPhase.SeekPreview) }
             .focusable()
             .playerPointerInput(vm),
     ) {
@@ -535,21 +546,11 @@ private fun LongPlayerTvContent(vm: AppViewModel, state: RemoteState.LongPlayer)
         DanmakuLayer(pb, vm.settings, state.live, Modifier.align(Alignment.TopCenter).padding(top = overscan.v))
         SubtitleLayer(pb, vm.settings, Modifier.align(Alignment.BottomCenter).padding(bottom = if (phase == LongPhase.BottomDrawer) 230.dp else 64.dp, start = 96.dp, end = 96.dp))
         if (session == null) {
-            if (pb.error != null) {
-                Text(
-                    pb.error!!,
-                    color = TvColors.danger,
-                    modifier = Modifier
-                        .align(Alignment.Center)
-                        .padding(bottom = 84.dp)
-                        .background(Color(0xD91A1210), RoundedCornerShape(12.dp))
-                        .padding(horizontal = 18.dp, vertical = 8.dp),
-                )
-            } else if (audio == null) {
+            if (pb.error == null && audio == null) {
                 StatusMessage("正在解析播放地址…", Modifier.align(Alignment.Center))
             }
         } else {
-            if (pb.buffering && audio == null) {
+            if (pb.buffering && pb.error == null && audio == null) {
                 Text(
                     "缓冲中…",
                     color = Color.White,
@@ -558,20 +559,6 @@ private fun LongPlayerTvContent(vm: AppViewModel, state: RemoteState.LongPlayer)
                         .background(Color(0xB3080A12), RoundedCornerShape(20.dp))
                         .padding(horizontal = 16.dp, vertical = 6.dp),
                 )
-            }
-            pb.error?.let {
-                val errMod = if (audio != null) {
-                    Modifier.align(Alignment.BottomCenter)
-                        .padding(bottom = if (phase == LongPhase.BottomDrawer) 210.dp else 148.dp)
-                        .background(Color(0xD91A1210), RoundedCornerShape(12.dp))
-                        .padding(horizontal = 18.dp, vertical = 8.dp)
-                } else {
-                    Modifier.align(Alignment.Center)
-                        .padding(top = 60.dp)
-                        .background(Color(0xD91A1210), RoundedCornerShape(12.dp))
-                        .padding(horizontal = 18.dp, vertical = 8.dp)
-                }
-                Text(it, color = TvColors.danger, modifier = errMod)
             }
             AnimatedVisibility(chrome && phase !is LongPhase.ChannelList && phase != LongPhase.BottomDrawer, enter = fadeIn(), exit = fadeOut(), modifier = Modifier.fillMaxSize()) {
                 PlayerChrome(vm, session, state, pointerSeekMs) { pointerSeekMs = it }
@@ -582,58 +569,100 @@ private fun LongPlayerTvContent(vm: AppViewModel, state: RemoteState.LongPlayer)
                 else -> Unit
             }
         }
-        val chromeShowing = session != null && chrome
         AnimatedVisibility(
-            visible = showStallSwitch,
+            visible = showPlaybackAlert,
             enter = fadeIn(),
             exit = fadeOut(),
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .padding(bottom = if (chromeShowing) overscan.v + 116.dp else overscan.v + 28.dp),
+            modifier = Modifier.align(Alignment.Center),
         ) {
             val resumeSec = vm.currentResumeSec()
-            val title = if (pb.error != null) "当前片源播放失败" else "当前片源缓冲卡顿"
-            val hint = if (resumeSec > 0) {
-                "已记住进度 ${formatTime(resumeSec.toLong())} · 按确认键立即换源续播，按返回键取消"
-            } else {
-                "检测到备用片源 · 按确认键立即换源，按返回键取消"
+            val isError = pb.error != null
+            val title = if (isError) "播放失败" else "当前片源缓冲卡顿"
+            val reason = friendlyPlaybackError(pb.error)
+            val hint = buildString {
+                if (isError && reason.isNotEmpty()) append(reason)
+                if (resumeSec > 0) {
+                    if (isNotEmpty()) append(" · ")
+                    append("已记住进度 ${formatTime(resumeSec.toLong())}")
+                }
+                if (isEmpty()) append("可切换其他片源继续观看，或重试当前线路")
             }
             Column(
                 modifier = Modifier
-                    .liquidGlass(shape = RoundedCornerShape(18.dp), isLight = false)
-                    .padding(horizontal = 22.dp, vertical = 14.dp),
+                    .liquidGlass(shape = RoundedCornerShape(20.dp), isLight = false)
+                    .padding(horizontal = 28.dp, vertical = 20.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(10.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                Text(title, style = MaterialTheme.typography.titleMedium, color = Color.White)
-                Text(hint, style = MaterialTheme.typography.bodySmall, color = Color(0xFFD0D6E4))
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(title, style = MaterialTheme.typography.titleLarge, color = Color.White)
+                Text(hint, style = MaterialTheme.typography.bodyMedium, color = Color(0xFFD6DCEB))
+                Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                    if (canSwitchSource) {
+                        PillButton(
+                            text = if (vm.readyRouteIds.isNotEmpty()) "切换片源（秒切）" else "切换片源",
+                            onClick = {
+                                vm.playbackAlertVisible = false
+                                vm.stallSwitchPromptActive = false
+                                vm.switchToNextAvailableRoute()
+                            },
+                            modifier = Modifier
+                                .focusRequester(switchFocus)
+                                .focusProperties {
+                                    up = FocusRequester.Cancel
+                                    down = FocusRequester.Cancel
+                                    left = FocusRequester.Cancel
+                                    right = retryFocus
+                                },
+                            selected = true,
+                            leading = "⚡",
+                        )
+                    }
                     PillButton(
-                        text = if (vm.readyRouteIds.isNotEmpty()) "立即换源（秒切续播）" else "立即更换片源（续播）",
+                        text = if (isError) "重试" else "继续等待",
                         onClick = {
+                            vm.playbackAlertVisible = false
                             vm.stallSwitchPromptActive = false
-                            vm.switchToNextAvailableRoute()
+                            if (isError) {
+                                vm.retryCurrentPlayback()
+                            } else {
+                                dismissedStall = true
+                            }
                         },
-                        modifier = Modifier.focusRequester(switchFocus),
-                        selected = true,
-                        leading = "⚡",
-                    )
-                    PillButton(
-                        text = "继续等待",
-                        onClick = {
-                            dismissedStall = true
-                            vm.stallSwitchPromptActive = false
-                        },
+                        modifier = Modifier
+                            .focusRequester(retryFocus)
+                            .focusProperties {
+                                up = FocusRequester.Cancel
+                                down = FocusRequester.Cancel
+                                left = if (canSwitchSource) switchFocus else FocusRequester.Cancel
+                                right = FocusRequester.Cancel
+                            },
+                        selected = !canSwitchSource,
                     )
                 }
             }
         }
     }
-    LaunchedEffect(phase == LongPhase.Playing || phase is LongPhase.SeekPreview) {
-        if (phase == LongPhase.Playing || phase is LongPhase.SeekPreview) {
+    LaunchedEffect(phase == LongPhase.Playing && !showPlaybackAlert) {
+        if (phase == LongPhase.Playing && !showPlaybackAlert) {
             withFrameNanos { }
             runCatching { root.requestFocus() }
         }
+    }
+}
+
+private fun friendlyPlaybackError(raw: String?): String {
+    val s = raw?.trim().orEmpty()
+    if (s.isEmpty()) return ""
+    return when {
+        s.contains("PARSING_CONTAINER", ignoreCase = true) || s.contains("MALFORMED", ignoreCase = true) ->
+            "当前线路视频流格式异常或已失效"
+        s.contains("IO_BAD_HTTP_STATUS", ignoreCase = true) || s.contains("403") || s.contains("404") ->
+            "片源地址拒绝访问或已过期"
+        s.contains("TIMEOUT", ignoreCase = true) || s.contains("NETWORK", ignoreCase = true) ->
+            "片源连接超时，网络不稳定"
+        s.contains("DECODER", ignoreCase = true) ->
+            "当前线路编码不兼容，建议换源"
+        else -> s.removePrefix("播放失败:").removePrefix("播放失败：").trim()
     }
 }
 
@@ -1080,27 +1109,47 @@ private fun PlayerChrome(vm: AppViewModel, s: PlaySession, state: RemoteState.Lo
                 // An air mouse can press or drag anywhere on the bar, its 32 dp a wide target for a
                 // shaky pointer; it thickens and shows its thumb while the pointer is on it (#365).
                 val hover = remember { MutableInteractionSource() }
-                val lit = hover.collectIsHoveredAsState().value || pointerSeekMs != null
+                val lit = hover.collectIsHoveredAsState().value || pointerSeekMs != null || state.phase == LongPhase.SourceBar
                 val accent = LocalAccent.current
                 val fraction = (shown.toFloat() / dur.coerceAtLeast(1)).coerceIn(0f, 1f)
-                Canvas(Modifier.fillMaxWidth().height(32.dp).hoverable(hover).seekBarInput(dur, 0.dp, onPointerSeek, pb::seekTo)) {
-                    val thick = (if (lit) 6.dp else 4.dp).toPx()
-                    val top = center.y - thick / 2
-                    val corner = CornerRadius(thick / 2)
-                    drawRoundRect(Color(0x44FFFFFF), Offset(0f, top), Size(size.width, thick), corner)
-                    drawRoundRect(accent, Offset(0f, top), Size(size.width * fraction, thick), corner)
-                    if (lit) drawCircle(accent, 8.dp.toPx(), Offset(size.width * fraction, center.y))
-                }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("${formatTime(shown / 1000)} / ${formatTime(dur / 1000)}", style = MaterialTheme.typography.labelLarge, color = Color.White)
-                    if (pb.speed != 1f) Text("  ${speedText(pb.speed)}", style = MaterialTheme.typography.labelLarge, color = LocalAccent.current)
-                    if (pb.isPaused) Text("  ❚❚ 已暂停", style = MaterialTheme.typography.labelLarge, color = TvColors.textDim)
+                // Bilibili-inspired sleek progress bar with glowing white-ringed thumb + inline time
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Text(
+                        formatTime(shown / 1000),
+                        style = MaterialTheme.typography.labelLarge,
+                        color = Color.White,
+                    )
+                    Canvas(Modifier.weight(1f).height(28.dp).hoverable(hover).seekBarInput(dur, 0.dp, onPointerSeek, pb::seekTo)) {
+                        val thick = (if (lit) 5.5.dp else 4.dp).toPx()
+                        val top = center.y - thick / 2
+                        val corner = CornerRadius(thick / 2)
+                        val fillW = size.width * fraction
+                        drawRoundRect(Color(0x40FFFFFF), Offset(0f, top), Size(size.width, thick), corner)
+                        if (fillW > 0f) {
+                            drawRoundRect(accent, Offset(0f, top), Size(fillW, thick), corner)
+                        }
+                        val thumbR = (if (lit) 7.dp else 5.dp).toPx()
+                        drawCircle(Color.White, thumbR, Offset(fillW, center.y))
+                        drawCircle(accent, thumbR * 0.62f, Offset(fillW, center.y))
+                    }
+                    Text(
+                        formatTime(dur / 1000),
+                        style = MaterialTheme.typography.labelLarge,
+                        color = Color(0xCCFFFFFF),
+                    )
+                    if (pb.isPaused) {
+                        Text("❚❚ 已暂停", style = MaterialTheme.typography.labelMedium, color = Color(0xB8FFFFFF))
+                    }
                 }
             }
             Row(
-                modifier = Modifier.fillMaxWidth().padding(top = 10.dp),
+                modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(16.dp),
+                horizontalArrangement = Arrangement.spacedBy(14.dp),
             ) {
                 if (s.isLive) {
                     Spacer(Modifier.weight(1f))
@@ -1110,7 +1159,7 @@ private fun PlayerChrome(vm: AppViewModel, s: PlaySession, state: RemoteState.Lo
                         KeyHint("长按 OK / 菜单", if (s.source == Mode.TVBOX && s.routes.size > 1) "换源 / 选集 / 设置" else "播放设置") { vm.onKey(KeyInput(RemoteKey.MENU)) }
                     }
                 } else {
-                    // Bottom-left: current source + switchable sources (routes + cross-site alt sources)
+                    // Bottom-left: Bilibili-style playback controls (上一集 / 播放暂停 / 下一集 / 倍速) + switchable sources
                     PlayerSourceStrip(
                         vm = vm,
                         session = s,
@@ -1118,9 +1167,8 @@ private fun PlayerChrome(vm: AppViewModel, s: PlaySession, state: RemoteState.Lo
                         modifier = Modifier.weight(1f),
                     )
                     // Bottom-right: concise remote control hints
-                    Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
                         KeyHint("← →", "快进退")
-                        KeyHint("OK", if (pb.isPaused) "继续" else "暂停") { vm.onKey(KeyInput(RemoteKey.PLAY_PAUSE)) }
                         if (s.episodes.size > 1) KeyHint("双击 ↑↓", "上下集")
                         else if ((vm.playbackQueue?.cards?.size ?: 0) > 1) KeyHint("双击 ↑↓", "切视频")
                         KeyHint("长按 OK / 菜单", "设置") { vm.onKey(KeyInput(RemoteKey.MENU)) }
@@ -1135,6 +1183,7 @@ private data class HudSourceChip(
     val id: String,
     val label: String,
     val active: Boolean,
+    val isAction: Boolean = false,
     val onSelect: () -> Unit,
 )
 
@@ -1145,11 +1194,55 @@ private fun PlayerSourceStrip(
     interactive: Boolean,
     modifier: Modifier = Modifier,
 ) {
+    val pb = vm.playback
     val accent = LocalAccent.current
     val firstFocus = remember { FocusRequester() }
     val rowState = rememberLazyListState()
-    val chips = remember(session.sessionId, session.id, session.routes, session.author, vm.activeAltSources) {
+    val hasSteps = session.episodes.size > 1 || (vm.playbackQueue?.cards?.size ?: 0) > 1
+    val chips = remember(session.sessionId, session.id, session.routes, session.author, vm.activeAltSources, pb.isPaused, pb.speed, hasSteps) {
         buildList {
+            // Bilibili-style transport controls: 上一集 · 播放/暂停 · 下一集 · 倍速
+            if (hasSteps) {
+                add(
+                    HudSourceChip(
+                        id = "act:prev",
+                        label = "⏮ 上一集",
+                        active = false,
+                        isAction = true,
+                        onSelect = { vm.stepEpisode(-1) },
+                    ),
+                )
+            }
+            add(
+                HudSourceChip(
+                    id = "act:playpause",
+                    label = if (pb.isPaused) "▶ 播放" else "❚❚ 暂停",
+                    active = false,
+                    isAction = true,
+                    onSelect = { pb.togglePlayPause(); vm.showPlayerChrome() },
+                ),
+            )
+            if (hasSteps) {
+                add(
+                    HudSourceChip(
+                        id = "act:next",
+                        label = "⏭ 下一集",
+                        active = false,
+                        isAction = true,
+                        onSelect = { vm.stepEpisode(+1) },
+                    ),
+                )
+            }
+            add(
+                HudSourceChip(
+                    id = "act:speed",
+                    label = "倍速 ${speedText(pb.speed)}",
+                    active = pb.speed != 1f,
+                    isAction = true,
+                    onSelect = { vm.cyclePlaybackSpeed() },
+                ),
+            )
+            // Current playing source + switchable sources
             if (session.routes.size > 1) {
                 session.routes.forEach { r ->
                     add(
@@ -1201,55 +1294,47 @@ private fun PlayerSourceStrip(
             runCatching { firstFocus.requestFocus() }
         }
     }
-    Row(
-        modifier = modifier,
-        verticalAlignment = Alignment.CenterVertically,
+    LazyRow(
+        state = rowState,
+        modifier = modifier.horizontalFadingEdge(rowState, 18.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(
-            text = "片源",
-            style = MaterialTheme.typography.labelMedium,
-            color = Color(0xB8FFFFFF),
-        )
-        LazyRow(
-            state = rowState,
-            modifier = Modifier
-                .weight(1f)
-                .horizontalFadingEdge(rowState, 18.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            itemsIndexed(chips, key = { _, c -> c.id }) { idx, chip ->
-                val isFirst = idx == 0
-                val isLast = idx == chips.lastIndex
-                val mod = Modifier
-                    .height(30.dp)
-                    .then(if (interactive && (chip.active || (isFirst && chips.none { it.active }))) Modifier.focusRequester(firstFocus) else Modifier)
-                    .focusProperties {
-                        canFocus = interactive
-                        if (isFirst) left = FocusRequester.Cancel
-                        if (isLast) right = FocusRequester.Cancel
-                    }
-                TvSurface(
-                    onClick = chip.onSelect,
-                    modifier = mod,
-                    shape = RoundedCornerShape(50),
-                    container = if (chip.active) accent.copy(alpha = 0.34f) else Color(0x40FFFFFF),
-                    focusedContainer = accent.copy(alpha = 0.62f),
-                    onFocus = { if (it) vm.showPlayerChrome() },
+        itemsIndexed(chips, key = { _, c -> c.id }) { idx, chip ->
+            val isFirst = idx == 0
+            val isLast = idx == chips.lastIndex
+            val isDefaultFocus = chip.id == "act:playpause"
+            val mod = Modifier
+                .height(30.dp)
+                .then(if (interactive && isDefaultFocus) Modifier.focusRequester(firstFocus) else Modifier)
+                .focusProperties {
+                    canFocus = interactive
+                    if (isFirst) left = FocusRequester.Cancel
+                    if (isLast) right = FocusRequester.Cancel
+                }
+            TvSurface(
+                onClick = chip.onSelect,
+                modifier = mod,
+                shape = RoundedCornerShape(50),
+                container = when {
+                    chip.active -> accent.copy(alpha = 0.36f)
+                    chip.isAction -> Color(0x52FFFFFF)
+                    else -> Color(0x34FFFFFF)
+                },
+                focusedContainer = accent.copy(alpha = 0.68f),
+                onFocus = { if (it) vm.showPlayerChrome() },
+            ) {
+                Box(
+                    modifier = Modifier.fillMaxHeight().padding(horizontal = 12.dp),
+                    contentAlignment = Alignment.Center,
                 ) {
-                    Box(
-                        modifier = Modifier.fillMaxHeight().padding(horizontal = 12.dp),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text(
-                            text = if (chip.active) "● ${chip.label}" else chip.label,
-                            style = MaterialTheme.typography.labelMedium,
-                            color = Color.White,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
+                    Text(
+                        text = if (!chip.isAction && chip.active) "● ${chip.label}" else chip.label,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = Color.White,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
                 }
             }
         }

@@ -80,17 +80,16 @@ class RemoteMachineTest {
         d.effects.clear()
         d.down(LEFT)
         (1..12).forEach { d.down(LEFT, repeat = it) }
-        val preview = (d.state as RemoteState.LongPlayer).phase as LongPhase.SeekPreview
-        // 10 s for the first DOWN and repeats 1..9, then 30 s for repeats 10..12.
-        assertEquals(-(10 * 10 + 3 * 30), preview.offsetSec)
-        assertTrue(d.effects.isEmpty())
-        d.up(LEFT)
-        assertEquals(listOf(Effect.SeekBy(-190)), d.effects)
+        // Instant seek on every DOWN: 10 s for first DOWN + repeats 1..9, then 30 s for repeats 10..12.
+        val totalSeek = d.effects.filterIsInstance<Effect.SeekBy>().sumOf { it.seconds }
+        assertEquals(-(10 * 10 + 3 * 30), totalSeek)
+        assertEquals(LongPhase.Playing, (d.state as RemoteState.LongPlayer).phase)
     }
 
     @Test
     fun seekPreviewBackCancels() {
-        val d = Driver(RemoteState.LongPlayer(false, RemoteState.BrowseContent)).down(RIGHT).down(BACK).up(RIGHT)
+        val d = Driver(RemoteState.LongPlayer(false, RemoteState.BrowseContent, phase = LongPhase.SeekPreview(20, RIGHT)))
+            .down(BACK)
         assertEquals(LongPhase.Playing, (d.state as RemoteState.LongPlayer).phase)
         assertTrue(d.effects.isEmpty())
     }

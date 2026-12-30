@@ -238,7 +238,7 @@ func (t *tvboxMode) loadAllSourcesConfig(ctx context.Context, st tvbox.State) *t
 	}
 
 	communityLives := tvbox.EmbeddedCommunityLiveSources()
-	commCtx, commCancel := context.WithTimeout(ctx, 4*time.Second)
+	commCtx, commCancel := context.WithTimeout(ctx, 1800*time.Millisecond)
 	if m, err := tvbox.FetchCommunityManifest(commCtx); err == nil {
 		for _, item := range m.Sources {
 			addURL(item.URL)
@@ -259,7 +259,7 @@ func (t *tvboxMode) loadAllSourcesConfig(ctx context.Context, st tvbox.State) *t
 		loaded[1] = &tvbox.LoadedConfig{Lives: communityLives}
 	}
 	if len(urls) > 0 {
-		lctx, cancel := context.WithTimeout(ctx, 12*time.Second)
+		lctx, cancel := context.WithTimeout(ctx, 3200*time.Millisecond)
 		defer cancel()
 		var wg sync.WaitGroup
 		for i, u := range urls {
@@ -317,6 +317,8 @@ func (t *tvboxMode) startSiteProbe(cfgKey string, cfg *tvbox.LoadedConfig) {
 		sites = tvbox.FilterAdultSites(sites)
 	}
 	go func() {
+		// Give initial Discover feed & first-row posters full bandwidth before background site probing.
+		time.Sleep(1500 * time.Millisecond)
 		sem := make(chan struct{}, 6)
 		var wg sync.WaitGroup
 		for _, s := range sites {
@@ -801,7 +803,7 @@ func (t *tvboxMode) discoverFeed(ctx context.Context) (FeedPage, error) {
 	}
 	cats := tvbox.DiscoverCategories()
 	shelves := make([]Shelf, len(cats)+1)
-	ctx, cancel := context.WithTimeout(ctx, tvboxRequestTimeout)
+	ctx, cancel := context.WithTimeout(ctx, 4500*time.Millisecond)
 	defer cancel()
 	var wg sync.WaitGroup
 	wg.Add(1)
@@ -833,7 +835,7 @@ func (t *tvboxMode) discoverFeed(ctx context.Context) (FeedPage, error) {
 			return
 		}
 		buckets := make([][]MediaCard, len(pickSites))
-		hctx, hcancel := context.WithTimeout(ctx, 6*time.Second)
+		hctx, hcancel := context.WithTimeout(ctx, 3200*time.Millisecond)
 		defer hcancel()
 		var hwg sync.WaitGroup
 		for i, s := range pickSites {

@@ -253,7 +253,10 @@ object RemoteMachine {
                 when (key) {
                     RemoteKey.LEFT, RemoteKey.RIGHT ->
                         if (state.live) Transition(state.copy(phase = LongPhase.ChannelList))
-                        else Transition(state.copy(phase = LongPhase.SeekPreview(direction(key) * SEEK_STEP_SEC, key), pendingOk = false))
+                        else Transition(
+                            state.copy(pendingOk = false),
+                            listOf(Effect.SeekBy(direction(key) * seekStep(input.repeat))),
+                        )
                     RemoteKey.UP, RemoteKey.DOWN ->
                         if (state.live) {
                             Transition(state, if (input.repeat == 0) listOf(Effect.ChannelStep(if (key == RemoteKey.UP) -1 else 1)) else emptyList())

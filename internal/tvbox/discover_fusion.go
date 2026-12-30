@@ -114,7 +114,7 @@ func (c *Client) fuseDiscover(ctx context.Context, catID string, page int, prima
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			subCtx, cancel := context.WithTimeout(ctx, 6*time.Second)
+			subCtx, cancel := context.WithTimeout(ctx, 2800*time.Millisecond)
 			defer cancel()
 			buckets[i].items = fn(subCtx)
 		}()

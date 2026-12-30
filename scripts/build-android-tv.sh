@@ -11,7 +11,7 @@
 #                  package com.versa.tv.legacy, its own Go core built for API 22,
 #                  output under tv/android/app/build/api22, named
 #                  versa-tv-api22-<version>-<abi>.apk
-#   --version      override version (default: $VERSA_VERSION or 1.3.1)
+#   --version      override version (default: $VERSA_VERSION or 1.3.2)
 #   --out-dir      copy APKs into DIR as versa-tv[-api22]-<version>-<abi>.apk
 #   --skip-core    keep whatever .so is already in jniLibs
 #   --test         run the JVM unit tests (testDebugUnitTest) before assembling
@@ -26,7 +26,7 @@ SKIP_CORE=0
 RUN_TESTS=0
 RELEASE_DIR=""
 OUT_DIR=""
-VERSION="${VERSA_VERSION:-1.3.1}"
+VERSION="${VERSA_VERSION:-1.3.2}"
 API22=0
 while [[ $# -gt 0 ]]; do
 	case "$1" in

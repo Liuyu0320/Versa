@@ -2,11 +2,11 @@
 # Outputs named APKs into dist-tv/ (plus SHA256SUMS), ready for local emulator testing or GitHub Release upload.
 #
 # Usage:
-#   .\scripts\build-android-tv.ps1 [-Variant debug|release] [-Version 1.3.1] [-Api22] [-All] [-SkipCore] [-RunTests] [-OutDir dist-tv]
+#   .\scripts\build-android-tv.ps1 [-Variant debug|release] [-Version 1.3.2] [-Api22] [-All] [-SkipCore] [-RunTests] [-OutDir dist-tv]
 param(
     [ValidateSet('debug', 'release')]
     [string]$Variant = 'release',
-    [string]$Version = '1.3.1',
+    [string]$Version = '1.3.2',
     [string[]]$Abis = @('arm64-v8a', 'armeabi-v7a'),
     [switch]$Api22,
     [switch]$All,

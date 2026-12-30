@@ -933,6 +933,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         private set
     /** True while the LongPlayer stall/error one-click route-switch banner is visible on TVBox VOD. */
     var stallSwitchPromptActive by mutableStateOf(false)
+    var playbackAlertVisible by mutableStateOf(false)
+    var updatePromptDismissed by mutableStateOf(false)
     private var stallOkPressed = false
     var videoAspectMode by mutableStateOf(VideoAspectMode.AUTO)
         private set
@@ -1113,32 +1115,24 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             if (navigateBack()) return true
         }
         val lp = remote as? RemoteState.LongPlayer
-        if (lp != null && lp.phase == LongPhase.Playing && stallSwitchPromptActive) {
-            if (input.key == RemoteKey.BACK && input.phase == KeyPhase.DOWN) {
-                stallSwitchPromptActive = false
-                stallOkPressed = false
-                return true
-            }
-            if (input.key == RemoteKey.OK) {
-                showPlayerChrome()
-                return when {
-                    input.phase == KeyPhase.DOWN && input.repeat == 0 -> {
-                        stallOkPressed = true
-                        true
-                    }
-                    input.phase == KeyPhase.DOWN && input.repeat > 0 -> {
-                        stallOkPressed = false
+        // When the playback error or stall-switch dialog is visible, lock UP/DOWN,
+        // let Compose handle LEFT/RIGHT/OK between the two dialog buttons, and make
+        // BACK cleanly dismiss or close the player without re-triggering the dialog.
+        if (lp != null && lp.phase == LongPhase.Playing && playbackAlertVisible) {
+            return when (input.key) {
+                RemoteKey.UP, RemoteKey.DOWN -> true
+                RemoteKey.LEFT, RemoteKey.RIGHT, RemoteKey.OK -> false
+                RemoteKey.BACK -> {
+                    if (input.phase == KeyPhase.DOWN) {
+                        playbackAlertVisible = false
                         stallSwitchPromptActive = false
-                        apply(RemoteMachine.onKey(remote, KeyInput(RemoteKey.MENU, KeyPhase.DOWN)))
+                        if (playback.error != null) {
+                            apply(RemoteMachine.onKey(remote, input))
+                        }
                     }
-                    input.phase == KeyPhase.UP && stallOkPressed -> {
-                        stallOkPressed = false
-                        stallSwitchPromptActive = false
-                        switchToNextAvailableRoute()
-                        true
-                    }
-                    else -> true
+                    true
                 }
+                else -> true
             }
         }
         if (input.key != RemoteKey.OK) stallOkPressed = false
@@ -1147,7 +1141,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             lastLongUpDownMs = 0L
         }
         // Long VOD player: double-tap ↑/↓ switches previous/next episode; single-tap ↑/↓ reveals
-        // progress bar + bottom-left source switcher pills (with hints on bottom-right).
+        // Bilibili-style progress bar + bottom controls & source switcher pills.
         if (lp != null && !lp.live && (lp.phase == LongPhase.Playing || lp.phase == LongPhase.SourceBar) &&
             (input.key == RemoteKey.UP || input.key == RemoteKey.DOWN)
         ) {
@@ -1164,7 +1158,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 } else {
                     lastLongUpDownKey = input.key
                     lastLongUpDownMs = now
-                    if (lp.phase == LongPhase.Playing && hasSwitchableSources()) {
+                    if (lp.phase == LongPhase.Playing) {
                         intent(UiIntent.OpenSourceBar)
                     }
                 }
@@ -1291,6 +1285,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 sleepTimerMode = SleepTimerMode.OFF
                 sleepRemainingMin = 0
                 readyRouteIds = emptySet()
+                playbackAlertVisible = false
                 stallSwitchPromptActive = false
                 stallOkPressed = false
                 triedRouteIds.clear()
@@ -1830,6 +1825,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val primaryEps = primaryDetail.routes.maxOfOrNull { it.episodes.size } ?: 0
         val deadSites = deadTvboxSites
         altSourceJob = viewModelScope.launch {
+            var userSwitchedDetail = false
             try {
                 val searchRes = withTimeoutOrNull(10_000L) {
                     runCatching { c.search(title, Mode.TVBOX) }.getOrNull()
@@ -1874,6 +1870,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                             )
                             val cur = detail ?: return@withPermit
                             if (cur.card != anchorCard) return@withPermit
+                            val activeId = cur.load.valueOrNull?.card?.id
+                            if (activeId != null && activeId != primaryCard.id) userSwitchedDetail = true
                             val merged = (cur.altSources.filterNot { it.card.source == opt.card.source && it.card.id == opt.card.id } + opt)
                                 .sortedWith(compareByDescending<AltSourceOption> { it.score }.thenBy { it.latencyMs })
                             detail = cur.copy(altSources = merged)
@@ -1883,6 +1881,15 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                         }
                     }
                 }.awaitAll()
+                // Automatically select the highest-scoring source by default while the user is still on DetailSheet.
+                val cur = detail
+                if (!userSwitchedDetail && remote == RemoteState.DetailSheet && cur != null && cur.card == anchorCard) {
+                    val best = cur.altSources.firstOrNull()
+                    val currentId = cur.load.valueOrNull?.card?.id ?: primaryCard.id
+                    if (best != null && best.card.id != currentId) {
+                        switchDetailToAltSource(best)
+                    }
+                }
             } finally {
                 if (detail?.card == anchorCard) {
                     detail = detail?.copy(searchingAltSources = false)
@@ -2053,6 +2060,31 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             showToast("已切换线路「$targetName」（第 ${curEp + 1} 集 · ${formatTime(resumeSec.toLong())}）")
         }
         resolve(r.copy(routeId = id, episodeIndex = curEp, episodeId = ""), resumeSec)
+    }
+
+    fun retryCurrentPlayback() {
+        val r = playback.request
+        val s = playback.session
+        val resumeSec = if (s?.isLive == true) null else currentResumeSec().takeIf { it > 0 }
+        if (r != null) {
+            resolve(r, resumeSec)
+        } else {
+            val origin = playOrigin ?: return
+            resolve(PlayRequest(origin.source, origin.id), resumeSec)
+        }
+    }
+
+    fun cyclePlaybackSpeed() {
+        val speeds = listOf(0.75f, 1.0f, 1.25f, 1.5f, 2.0f)
+        val cur = playback.speed
+        val idx = speeds.indexOfFirst { kotlin.math.abs(it - cur) < 0.05f }
+        val next = speeds[(idx + 1).mod(speeds.size)]
+        playback.setPlaybackSpeed(next)
+        showPlayerChrome()
+    }
+
+    fun stepEpisode(delta: Int) {
+        run(Effect.VideoStep(delta))
     }
 
     /** True if the active long video has alternate same-site routes OR silently discovered cross-site sources. */

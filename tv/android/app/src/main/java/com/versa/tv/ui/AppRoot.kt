@@ -319,6 +319,7 @@ private fun ReadyRoot(vm: AppViewModel) {
         }
     }
     WebLoginDialog(vm)
+    StartupUpdatePromptModal(vm)
 }
 
 @Composable
@@ -981,6 +982,101 @@ private fun PhoneRemoteModal(vm: AppViewModel) {
                 if (vm.customRemoteHost.isNotBlank()) {
                     PillButton("恢复自动", vm::clearCustomRemoteHost)
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun StartupUpdatePromptModal(vm: AppViewModel) {
+    if (vm.updatePromptDismissed) return
+    if (vm.remote !is RemoteState.Browse || vm.page == Page.SETTINGS) return
+    val u = vm.update
+    val release = u.release ?: return
+    val display = LocalTvDisplay.current
+    val accent = LocalAccent.current
+    val primaryFocus = remember { FocusRequester() }
+    val dismissFocus = remember { FocusRequester() }
+    LaunchedEffect(release.latest) {
+        withFrameNanos { }
+        runCatching { primaryFocus.requestFocus() }
+    }
+    ModalFrame("发现新版本 v${release.latest.removePrefix("v")}", { vm.updatePromptDismissed = true }) {
+        Column(
+            modifier = Modifier.width(480.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Text(
+                "当前版本 v${release.current.removePrefix("v")} · 支持国内多镜像自动下载与覆盖安装（保留所有数据）",
+                style = MaterialTheme.typography.bodySmall,
+                color = display.dimTextColor,
+            )
+            val notes = release.notes.trim()
+            if (notes.isNotEmpty()) {
+                Text(
+                    notes.lines().take(5).joinToString("\n"),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = display.textColor,
+                    maxLines = 5,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            when (u) {
+                is UpdateUi.Downloading -> {
+                    val frac = if (u.total > 0) (u.done.toFloat() / u.total).coerceIn(0f, 1f) else 0f
+                    Box(Modifier.fillMaxWidth().height(6.dp).background(display.surfaceHighColor, RoundedCornerShape(3.dp))) {
+                        Box(Modifier.fillMaxWidth(frac).fillMaxHeight().background(accent, RoundedCornerShape(3.dp)))
+                    }
+                    Text(
+                        if (u.total > 0) "正在下载 ${(frac * 100).toInt()}%…" else "正在下载更新包…",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = display.dimTextColor,
+                    )
+                }
+                is UpdateUi.Ready -> Text(
+                    if (u.needsPermission) "请先允许「安装未知应用」权限，返回后自动安装。" else "更新包已校验就绪，点击立即安装。",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = accent,
+                )
+                is UpdateUi.Failed -> Text(u.message, style = MaterialTheme.typography.bodySmall, color = TvColors.danger)
+                else -> Unit
+            }
+            val (btnLabel, btnAction) = when (u) {
+                is UpdateUi.Downloading -> "取消下载" to { vm.cancelUpdate() }
+                is UpdateUi.Ready -> when {
+                    u.needsPermission -> "去允许安装" to { vm.allowInstalls() }
+                    u.installing -> "准备安装中…" to {}
+                    else -> "立即安装" to { vm.installUpdate() }
+                }
+                is UpdateUi.Failed -> "重试下载" to { vm.downloadUpdate() }
+                else -> "立即更新" to { vm.downloadUpdate() }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                PillButton(
+                    text = btnLabel,
+                    onClick = btnAction,
+                    modifier = Modifier
+                        .focusRequester(primaryFocus)
+                        .focusProperties {
+                            up = FocusRequester.Cancel
+                            down = FocusRequester.Cancel
+                            left = FocusRequester.Cancel
+                            right = dismissFocus
+                        },
+                    selected = true,
+                )
+                PillButton(
+                    text = "稍后再说",
+                    onClick = { vm.updatePromptDismissed = true },
+                    modifier = Modifier
+                        .focusRequester(dismissFocus)
+                        .focusProperties {
+                            up = FocusRequester.Cancel
+                            down = FocusRequester.Cancel
+                            left = primaryFocus
+                            right = FocusRequester.Cancel
+                        },
+                )
             }
         }
     }

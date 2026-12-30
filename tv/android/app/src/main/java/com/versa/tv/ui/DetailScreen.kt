@@ -261,12 +261,6 @@ private fun androidx.compose.foundation.lazy.LazyListScope.detailBody(
                 }
                 PillButton(followText, { vm.toggleDetailAction(InteractAction.FOLLOW) }, selected = det.followed)
             }
-            if (source == Mode.TVBOX || source == Mode.RENREN || source == Mode.BILI) {
-                val searchTitle = (det.card ?: ui.card).title.trim()
-                if (searchTitle.isNotEmpty()) {
-                    PillButton("跨源搜同片", { vm.searchSameTitleAcrossSources(searchTitle) }, leading = "⌕")
-                }
-            }
         }
     }
     if (ui.searchingAltSources || ui.altSources.size > 1) {

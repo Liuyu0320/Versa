@@ -2005,13 +2005,33 @@ private fun mb(bytes: Long) = "%.1f MB".format(bytes / 1048576.0)
 @Composable
 private fun UpdateCard(vm: AppViewModel, u: UpdateUi, release: TvUpdate) {
     val display = LocalTvDisplay.current
+    val (label: String, action: () -> Unit) = when (u) {
+        is UpdateUi.Downloading -> "取消下载" to { vm.cancelUpdate() }
+        is UpdateUi.Ready -> when {
+            u.needsPermission -> "去允许安装" to { vm.allowInstalls() }
+            u.installing -> "准备安装中…" to {}
+            else -> "立即安装" to { vm.installUpdate() }
+        }
+        is UpdateUi.Failed -> "重试下载" to { vm.downloadUpdate() }
+        else -> "下载并安装" to { vm.downloadUpdate() }
+    }
     Column(
         Modifier.fillMaxWidth().background(display.surfaceColor, RoundedCornerShape(12.dp)).padding(18.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Text("新版本 ${release.latest}（当前 ${release.current}）", style = MaterialTheme.typography.titleMedium, color = display.textColor)
-        ReleaseNotes(plainNotes(release.notes))
-        Text("覆盖安装，设置、登录和观看记录都会保留。", style = MaterialTheme.typography.bodySmall, color = display.dimTextColor)
+        // Place the primary update action button right at the top for effortless one-click TV access
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text("新版本 ${release.latest}（当前 ${release.current}）", style = MaterialTheme.typography.titleMedium, color = display.textColor)
+                Text("覆盖安装，设置、登录和观看记录都会保留。", style = MaterialTheme.typography.bodySmall, color = display.dimTextColor)
+            }
+            Spacer(Modifier.width(12.dp))
+            PillButton(label, action, selected = u !is UpdateUi.Downloading)
+        }
         when (u) {
             is UpdateUi.Downloading -> {
                 val fraction = if (u.total > 0) (u.done.toFloat() / u.total).coerceIn(0f, 1f) else 0f
@@ -2039,17 +2059,7 @@ private fun UpdateCard(vm: AppViewModel, u: UpdateUi, release: TvUpdate) {
             is UpdateUi.Failed -> Text(u.message, style = MaterialTheme.typography.bodySmall, color = TvColors.danger)
             else -> Unit
         }
-        val (label: String, action: () -> Unit) = when (u) {
-            is UpdateUi.Downloading -> "取消下载" to { vm.cancelUpdate() }
-            is UpdateUi.Ready -> when {
-                u.needsPermission -> "去允许安装" to { vm.allowInstalls() }
-                u.installing -> "准备安装中…" to {}
-                else -> "安装" to { vm.installUpdate() }
-            }
-            is UpdateUi.Failed -> "重试下载" to { vm.downloadUpdate() }
-            else -> "下载并安装" to { vm.downloadUpdate() }
-        }
-        PillButton(label, action, selected = true)
+        ReleaseNotes(plainNotes(release.notes))
     }
 }
 

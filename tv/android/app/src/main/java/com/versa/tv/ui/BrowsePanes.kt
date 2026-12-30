@@ -34,10 +34,17 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -372,6 +379,7 @@ private fun ShelvesFeed(vm: AppViewModel, key: String, page: FeedPage) {
         StatusMessage("这里还没有内容")
         return
     }
+    val display = LocalTvDisplay.current
     Column(Modifier.fillMaxSize()) {
         if (isTv && horizontal) {
             HeroHeader(
@@ -380,28 +388,91 @@ private fun ShelvesFeed(vm: AppViewModel, key: String, page: FeedPage) {
                 cinemaShowcase = cinemaShowcase,
             )
         }
-        val listState = rememberLazyListState()
-        val shelfPivot = if (cinemaShowcase) PivotSpec(0.0f) else ColumnPivot
-        CompositionLocalProvider(LocalBringIntoViewSpec provides shelfPivot) {
-            LazyColumn(
-                state = listState,
+        if (cinemaShowcase) {
+            // Discrete whole-shelf switching: each category title + its single poster row move
+            // as ONE atomic unit on Up/Down, so titles NEVER clip or peek half-cut at edges.
+            var activeShelfIdx by rememberSaveable(key) { mutableIntStateOf(0) }
+            val clampedIdx = activeShelfIdx.coerceIn(0, shelves.lastIndex)
+            val topBarFocus = LocalTopBarFocus.current
+            var shelfSwitchTick by remember { mutableIntStateOf(0) }
+            val activeShelf = shelves[clampedIdx]
+            LaunchedEffect(clampedIdx, activeShelf.id) {
+                activeShelf.items.firstOrNull()?.let { firstCard ->
+                    vm.onCardFocused(firstCard, "$key/${activeShelf.id}/${firstCard.id}/0")
+                }
+            }
+            AnimatedContent(
+                targetState = clampedIdx,
+                transitionSpec = {
+                    if (display.lowMemoryMode) {
+                        fadeIn(TvMotion.cinemaTween(90)) togetherWith fadeOut(TvMotion.cinemaTween(70))
+                    } else {
+                        val dir = if (targetState > initialState) 1 else -1
+                        (fadeIn(TvMotion.cinemaTween(200)) + slideInVertically(TvMotion.overlaySpring()) { dir * 28 }) togetherWith
+                            fadeOut(TvMotion.cinemaTween(120))
+                    }
+                },
                 modifier = Modifier
                     .fillMaxSize()
-                    .focusRestorer()
-                    .then(if (cinemaShowcase) Modifier else Modifier.verticalFadingEdge(listState, 16.dp)),
-                contentPadding = if (cinemaShowcase) PaddingValues(0.dp) else PaddingValues(top = 14.dp, bottom = if (isTv) 100.dp else 20.dp),
-                verticalArrangement = Arrangement.spacedBy(if (cinemaShowcase) 0.dp else 18.dp),
-            ) {
-                itemsIndexed(shelves, key = { i, s -> "${s.id}#$i" }) { row, shelf ->
-                    ShelfRow(
-                        vm = vm,
-                        key = key,
-                        shelf = shelf,
-                        first = row == 0,
-                        last = row == shelves.lastIndex,
-                        compactPoster = cinemaShowcase,
-                        modifier = if (cinemaShowcase) Modifier.fillParentMaxHeight() else Modifier,
-                    )
+                    .onPreviewKeyEvent { ev ->
+                        if (ev.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                        when (ev.key) {
+                            Key.DirectionDown -> {
+                                if (clampedIdx < shelves.lastIndex) {
+                                    activeShelfIdx = clampedIdx + 1
+                                    shelfSwitchTick++
+                                }
+                                true
+                            }
+                            Key.DirectionUp -> {
+                                if (clampedIdx > 0) {
+                                    activeShelfIdx = clampedIdx - 1
+                                    shelfSwitchTick++
+                                    true
+                                } else {
+                                    if (topBarFocus != null) {
+                                        runCatching { topBarFocus.requestFocus() }
+                                        true
+                                    } else false
+                                }
+                            }
+                            else -> false
+                        }
+                    },
+                label = "cinemaShelfSwitch",
+            ) { idx ->
+                val shelf = shelves[idx.coerceIn(0, shelves.lastIndex)]
+                ShelfRow(
+                    vm = vm,
+                    key = key,
+                    shelf = shelf,
+                    first = idx == 0,
+                    last = idx == shelves.lastIndex,
+                    compactPoster = true,
+                    pageIndicator = "${idx + 1} / ${shelves.size}",
+                    autoFocusFirstTick = shelfSwitchTick,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
+        } else {
+            val listState = rememberLazyListState()
+            CompositionLocalProvider(LocalBringIntoViewSpec provides ColumnPivot) {
+                LazyColumn(
+                    state = listState,
+                    modifier = Modifier.fillMaxSize().focusRestorer().verticalFadingEdge(listState, 16.dp),
+                    contentPadding = PaddingValues(top = 14.dp, bottom = if (isTv) 100.dp else 20.dp),
+                    verticalArrangement = Arrangement.spacedBy(18.dp),
+                ) {
+                    itemsIndexed(shelves, key = { i, s -> "${s.id}#$i" }) { row, shelf ->
+                        ShelfRow(
+                            vm = vm,
+                            key = key,
+                            shelf = shelf,
+                            first = row == 0,
+                            last = row == shelves.lastIndex,
+                            compactPoster = false,
+                        )
+                    }
                 }
             }
         }
@@ -417,6 +488,8 @@ private fun ShelfRow(
     first: Boolean,
     last: Boolean = false,
     compactPoster: Boolean = false,
+    pageIndicator: String? = null,
+    autoFocusFirstTick: Int = 0,
     modifier: Modifier = Modifier,
 ) {
     val aspect = if (vm.mode.vertical && shelf.aspect == Aspect.LANDSCAPE) Aspect.VERTICAL else shelf.aspect
@@ -424,8 +497,29 @@ private fun ShelfRow(
     val rowState = rememberLazyListState()
     val railFocus = LocalActiveRailFocus.current
     val topBarFocus = LocalTopBarFocus.current
+    val firstCardFocus = remember(shelf.id) { FocusRequester() }
+    LaunchedEffect(shelf.id, autoFocusFirstTick) {
+        if (autoFocusFirstTick > 0) {
+            kotlinx.coroutines.delay(40L)
+            runCatching { firstCardFocus.requestFocus() }
+        }
+    }
     Column(modifier = modifier, verticalArrangement = Arrangement.Top) {
-        SectionTitle(shelf.title, modifier = Modifier.padding(start = 14.dp, end = 14.dp, top = if (compactPoster) 4.dp else 2.dp))
+        Row(
+            modifier = Modifier.padding(start = 14.dp, end = 14.dp, top = if (compactPoster) 4.dp else 2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            SectionTitle(shelf.title)
+            if (pageIndicator != null) {
+                Text(
+                    text = pageIndicator,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = LocalTvDisplay.current.dimTextColor,
+                    modifier = Modifier.padding(bottom = 6.dp),
+                )
+            }
+        }
         CompositionLocalProvider(LocalBringIntoViewSpec provides RowPivot) {
             LazyRow(
                 state = rowState,
@@ -445,12 +539,14 @@ private fun ShelfRow(
                         onFocused = { vm.onCardFocused(card, focusKey) },
                         restoreFocus = vm.restoreFocusKey == focusKey || (first && i == 0 && vm.restoreFocusKey == FOCUS_FIRST),
                         onRestored = { vm.restoreFocusKey = null },
-                        modifier = Modifier.focusProperties {
-                            if (isLeftEdge && railFocus != null) left = railFocus
-                            if (isRightEdge) right = FocusRequester.Cancel
-                            if (first && topBarFocus != null) up = topBarFocus
-                            if (last) down = FocusRequester.Cancel
-                        },
+                        modifier = Modifier
+                            .then(if (i == 0 && pageIndicator != null) Modifier.focusRequester(firstCardFocus) else Modifier)
+                            .focusProperties {
+                                if (isLeftEdge && railFocus != null) left = railFocus
+                                if (isRightEdge) right = FocusRequester.Cancel
+                                if (first && topBarFocus != null && pageIndicator == null) up = topBarFocus
+                                if (last && pageIndicator == null) down = FocusRequester.Cancel
+                            },
                     )
                 }
             }

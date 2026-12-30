@@ -280,18 +280,19 @@ fun TvSurface(
     val isNeutralSurface = container == display.surfaceColor || container == display.surfaceHighColor
     val resolvedContainer = if (glassActive) {
         when {
-            isNeutralSurface && display.isLight -> Color(0xA8FFFFFF)
-            isNeutralSurface && !display.isLight -> Color(0x4212192B)
-            display.isLight -> container.copy(alpha = (container.alpha * 0.65f).coerceIn(0.24f, 0.72f))
-            else -> container.copy(alpha = (container.alpha * 0.52f).coerceIn(0.20f, 0.58f))
+            isNeutralSurface && display.isLight -> Color(0x8CFFFFFF)
+            isNeutralSurface && !display.isLight -> Color(0x3812192B)
+            display.isLight -> container.copy(alpha = (container.alpha * 0.65f).coerceIn(0.22f, 0.68f))
+            else -> container.copy(alpha = (container.alpha * 0.52f).coerceIn(0.18f, 0.54f))
         }
     } else container
     val resolvedFocusedContainer = if (glassActive) {
         when {
-            isNeutralSurface && display.isLight -> Color(0xD4FFFFFF)
-            isNeutralSurface && !display.isLight -> Color(0x641B2640)
-            display.isLight -> focusedContainer.copy(alpha = (focusedContainer.alpha * 0.58f).coerceIn(0.28f, 0.66f))
-            else -> focusedContainer.copy(alpha = (focusedContainer.alpha * 0.58f).coerceIn(0.26f, 0.64f))
+            // Translucent accent-tinted frosted glass matching the focused Clock pill (微透玻璃质感)
+            isNeutralSurface && display.isLight -> accent.copy(alpha = 0.20f)
+            isNeutralSurface && !display.isLight -> accent.copy(alpha = 0.28f)
+            display.isLight -> focusedContainer.copy(alpha = (focusedContainer.alpha * 0.55f).coerceIn(0.24f, 0.62f))
+            else -> focusedContainer.copy(alpha = (focusedContainer.alpha * 0.55f).coerceIn(0.24f, 0.60f))
         }
     } else focusedContainer
     // Note: never apply Android Modifier.shadow() behind translucent glass — it bleeds through as an inner rectangle!

@@ -74,7 +74,7 @@ fun CinemaTopBar(
     val historyFocus = remember { FocusRequester() }
     val settingsFocus = remember { FocusRequester() }
     val clockFocus = remember { FocusRequester() }
-    val hasBack = vm.page != Page.FEED
+    val hasBack = vm.page != Page.FEED && vm.page != Page.SETTINGS
     val inSettings = vm.page == Page.SETTINGS
 
     Box(
@@ -351,7 +351,7 @@ private fun TopBarIconButton(
                     shape = CircleShape,
                     isLight = display.isLight,
                     focused = focused,
-                    tint = if (selected) accent else Color.Unspecified,
+                    tint = if (active) accent else Color.Unspecified,
                 ),
             contentAlignment = Alignment.Center,
         ) {
