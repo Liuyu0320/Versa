@@ -3,14 +3,15 @@
   "tag": "v1.0.4",
   "notes": "feat(release): unify cross-platform silent OTA updates, community source/live curation, and adult content restriction",
   "mirrors": [
+    "https://tvv.tw/",
     "https://gh-proxy.com/",
+    "https://edgeone.gh-proxy.org/",
     "https://hk.gh-proxy.com/",
     "https://gh-proxy.org/",
-    "https://gh.dpik.top/",
-    "https://tvv.tw/",
-    "https://edgeone.gh-proxy.org/",
-    "https://gh.nxnow.top/",
+    "https://ghfile.geekertao.top/",
     "https://ghproxy.net/",
+    "https://gh.nxnow.top/",
+    "https://gh.dpik.top/",
     "https://wget.la/"
   ],
   "assets": {
