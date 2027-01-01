@@ -5,13 +5,12 @@
   "mirrors": [
     "https://gh-proxy.com/",
     "https://gh-proxy.org/",
-    "https://tvv.tw/",
     "https://edgeone.gh-proxy.org/",
+    "https://tvv.tw/",
     "https://hk.gh-proxy.com/",
-    "https://gh.dpik.top/",
-    "https://ghfile.geekertao.top/",
-    "https://wget.la/",
     "https://ghproxy.net/",
+    "https://gh.dpik.top/",
+    "https://wget.la/",
     "https://gh.nxnow.top/"
   ],
   "assets": {
