@@ -4,13 +4,14 @@
   "notes": "feat(release): unify cross-platform silent OTA updates, community source/live curation, and adult content restriction",
   "mirrors": [
     "https://gh-proxy.com/",
-    "https://hk.gh-proxy.com/",
     "https://gh-proxy.org/",
-    "https://edgeone.gh-proxy.org/",
     "https://tvv.tw/",
-    "https://ghproxy.net/",
+    "https://edgeone.gh-proxy.org/",
+    "https://hk.gh-proxy.com/",
     "https://gh.dpik.top/",
+    "https://ghfile.geekertao.top/",
     "https://wget.la/",
+    "https://ghproxy.net/",
     "https://gh.nxnow.top/"
   ],
   "assets": {

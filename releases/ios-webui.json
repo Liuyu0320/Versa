@@ -5,13 +5,14 @@
   "notes": "chore(repo): align CI workflows, build scripts, OTA manifest, and README with TV v1.3.0",
   "mirrors": [
     "https://gh-proxy.com/",
-    "https://hk.gh-proxy.com/",
     "https://gh-proxy.org/",
-    "https://edgeone.gh-proxy.org/",
     "https://tvv.tw/",
-    "https://ghproxy.net/",
+    "https://edgeone.gh-proxy.org/",
+    "https://hk.gh-proxy.com/",
     "https://gh.dpik.top/",
+    "https://ghfile.geekertao.top/",
     "https://wget.la/",
+    "https://ghproxy.net/",
     "https://gh.nxnow.top/"
   ],
   "files": [
